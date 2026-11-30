@@ -99,7 +99,7 @@ export interface SessionCreatedMessage {
   session: Session;
   /** Creation path that owns the broadcast. Optional for compatibility with
    *  older Hosts; absent messages keep the ordinary interactive behavior. */
-  origin?: 'interactive-create' | 'native-adopt' | 'task-create' | 'session-fork' | 'tool-create';
+  origin?: 'interactive-create' | 'task-create' | 'session-fork' | 'tool-create';
 }
 
 export interface SessionDeletedMessage {

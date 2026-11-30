@@ -120,6 +120,8 @@ export interface AntigravityService {
   getSession(sessionId: string): ServiceSession;
   startTurn(params: StartServiceTurn): Promise<{ turnId: string }>;
   interruptTurn(sessionId: string, turnId?: string): Promise<void>;
+  /** Send a message into the running turn (`turn.steer`). */
+  steerTurn(params: { sessionId: string; turnId: string; prompt: readonly unknown[] }): Promise<void>;
   respondPermission(params: {
     sessionId: string;
     interactionId: string;
@@ -139,6 +141,8 @@ export interface WireEventDraft {
 export interface ProjectionContext {
   sessionId: string;
   turnId: string;
+  /** The session's workspace, for tool titles that name files. */
+  cwd?: string;
   text: Map<string, string>;
   activities: Map<string, JsonRecord>;
   usage: JsonRecord;

@@ -340,8 +340,9 @@ export interface ApprovalResolvedData {
   auto: boolean;
   /** AskUserQuestion only: the answers the user picked, keyed by question
    *  text. Lets a resolved question card show "answered with …" both live and
-   *  when a transcript is rebuilt from persisted events. */
-  answers?: Record<string, string | string[]>;
+   *  when a transcript is rebuilt from persisted events. Form inputs answer
+   *  with a boolean (checkbox) too. */
+  answers?: Record<string, string | boolean | string[]>;
   nativeOptionId?: string | null;
 }
 

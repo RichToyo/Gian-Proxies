@@ -85,6 +85,10 @@ class FakeService implements AntigravityService {
     return { turnId: input.turnId };
   }
   async interruptTurn(): Promise<void> {}
+  steers: Array<{ sessionId: string; turnId: string; prompt: readonly unknown[] }> = [];
+  async steerTurn(params: { sessionId: string; turnId: string; prompt: readonly unknown[] }): Promise<void> {
+    this.steers.push(params);
+  }
   respondPermission(params: { sessionId: string; interactionId: string; optionId?: string }): void {
     this.approvals += 1;
     this.sink({
@@ -239,8 +243,8 @@ test('Host conformance accepts ACP 1.5.0 thinking_level session after cold catal
       currentValue: 'default',
       options: [
         { value: 'default', name: 'default' },
-        { value: 'auto_edit', name: 'auto_edit' },
-        { value: 'yolo', name: 'yolo' },
+        { value: 'accept-edits', name: 'accept-edits' },
+        { value: 'auto', name: 'auto' },
       ],
     },
   ];
@@ -285,13 +289,13 @@ test('Host conformance accepts ACP 1.5.0 thinking_level session after cold catal
     streamId: created.streamId,
     catalogRevision: created.turnConfigRevision,
     sessionConfig: {},
-    turnConfig: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'yolo' },
+    turnConfig: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto' },
   }));
   assert.equal(liveResolved.specialCatalogs?.thinking, 'thinking');
   assert.deepEqual(liveResolved.resolvedDefaults.turnConfig, {
     model: 'gemini-3.8-flash',
     thinking: 'low',
-    mode: 'yolo',
+    mode: 'auto',
   });
 
   await send('turn.start', {
@@ -299,13 +303,13 @@ test('Host conformance accepts ACP 1.5.0 thinking_level session after cold catal
     streamId: created.streamId,
     turnId: 'turn-1',
     input: [{ type: 'text', text: 'hello' }],
-    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'yolo' },
+    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto' },
   });
   assert.equal(service.starts, 1);
   assert.deepEqual(service.turnConfig(), {
     model: 'gemini-3.8-flash',
     thinking: 'low',
-    mode: 'yolo',
+    mode: 'auto',
   });
 });
 
@@ -722,15 +726,15 @@ test('cold resolution owns the triplet, exact pair validation, legacy ids and re
   const future = resultSchemas['catalog.resolve'].parse(await resolve({ model: 'gemini-future-pro' }));
   assert.deepEqual(future.configOptions.find(option => option.id === 'thinking')?.choices?.map(choice => choice.value), ['max']);
   assert.deepEqual(future.resolvedDefaults.turnConfig, { model: 'gemini-future-pro', mode: 'default' });
-  const legacy = resultSchemas['catalog.resolve'].parse(await resolve({ model: 'gemini-3.8-flash-low', mode: 'auto_edit' }));
-  assert.deepEqual(legacy.resolvedDefaults.turnConfig, { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto_edit' });
+  const legacy = resultSchemas['catalog.resolve'].parse(await resolve({ model: 'gemini-3.8-flash-low', mode: 'accept-edits' }));
+  assert.deepEqual(legacy.resolvedDefaults.turnConfig, { model: 'gemini-3.8-flash', thinking: 'low', mode: 'accept-edits' });
   assert.equal(legacy.catalogRevision, cold.catalogRevision);
   assert.ok(legacy.configOptions[0]?.choices?.some(choice => choice.value === 'gemini-3.8-flash-low'));
   for (const values of [
     { model: 'gemini-3.8-flash', thinking: 'max' },
     { model: 'gemini-3.8-flash-high', thinking: 'low' },
     { model: 'gemini-fixed', thinking: 'high' },
-    { model: 'gemini-3.8-flash', mode: 'plan' },
+    { model: 'gemini-3.8-flash', mode: 'yolo' },
   ] as Array<Record<string, string>>) await assert.rejects(resolve(values), error => (
     error instanceof Error && 'domainCode' in error && error.domainCode === 'CONFIG_VALUE_INVALID'
   ));
@@ -741,10 +745,10 @@ test('cold resolution owns the triplet, exact pair validation, legacy ids and re
 
 test('native session updates and resolves use the same family/Thinking/mode projection', async () => {
   const f = await fixture();
-  f.service.optionsFor = () => configOptions('gemini-3.8-flash-medium', 'auto_edit');
+  f.service.optionsFor = () => configOptions('gemini-3.8-flash-medium', 'accept-edits');
   const session = await f.create('a');
   assert.deepEqual(session.turnConfigOptions?.map(option => [option.id, option.defaultValue]), [
-    ['model', 'gemini-3.8-flash'], ['thinking', 'medium'], ['mode', 'auto_edit'],
+    ['model', 'gemini-3.8-flash'], ['thinking', 'medium'], ['mode', 'accept-edits'],
   ]);
   const native = f.service.getSession('a');
   native.configOptions = configOptions('gemini-future-pro-max', 'default');
@@ -760,14 +764,14 @@ test('native session updates and resolves use the same family/Thinking/mode proj
   })), /Catalog changed/);
   const resolved = resultSchemas['catalog.resolve'].parse(await f.adapter.handle(request('catalog.resolve', {
     sessionId: 'a', streamId: session.streamId, catalogRevision: updateData.turnConfigRevision,
-    sessionConfig: {}, turnConfig: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'yolo' },
+    sessionConfig: {}, turnConfig: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto' },
   })));
-  assert.deepEqual(resolved.resolvedDefaults.turnConfig, { model: 'gemini-3.8-flash', thinking: 'low', mode: 'yolo' });
+  assert.deepEqual(resolved.resolvedDefaults.turnConfig, { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto' });
   // Live modes are not supplemented from the pinned cold-mode contract.
   native.configOptions = configOptions().map(option => option.id === 'mode'
     ? { ...option, options: [{ value: 'default', name: 'Default' }] } as SessionConfigOption : option);
   await assert.rejects(f.adapter.handle(request('turn.start', {
-    sessionId: 'a', streamId: session.streamId, turnId: 'unsupported', input: [{ type: 'text', text: 'hello' }], config: { mode: 'yolo' },
+    sessionId: 'a', streamId: session.streamId, turnId: 'unsupported', input: [{ type: 'text', text: 'hello' }], config: { mode: 'auto' },
   })), /does not accept/);
   assert.equal(f.service.starts, 0);
 });
@@ -833,9 +837,10 @@ test('attached sessions resolve on their native fence while a cold refresh drops
     {
       id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default',
       options: [
-        { value: 'default', name: 'Default', description: 'Default permission prompt flow' },
-        { value: 'auto_edit', name: 'Auto Edit', description: 'Auto-approve file edit tools' },
-        { value: 'yolo', name: 'YOLO', description: 'Auto-approve all tools' },
+        { value: 'default', name: 'Default', description: 'Ask before edits and commands, per your permission settings.' },
+        { value: 'accept-edits', name: 'Accept edits', description: 'Approve file edits in the workspace without asking.' },
+        { value: 'auto', name: 'Auto', description: 'Approve edits and safe commands; ask before irreversible actions.' },
+        { value: 'plan', name: 'Plan', description: 'Plan carefully before executing a task.' },
       ],
     },
   ];
@@ -1334,3 +1339,103 @@ async function waitForCount(cli: CliDouble, expected: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+/** A Host stand-in that validates every frame, as Gian's Host does. */
+async function validatedHost(service: FakeService) {
+  const host = new HostProtocolValidator({ pluginId: 'io.gian.antigravity', processScope: 'shared' });
+  const order: string[] = [];
+  const notifications: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const adapter = new AntigravityProtocolV2Adapter(service, '0.0.1', (method, params) => {
+    host.acceptLine(JSON.stringify({ jsonrpc: '2.0', method, params }));
+    notifications.push({ method, params });
+    order.push(`${method}:${String(params.streamId ?? '')}`);
+  }, sealedCli());
+  const send = (method: string, params: Record<string, unknown>) => {
+    const input = request(method, params);
+    host.registerRequest(input);
+    return new Promise<unknown>((resolveResult, reject) => {
+      void adapter.dispatch(input, (result, error) => {
+        order.push(`response:${method}`);
+        if (error) {
+          host.acceptLine(JSON.stringify({ jsonrpc: '2.0', id: input.id, error: { code: -32000, message: String((error as Error).message), data: { domainCode: (error as { domainCode?: string }).domainCode ?? 'RUNTIME_ERROR', retryable: false } } }));
+          reject(error);
+          return;
+        }
+        host.acceptLine(JSON.stringify({ jsonrpc: '2.0', id: input.id, result }));
+        resolveResult(result);
+      });
+    });
+  };
+  await send('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] }, host: { name: 'Gian', version: '0.6.16' } });
+  await send('catalog.list', {}).catch(() => undefined);
+  return { host, adapter, send, notifications, order };
+}
+
+class SlowCloseService extends FakeService {
+  closeGate: Promise<void> | null = null;
+  closeCalls = 0;
+  override async closeSession(id: string): Promise<void> {
+    this.closeCalls += 1;
+    const session = this.getSession(id);
+    if (session.activeTurnId) {
+      // Stopping the turn: its terminal and the closed state come while closing.
+      this.sink({ kind: 'turn.completed', sessionId: id, turnId: session.activeTurnId, response: { stopReason: 'cancelled' } });
+      session.activeTurnId = null;
+    }
+    if (this.closeGate) await this.closeGate;
+    await super.closeSession(id);
+  }
+}
+
+test('what a closing session emits reaches the Host before the close response, and nothing after it', async () => {
+  const service = new SlowCloseService();
+  const h = await validatedHost(service);
+  const create = { sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  const { session } = resultSchemas['session.create'].parse(await h.send('session.create', create));
+  await h.send('turn.start', { sessionId: 'a', streamId: session.streamId, turnId: 't1', input: [{ type: 'text', text: 'hi' }], config: {} });
+  h.order.length = 0;
+  await h.send('session.close', { sessionId: 'a', streamId: session.streamId });
+  const response = h.order.indexOf('response:session.close');
+  assert.ok(response > 0, 'the stopped turn and the closed state were sent');
+  assert.deepEqual(h.order.slice(response + 1), []);
+  // A late event of the closed session is not sent: the Host detached it.
+  service.sink({ kind: 'session.changed', session: service.getSession('a') });
+  assert.deepEqual(h.order.slice(response + 1), []);
+});
+
+test('Force recover: a live session created again while its close is in flight is taken over on a new stream', async () => {
+  const service = new SlowCloseService();
+  const h = await validatedHost(service);
+  const create = { sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  const first = resultSchemas['session.create'].parse(await h.send('session.create', create)).session;
+  await h.send('turn.start', { sessionId: 'a', streamId: first.streamId, turnId: 't1', input: [{ type: 'text', text: 'hi' }], config: {} });
+  let release!: () => void;
+  service.closeGate = new Promise<void>((done) => { release = done; });
+  // Gian's Force recover: session.close without waiting, then the next message
+  // creates the same session with its native id.
+  const closing = h.send('session.close', { sessionId: 'a', streamId: first.streamId });
+  const again = h.send('session.create', { ...create, nativeSession: { id: 'native-a' } });
+  await new Promise((done) => setImmediate(done));
+  release();
+  await closing;
+  const second = resultSchemas['session.create'].parse(await again).session;
+  assert.notEqual(second.streamId, first.streamId);
+  assert.ok(h.order.indexOf('response:session.close') < h.order.lastIndexOf('response:session.create'), h.order.join(' | '));
+  assert.equal(service.lastCreate?.nativeSessionId, 'native-a');
+  await h.send('turn.start', { sessionId: 'a', streamId: second.streamId, turnId: 't2', input: [{ type: 'text', text: 'go on' }], config: {} });
+  assert.equal(service.starts, 2);
+});
+
+test('a live session created again without a close is stopped by the Proxy and its old stream stays silent', async () => {
+  const service = new SlowCloseService();
+  const h = await validatedHost(service);
+  const create = { sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  const first = resultSchemas['session.create'].parse(await h.send('session.create', create)).session;
+  await h.send('turn.start', { sessionId: 'a', streamId: first.streamId, turnId: 't1', input: [{ type: 'text', text: 'hi' }], config: {} });
+  h.order.length = 0;
+  const second = resultSchemas['session.create'].parse(await h.send('session.create', { ...create, nativeSession: { id: 'native-a' } })).session;
+  assert.equal(service.closeCalls, 1, 'the abandoned session was stopped');
+  assert.deepEqual(h.order.filter(entry => entry.endsWith(`:${first.streamId}`)), [], 'nothing on the replaced stream');
+  assert.notEqual(second.streamId, first.streamId);
+  await h.send('turn.start', { sessionId: 'a', streamId: second.streamId, turnId: 't2', input: [{ type: 'text', text: 'go on' }], config: {} });
+});

@@ -12,6 +12,7 @@ import type {
 import { coldModeOption, resolveConfigValues, toGianConfigOptions, validateConfigValues } from '../core/catalog.js';
 import { completeTurnProjection, createProjectionContext, projectSessionUpdate } from '../core/events.js';
 import { normalizeInputItems } from '../core/input.js';
+import { toolPaths, workspaceTitle } from '../core/paths.js';
 import { redactRuntimeData, toAcpMcpServers } from '../core/mcp.js';
 import {
   AntigravityCliModels,
@@ -45,6 +46,11 @@ interface AttachedSession {
   responses: Map<string, string>;
   projection: ProjectionContext | null;
   admission: { turnId: string; events: ServiceEvent[] } | null;
+  /** The Host re-created this session on a new stream (Force recover): it
+   *  has dropped this stream, so nothing more is sent on it. */
+  retired?: boolean;
+  /** The Host has the close response and has detached the session. */
+  hostClosed?: boolean;
 }
 
 interface PendingNotification {
@@ -120,6 +126,10 @@ export class AntigravityProtocolV2Adapter {
   private readonly now: () => number;
   private readonly afterHelperCheck: () => Promise<void> | void;
   private cold: ColdCatalog | null = null;
+  /** The mode option the most recent live session reported. */
+  private liveMode: SessionConfigOption | null = null;
+  /** In-flight session.close per session, which a re-attach waits for. */
+  private readonly closing = new Map<string, Promise<void>>();
   private coldInflight: Promise<SessionConfigOption[]> | null = null;
   private closePromise: Promise<void> | null = null;
   private catalogClosed = false;
@@ -170,6 +180,7 @@ export class AntigravityProtocolV2Adapter {
     try {
       const result = await this.handle(request);
       if (this.fatalError && request.method !== 'shutdown' && request.method !== 'turn.start') throw this.fatalError;
+      if (request.method === 'session.close') this.finishHostClose(scope, token);
       respond(result);
     } catch (error) {
       respond(undefined, error);
@@ -179,6 +190,21 @@ export class AntigravityProtocolV2Adapter {
       if (barriers.size === 0) this.barriers.delete(scope);
       this.flushNotifications();
     }
+  }
+
+  /** What a session emitted while closing (its stopped turn, its cancelled
+   *  approval cards, its closed state) reaches the Host before the close
+   *  response. After that response the Host has detached the session and
+   *  treats any event of it as a protocol violation, so nothing more is sent. */
+  private finishHostClose(sessionId: string, token: symbol): void {
+    const barriers = this.barriers.get(sessionId);
+    barriers?.delete(token);
+    this.activeBarriers.delete(token);
+    if (barriers && barriers.size === 0) this.barriers.delete(sessionId);
+    this.flushNotifications();
+    const session = this.sessions.get(sessionId);
+    if (session) session.hostClosed = true;
+    this.outboxes.delete(sessionId);
   }
 
   async handle(request: WireRequest): Promise<unknown> {
@@ -209,10 +235,17 @@ export class AntigravityProtocolV2Adapter {
         await this.service.interruptTurn(session.id, turnId);
         return { accepted: true, turnId };
       }
+      case 'turn.steer': return this.steerTurn(p);
       case 'interaction.respond': return this.respondInteraction(p);
       case 'session.close': {
         const session = this.requireStream(p);
-        await this.service.closeSession(session.id);
+        const closing = this.service.closeSession(session.id);
+        this.closing.set(session.id, closing);
+        try {
+          await closing;
+        } finally {
+          if (this.closing.get(session.id) === closing) this.closing.delete(session.id);
+        }
         return { ok: true };
       }
       case 'session.native.list': return this.listNativeSessions(p);
@@ -241,7 +274,7 @@ export class AntigravityProtocolV2Adapter {
       process: { scope: 'shared' },
       capabilities: {
         'catalog.resolve': 1, 'catalog.modeSemantics': 1,
-        interaction: 1, 'event.reasoning': 1, 'event.plan': 1, 'event.usage': 1,
+        interaction: 1, 'event.reasoning': 1, 'event.plan': 1, 'event.usage': 1, 'turn.steer': 1,
         'runtime.discover': 1, 'runtime.probe': 1, 'runtime.install.plan': 1,
         ...(version === '2.3' ? { 'account.quota.read': 1 } : {}),
         ...(this.negotiated.agentCapabilities?.mcpCapabilities?.http ? { 'integration.mcp.streamableHttp': 1 } : {}),
@@ -313,7 +346,7 @@ export class AntigravityProtocolV2Adapter {
         throw new ProtocolError('CANCELLED', CATALOG_CLOSED);
       }
       if (result.models.length === 0) throw new AntigravityCliModelsError('models_unavailable');
-      const native = coldModelOptions(result.models);
+      const native = coldModelOptions(result.models, this.liveMode);
       this.cold = { fetchedAt: this.now(), helper: result.helper, native };
       return native;
     } catch (error) {
@@ -419,6 +452,11 @@ export class AntigravityProtocolV2Adapter {
     }
     const signature = fingerprint(params);
     const existing = this.sessions.get(id);
+    if (existing?.record && typeof native.id === 'string' && native.id === existing.record.nativeSessionId
+      && resolve(cwd) === resolve(existing.record.cwd)
+      && existing.record.state !== 'stale' && existing.record.state !== 'closed') {
+      await this.takeOver(existing);
+    }
     if (existing) {
       const canReattach = existing.record
         && (existing.record.state === 'stale' || existing.record.state === 'closed')
@@ -457,6 +495,48 @@ export class AntigravityProtocolV2Adapter {
     }
   }
 
+  /** A live session's modes are the modes this agy has; the cold catalog
+   *  offers them from then on. */
+  private rememberLiveMode(options: readonly SessionConfigOption[]): void {
+    const mode = options.find(option => option.id === 'mode' && option.type === 'select');
+    if (mode) this.liveMode = structuredClone(mode);
+  }
+
+  /**
+   * Gian re-creates a session it stopped following (Force recover, a lost
+   * Host runtime) with its native id while this Proxy still serves it, often
+   * while its close is still in flight. The Host has dropped the old stream,
+   * so nothing more is sent on it. Its turn is stopped and its approval cards
+   * cancelled like a close; the caller then re-attaches it on a new stream.
+   * Refusing with CONFLICT left the conversation unable to continue until
+   * the Proxy restarted.
+   */
+  private async takeOver(existing: AttachedSession): Promise<void> {
+    existing.retired = true;
+    await this.closing.get(existing.id)?.catch(() => undefined);
+    const state = existing.record?.state;
+    if (state === 'closed' || state === 'stale') return;
+    try {
+      await this.service.closeSession(existing.id);
+    } catch (error) {
+      throw new ProtocolError('SESSION_BUSY',
+        'agy has not confirmed that the previous turn of this session stopped; try again in a moment.', true,
+        { cause: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** A message sent into the running turn. Its events stay on that turn. */
+  private async steerTurn(params: JsonRecord) {
+    const session = this.requireStream(params);
+    const turnId = text(params.turnId, 'turnId');
+    if (session.projection?.turnId !== turnId || session.admission) {
+      throw new ProtocolError('TURN_NOT_FOUND', 'Only the running turn can take a message.');
+    }
+    const prompt = normalizeInputItems(params.input);
+    await this.service.steerTurn({ sessionId: session.id, turnId, prompt });
+    return { accepted: true, turnId };
+  }
+
   private async startTurn(params: JsonRecord) {
     const session = this.requireStream(params);
     const turnId = text(params.turnId, 'turnId');
@@ -470,7 +550,7 @@ export class AntigravityProtocolV2Adapter {
     if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
     const prompt = normalizeInputItems(params.input);
     const config = this.turnConfig(session.record?.configOptions ?? [], record(params.config) as ConfigValues);
-    session.projection = createProjectionContext(session.id, turnId);
+    session.projection = createProjectionContext(session.id, turnId, session.record?.cwd);
     session.admission = { turnId, events: [] };
     const outcome = Promise.resolve().then(async () => {
       await this.service.startTurn({ sessionId: session.id, turnId, prompt, config });
@@ -655,6 +735,7 @@ export class AntigravityProtocolV2Adapter {
     }
     if (event.kind === 'session.changed') {
       session.record = event.session;
+      this.rememberLiveMode(event.session.configOptions);
       const catalog = this.catalog(event.session.configOptions);
       this.emit('session.updated', session, undefined, {
         nativeSession: { id: event.session.nativeSessionId }, state: event.session.state,
@@ -681,15 +762,16 @@ export class AntigravityProtocolV2Adapter {
       for (const option of event.request.options) {
         if (option.optionId && option.kind) permissionOptionKinds[option.optionId] = option.kind;
       }
+      const title = workspaceTitle(event.request.toolCall.title ?? '', toolPaths(event.request.toolCall), session.record?.cwd);
       this.emit('interaction.requested', session, event.turnId, {
-        interactionId: event.interactionId, title: event.request.toolCall.title,
+        interactionId: event.interactionId, title,
         presentation: { kind: 'permission', tone: 'warning' }, inputs: [],
         actions: event.request.options.map(option => ({
           id: option.optionId, label: option.name,
           style: option.kind.startsWith('reject') ? 'danger' : 'primary',
         })),
         context: {
-          toolCall: redactRuntimeData(event.request.toolCall),
+          toolCall: redactRuntimeData({ ...event.request.toolCall, title }),
           ...(Object.keys(permissionOptionKinds).length > 0 ? { permissionOptionKinds } : {}),
         },
       });
@@ -727,6 +809,7 @@ export class AntigravityProtocolV2Adapter {
   }
 
   private emit(method: string, session: AttachedSession | undefined, turnId: string | undefined, data: JsonRecord) {
+    if (session?.retired || session?.hostClosed) return;
     const params: JsonRecord = {
       eventId: randomUUID(), emittedAt: new Date().toISOString(), data: redactRuntimeData(data),
       ...(session ? { sessionId: session.id, streamId: session.streamId, sequence: session.sequence + 1 } : {}),
@@ -770,7 +853,7 @@ function omitNullKey(config: ConfigValues, key: string | null): ConfigValues {
   return next;
 }
 
-function coldModelOptions(models: readonly AntigravityCliModelOption[]): SessionConfigOption[] {
+function coldModelOptions(models: readonly AntigravityCliModelOption[], liveMode: SessionConfigOption | null): SessionConfigOption[] {
   const option = {
     id: 'model',
     name: 'Model',
@@ -778,7 +861,7 @@ function coldModelOptions(models: readonly AntigravityCliModelOption[]): Session
     type: 'select' as const,
     options: models.map((model) => ({ value: model.id, name: model.label })),
   };
-  return [option as SessionConfigOption, coldModeOption()];
+  return [option as SessionConfigOption, coldModeOption(liveMode)];
 }
 
 /** Fixed operational token for JSON-RPC `data.details.reason`. Not display copy. */

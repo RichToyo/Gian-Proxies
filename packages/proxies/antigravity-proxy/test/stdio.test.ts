@@ -240,6 +240,7 @@ test('stdio session streams Gemini text and reaps the paired ACP process', POSIX
     'event.reasoning': 1,
     'event.plan': 1,
     'event.usage': 1,
+    'turn.steer': 1,
     'runtime.discover': 1,
     'runtime.probe': 1,
     'runtime.install.plan': 1,
@@ -358,7 +359,7 @@ test('production stdio lists Gemini models before any native session', POSIX_PAI
   assert.equal(mode.binding, 'turn');
   assert.equal(mode.control, 'select');
   assert.equal(mode.defaultValue, 'default');
-  assert.deepEqual(choiceValues(mode), ['default', 'auto_edit', 'yolo']);
+  assert.deepEqual(choiceValues(mode), ['default', 'accept-edits', 'auto', 'plan']);
   const special = record(listed.specialCatalogs, 'specialCatalogs');
   assert.equal(special.model, 'model');
   assert.equal(special.thinking, undefined);

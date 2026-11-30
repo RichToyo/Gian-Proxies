@@ -5,11 +5,13 @@ import type { SessionConfigOption } from '@agentclientprotocol/sdk';
 import { configOptionSchema } from '@gian/proxy-protocol';
 
 import {
+  coldModeOption,
   ConfigValidationError,
   resolveConfigValues,
   toGianConfigOptions,
   validateConfigValues,
 } from '../src/core/catalog.js';
+import { toolPaths, workspaceTitle } from '../src/core/paths.js';
 import { configOptions, modelChoices } from './fixtures/config-options.js';
 
 const native = [
@@ -42,11 +44,11 @@ const native = [
     name: 'Mode',
     category: 'mode',
     type: 'select',
-    currentValue: 'auto_edit',
+    currentValue: 'accept-edits',
     options: [
       { value: 'default', name: 'Default' },
-      { value: 'auto_edit', name: 'Auto edit' },
-      { value: 'yolo', name: 'YOLO' },
+      { value: 'accept-edits', name: 'Auto edit' },
+      { value: 'auto', name: 'YOLO' },
     ],
   },
   {
@@ -117,8 +119,8 @@ test('native options keep their ids except single effort selectors projected to 
   assert.equal(mode.role, 'approval_mode');
   assert.equal(mode.modeKind, 'provider-native');
   assert.equal(mode.binding, 'turn');
-  assert.equal(mode.defaultValue, 'auto_edit');
-  assert.deepEqual(mode.choices?.map((choice) => choice.value), ['default', 'auto_edit', 'yolo']);
+  assert.equal(mode.defaultValue, 'accept-edits');
+  assert.deepEqual(mode.choices?.map((choice) => choice.value), ['default', 'accept-edits', 'auto']);
 
   const effort = projected[2]!;
   assert.equal(effort.id, 'thinking');
@@ -223,21 +225,21 @@ test('explicit model and catalog failures do not fall back or echo secrets', () 
 
 test('accepted values keep caller key order and native ids', () => {
   assert.deepEqual(validateConfigValues(native, {
-    mode: 'yolo',
+    mode: 'auto',
     model: 'gemini-2.5-pro',
     thought_level: 'low',
   }), [
-    { configId: 'mode', value: 'yolo' },
+    { configId: 'mode', value: 'auto' },
     { configId: 'model', value: 'gemini-2.5-pro' },
     { configId: 'thought_level', value: 'low' },
   ]);
   assert.deepEqual(validateConfigValues(native, {
     thinking: 'low',
-    mode: 'yolo',
+    mode: 'auto',
     model: 'gemini-2.5-pro',
   }), [
     { configId: 'thought_level', value: 'low' },
-    { configId: 'mode', value: 'yolo' },
+    { configId: 'mode', value: 'auto' },
     { configId: 'model', value: 'gemini-2.5-pro' },
   ]);
 });
@@ -286,8 +288,8 @@ test('advertised Gemini variants project a family and only its actual Thinking l
 
 test('legacy full ids and current native selections remain exact, conflicts never fall back', () => {
   const options = configOptions();
-  assert.deepEqual(validateConfigValues(options, { model: 'gemini-3.8-flash-low', mode: 'auto_edit' }), [
-    { configId: 'model', value: 'gemini-3.8-flash-low' }, { configId: 'mode', value: 'auto_edit' },
+  assert.deepEqual(validateConfigValues(options, { model: 'gemini-3.8-flash-low', mode: 'accept-edits' }), [
+    { configId: 'model', value: 'gemini-3.8-flash-low' }, { configId: 'mode', value: 'accept-edits' },
   ]);
   assert.deepEqual(resolveConfigValues(options, { model: 'gemini-3.8-flash-low' }), {
     model: 'gemini-3.8-flash', thinking: 'low',
@@ -304,7 +306,7 @@ test('legacy full ids and current native selections remain exact, conflicts neve
     { model: 'gemini-future-pro', thinking: 'high' },
     { model: 'gemini-fixed', thinking: 'high' },
     { thinking: null },
-    { mode: 'plan' },
+    { mode: 'yolo' },
   ] as Array<Record<string, string | null>>) expectError(() => validateConfigValues(options, values), 'invalid_config_value', 'CONFIG_VALUE_INVALID');
 });
 
@@ -363,8 +365,8 @@ test('ACP 1.5.0 thinking_level projects to canonical thinking and writes back to
       currentValue: 'default',
       options: [
         { value: 'default', name: 'default' },
-        { value: 'auto_edit', name: 'auto_edit' },
-        { value: 'yolo', name: 'yolo' },
+        { value: 'accept-edits', name: 'accept-edits' },
+        { value: 'auto', name: 'auto' },
       ],
     },
   ];
@@ -378,18 +380,18 @@ test('ACP 1.5.0 thinking_level projects to canonical thinking and writes back to
   assert.deepEqual(validateConfigValues(acp150, {
     model: 'gemini-3.8-pro',
     thinking: 'low',
-    mode: 'yolo',
+    mode: 'auto',
   }), [
     { configId: 'model', value: 'gemini-3.8-pro' },
     { configId: 'thinking_level', value: 'low' },
-    { configId: 'mode', value: 'yolo' },
+    { configId: 'mode', value: 'auto' },
   ]);
   assert.deepEqual(validateConfigValues(acp150, { thinking_level: 'medium' }), [
     { configId: 'thinking_level', value: 'medium' },
   ]);
-  assert.deepEqual(resolveConfigValues(acp150, { thinking: 'low', mode: 'yolo' }), {
+  assert.deepEqual(resolveConfigValues(acp150, { thinking: 'low', mode: 'auto' }), {
     thinking: 'low',
-    mode: 'yolo',
+    mode: 'auto',
   });
   assert.deepEqual(resolveConfigValues(acp150, { thinking_level: 'medium' }), {
     thinking: 'medium',
@@ -400,4 +402,28 @@ test('ACP 1.5.0 thinking_level projects to canonical thinking and writes back to
     'CONFIG_VALUE_INVALID',
   );
   assert.equal(conflict.configId, 'thinking');
+});
+
+test('the cold catalog offers the modes agy has, then the modes a live session reported', () => {
+  const cold = coldModeOption();
+  assert.deepEqual(cold.type === 'select' && cold.options.map(choice => 'value' in choice ? choice.value : ''),
+    ['default', 'accept-edits', 'auto', 'plan']);
+  assert.equal(cold.currentValue, 'default');
+  const live = {
+    id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'auto',
+    options: [{ value: 'default', name: 'Default' }, { value: 'auto', name: 'Auto' }, { value: 'review', name: 'Review' }],
+  } as SessionConfigOption;
+  const learned = coldModeOption(live);
+  assert.deepEqual(learned.type === 'select' && learned.options.map(choice => 'value' in choice ? choice.value : ''), ['default', 'auto', 'review']);
+  // A session's current mode is not the default of a new conversation.
+  assert.equal(learned.currentValue, 'default');
+});
+
+test('file tool titles name the file from the session workspace, not the agy process directory', () => {
+  const processCwd = '/Applications/Gian.app/Contents/Resources';
+  const file = '/Users/me/project/src/notes.md';
+  assert.equal(workspaceTitle('File ../../../../Users/me/project/src/notes.md', [file], '/Users/me/project', processCwd), 'File src/notes.md');
+  assert.equal(workspaceTitle('Edit ../../../../Users/me/other/a.ts', ['/Users/me/other/a.ts'], '/Users/me/project', processCwd), 'Edit /Users/me/other/a.ts');
+  assert.equal(workspaceTitle('echo hi > hi.txt', [], '/Users/me/project', processCwd), 'echo hi > hi.txt');
+  assert.deepEqual(toolPaths({ locations: [{ path: file }, { path: 'relative.md' }], content: [{ type: 'diff', path: file }] }), [file]);
 });

@@ -114,6 +114,37 @@ This command invokes the official OAuth flow and may open the system browser.
 It is never run by discovery, catalog inspection or the bootstrap probe.
 Those checks establish executable/protocol readiness, not successful login.
 
+## Approvals, modes and recovery
+
+- An approval card stays open until it is answered: there is no expiry (an
+  expiry used to cancel the permission after two minutes, which failed the
+  tool and ended the turn while the person was away). Interrupting the turn,
+  closing the session or a runtime exit closes the card.
+- Steering (`turn.steer`): agy takes a new prompt into a running one by
+  ending that prompt at once and continuing its work with the message. The
+  steering prompt then owns the turn, so the superseded prompt's early
+  `end_turn` does not end it and the turn ends once. agy refuses a new prompt
+  while it waits for an approval answer; the steer is then refused as
+  retryable (`SESSION_BUSY`) and Gian keeps the message queued.
+- agy offers Allow (`allow_once`) and Deny (`reject_once`); each action
+  carries its ACP kind in `context.permissionOptionKinds`.
+- The Mode control lists agy's own modes before a session exists: Default,
+  Accept edits, Auto and Plan (agy 1.5.16 and 1.5.20), then the modes the most recent
+  live session reported. New sessions start in Default.
+- File tool titles name the file relative to the session's workspace
+  (absolute outside it). agy titles them relative to its own process
+  directory, which a shared runtime has in common with no session.
+- What a closing session emits (its stopped turn, cancelled cards, closed
+  state) reaches the Host before the close response; nothing follows it.
+- Gian re-creating a session it stopped following (Force recover) with the
+  session's native id takes the live session over: the old stream goes
+  silent, its turn is stopped and its cards cancelled, and the session
+  continues on a new stream. When agy does not confirm the stop, the create
+  fails with a retryable `SESSION_BUSY` instead of a lasting `CONFLICT`.
+- `scripts/real-smoke.mjs` drives the Proxy like the Host against a real agy
+  with this account's agy sign-in (it creates real agy conversations) and
+  checks every frame with the Host's protocol validator.
+
 ## Boundaries
 
 - Same-session turns are serialized; separate sessions and pending approvals
@@ -136,9 +167,11 @@ Those checks establish executable/protocol readiness, not successful login.
   Proxy 0.0.8 (2026-11-13) and 0.0.9 (2026-11-17) are published with the ACP
   registry Runtime 1.5.0 pair.
   Proxy 0.1.0 with the official Antigravity CLI 1.5.14 as its managed Runtime
-  is published (Catalog 73). Proxy 0.1.1 targets agy 1.5.16; publication
-  requires successful independent hosted qualification and an exact signed
-  Catalog combination.
+  is published (Catalog 73); Proxy 0.1.1 with agy 1.5.16 is published
+  (Catalog 75). Proxy 0.1.2 upgrades to agy 1.5.20 and adds steering, approval
+  cards without expiry, agy's own modes before the first turn and Force
+  recover; publication requires successful independent hosted
+  qualification and an exact signed Catalog combination.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,
   SHA-256 and SHA-512, checks that it holds exactly the pinned `antigravity`

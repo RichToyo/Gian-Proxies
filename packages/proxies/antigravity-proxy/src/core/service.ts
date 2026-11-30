@@ -32,8 +32,18 @@ import { ConfigValidationError, validateConfigValues } from './catalog.js';
 import { AntigravityProxyError, type AntigravityErrorDetails } from './errors.js';
 import { normalizeInputItems } from './input.js';
 
-const DEFAULT_APPROVAL_TIMEOUT_MS = 120_000;
+/** No expiry by default: a person answers an approval card whenever they
+ *  get to it, as in every other Gian Proxy. An expiry used to tell agy the
+ *  permission was cancelled after two minutes, which failed the tool and
+ *  ended the turn while the person was away. The card still closes when the
+ *  turn is interrupted, the session closes or the runtime ends. A positive
+ *  `approvalTimeoutMs` restores an expiry (tests). */
+const DEFAULT_APPROVAL_TIMEOUT_MS = 0;
 const DEFAULT_CANCEL_TIMEOUT_MS = 10_000;
+/** agy ends the superseded prompt at once when it takes a steer; this bounds the wait for that sign. */
+const STEER_ACCEPT_WAIT_MS = 15_000;
+/** Modes that approve work without asking: agy's own and the generic ACP ones. */
+const PERMISSIVE_MODES = new Set(['accept-edits', 'auto', 'auto_edit', 'yolo']);
 const DEFAULT_MAX_SESSIONS = 32;
 /** Per-native queue. The next update invalidates the stream instead of dropping a prefix. */
 export const MAX_BUFFER_PER_NATIVE = 200;
@@ -63,6 +73,17 @@ interface InternalSession {
   lastError: string | null;
   /** Set when a bounded queue invalidates this session. */
   invalidation: AntigravityProxyError | null;
+  /** Native prompts of this session, numbered. A steer sends a new prompt
+   *  into the running turn and that prompt owns the turn from then on. */
+  promptSeq: number;
+  promptOwner: number;
+  /** The result of the prompt a steer superseded, kept until the steer is
+   *  accepted: a refused steer hands the turn back to it. */
+  superseded: { seq: number; result?: PromptResponse; error?: unknown } | null;
+  supersedeWaiters: Map<number, () => void>;
+  /** The steer prompt agy has not accepted yet: its refusal answers the
+   *  steer request and does not fail the turn. */
+  pendingSteer: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -266,7 +287,7 @@ export class AntigravityProxyService implements AntigravityService {
       // New sessions start conservatively; resume retains its native mode.
       if (!restoring && !Object.hasOwn(config, 'mode') && session.configOptions.some(option => (
         option.id === 'mode' && option.type === 'select'
-        && (option.currentValue === 'auto_edit' || option.currentValue === 'yolo'
+        && (PERMISSIVE_MODES.has(String(option.currentValue))
           || option.options.some(choice => 'value' in choice && choice.value === 'default'))
       ))) config.mode = 'default';
       await this.applyStringConfig(session, config);
@@ -320,6 +341,9 @@ export class AntigravityProxyService implements AntigravityService {
       this.assertTurnCurrent(session, turnId);
       this.assertAdmitting();
       session.nativePromptLive = true;
+      const seq = ++session.promptSeq;
+      session.promptOwner = seq;
+      session.superseded = null;
       const dispatched = await this.runtime.dispatchPrompt({
         sessionId: session.nativeSessionId,
         prompt,
@@ -327,7 +351,7 @@ export class AntigravityProxyService implements AntigravityService {
       // Attach before any later refusal. A cancellation or exit race can
       // reject this promise after dispatch returns, and that rejection must
       // stay observed even when startTurn throws.
-      this.watchPrompt(dispatched.response, session.id, turnId);
+      this.watchPrompt(dispatched.response, session.id, turnId, seq);
       if (this.admissionClosed) {
         this.cancelLostPrompt(session.nativeSessionId);
         throw this.error(
@@ -571,7 +595,7 @@ export class AntigravityProxyService implements AntigravityService {
         request,
       });
       this.emit({ kind: 'session.changed', session: this.snapshot(session) });
-      if (pending.settled) return;
+      if (pending.settled || this.approvalTimeoutMs <= 0) return;
       const timer = setTimeout(() => {
         this.settlePermission(pending, 'expired', cancelledPermission());
       }, this.approvalTimeoutMs);
@@ -647,11 +671,87 @@ export class AntigravityProxyService implements AntigravityService {
     this.emit({ kind: 'runtime.stopped', event });
   }
 
-  private watchPrompt(response: Promise<PromptResponse>, sessionId: string, turnId: string): void {
+  private watchPrompt(response: Promise<PromptResponse>, sessionId: string, turnId: string, seq: number): void {
+    const settle = (outcome: { result?: PromptResponse; error?: unknown }) => {
+      const session = this.sessions.get(sessionId);
+      if (session && session.activeTurnId === turnId && session.pendingSteer === seq && outcome.error !== undefined) return;
+      if (session && session.activeTurnId === turnId && session.promptOwner !== seq) {
+        // A steer took the turn over: agy ends the prompt it supersedes as
+        // soon as it takes the new one. That end is not the turn's.
+        session.superseded = { seq, ...outcome };
+        session.supersedeWaiters.get(seq)?.();
+        session.supersedeWaiters.delete(seq);
+        return;
+      }
+      if (outcome.error !== undefined) this.failTurn(sessionId, turnId, outcome.error, false);
+      else this.completeTurn(sessionId, turnId, outcome.result!);
+    };
     void response.then(
-      (result) => { this.completeTurn(sessionId, turnId, result); },
-      (error: unknown) => { this.failTurn(sessionId, turnId, error, false); },
+      (result) => { settle({ result }); },
+      (error: unknown) => { settle({ error }); },
     ).catch(() => undefined);
+  }
+
+  /**
+   * Steer the running turn: agy takes a new prompt into a running prompt by
+   * ending that prompt and continuing its work with the new message, so the
+   * new prompt owns the turn and its end is the turn's end. agy refuses a new
+   * prompt while it waits for an approval answer; so does this.
+   */
+  async steerTurn(params: { sessionId: string; turnId: string; prompt: readonly unknown[] }): Promise<void> {
+    this.assertAdmitting();
+    const session = this.requireOperable(params.sessionId);
+    const turnId = requireText(params.turnId, 'turnId');
+    if (session.activeTurnId !== turnId || session.turnSettled) {
+      throw this.error('TURN_NOT_FOUND', `Turn ${turnId} is not active.`, false, { sessionId: session.id, turnId });
+    }
+    if (session.turnPhase !== 'prompting' || session.cancelInFlight) {
+      throw this.error('SESSION_BUSY', 'The turn is starting or stopping; send the message again in a moment.', true,
+        { sessionId: session.id, turnId });
+    }
+    if ([...this.permissions.values()].some((pending) => pending.sessionId === session.id && !pending.settled)) {
+      throw this.error('SESSION_BUSY', 'agy is waiting for an answer to an approval card. Answer it, then send the message again.', true,
+        { sessionId: session.id, turnId });
+    }
+    const prompt = normalizeInputItems(params.prompt);
+    const previous = session.promptOwner;
+    const seq = ++session.promptSeq;
+    const superseded = new Promise<void>((resolve) => { session.supersedeWaiters.set(previous, resolve); });
+    session.promptOwner = seq;
+    session.pendingSteer = seq;
+    let dispatched: { response: Promise<PromptResponse> };
+    try {
+      dispatched = await this.runtime.dispatchPrompt({ sessionId: session.nativeSessionId, prompt });
+    } catch (error) {
+      session.pendingSteer = 0;
+      this.refuseSteer(session, turnId, previous);
+      throw wrapRuntime(error, 'agy did not take the message. It was not sent.');
+    }
+    this.watchPrompt(dispatched.response, session.id, turnId, seq);
+    const refused = dispatched.response.then(() => null, (error: unknown) => error);
+    const outcome = await Promise.race([
+      superseded.then(() => 'accepted' as const),
+      refused.then((error) => (error === null ? 'accepted' as const : { error })),
+      new Promise<'accepted'>((resolve) => { unrefTimer(setTimeout(() => resolve('accepted'), STEER_ACCEPT_WAIT_MS)); }),
+    ]);
+    session.supersedeWaiters.delete(previous);
+    if (session.pendingSteer === seq) session.pendingSteer = 0;
+    if (outcome !== 'accepted' && session.promptOwner === seq && session.activeTurnId === turnId) {
+      this.refuseSteer(session, turnId, previous);
+      throw wrapRuntime(outcome.error, 'agy did not take the message. It was not sent.');
+    }
+  }
+
+  /** A refused steer hands the turn back to the prompt it would have superseded. */
+  private refuseSteer(session: InternalSession, turnId: string, previous: number): void {
+    session.supersedeWaiters.delete(previous);
+    if (session.promptOwner === previous || session.activeTurnId !== turnId) return;
+    session.promptOwner = previous;
+    const ended = session.superseded;
+    session.superseded = null;
+    if (ended?.seq !== previous) return;
+    if (ended.error !== undefined) this.failTurn(session.id, turnId, ended.error, false);
+    else if (ended.result) this.completeTurn(session.id, turnId, ended.result);
   }
 
   private completeTurn(sessionId: string, turnId: string, response: PromptResponse): void {
@@ -1423,6 +1523,11 @@ export class AntigravityProxyService implements AntigravityService {
       configOptions: [],
       lastError: null,
       invalidation: null,
+      promptSeq: 0,
+      promptOwner: 0,
+      superseded: null,
+      supersedeWaiters: new Map(),
+      pendingSteer: 0,
       createdAt: timestamp,
       updatedAt: timestamp,
     };

@@ -1,7 +1,6 @@
 import {
   PRODUCT_EXECUTOR_IDS,
   legacyExecutorFeatures,
-  type LegacyExecutorId,
   type ProductExecutorId,
 } from './legacy-plugin-aliases.js';
 
@@ -30,13 +29,6 @@ export function usesCliCapabilitySurface(executor: Executor): executor is 'claud
  * options verbatim. Total for any runtime input: unknown ids answer false. */
 export function usesNativeExecutorConfig(executor: Executor): executor is 'kimi' | 'grok' | 'dsh' {
   return legacyExecutorFeatures(executor)?.nativeExecutorConfig === true;
-}
-
-/** Executors Gian can list/adopt provider-native sessions through a dedicated
- * native history surface. DSH does not declare session.native.list, so it is
- * excluded even though its config is native. */
-export function supportsNativeSessions(executor: Executor): executor is LegacyExecutorId {
-  return legacyExecutorFeatures(executor)?.nativeSessions === true;
 }
 
 /** How a catalog expresses its mode vocabulary. */
@@ -294,7 +286,7 @@ export interface Session {
    *  Unfiled group and can no longer run turns. */
   workspace_id: string | null;
   /** Stable Tool actor that directly created this Session. Null/absent for
-   * UI, native-adopted, forked, legacy, and unauthenticated local creation. */
+   * UI, forked, legacy, and unauthenticated local creation. */
   created_by_actor_kind?: 'internal_session' | 'external_controller' | null;
   created_by_actor_id?: string | null;
   /** Internal creator Session FK; null for external and non-Tool creators. */

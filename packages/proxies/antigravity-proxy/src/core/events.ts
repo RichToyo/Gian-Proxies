@@ -2,6 +2,7 @@ import type { SessionNotification } from '@agentclientprotocol/sdk';
 import { MAX_ACTIVITY_JSON_BYTES, usageDataSchema } from '@gian/proxy-protocol';
 
 import type { JsonRecord, ProjectionContext, WireEventDraft } from '../contracts.js';
+import { toolPaths, workspaceTitle } from './paths.js';
 import { redactRuntimeData } from './mcp.js';
 
 /**
@@ -237,7 +238,10 @@ function projectTool(context: ProjectionContext, update: Record<string, unknown>
       : 'pending');
   if (previousStatus === 'failed' && mapped === 'succeeded' && !hasTerminalResult) status = 'failed';
   const title = nonEmpty(update.title)
-    ? update.title
+    ? workspaceTitle(update.title, toolPaths({
+      locations: update.locations ?? (isRecord(previous?.details) ? previous.details.locations : undefined),
+      content: update.content,
+    }), context.cwd)
     : nonEmpty(previous?.title)
       ? previous.title
       : update.toolCallId;
@@ -373,10 +377,11 @@ function projectUsage(context: ProjectionContext, update: Record<string, unknown
   return [draft('usage.updated', emitted)];
 }
 
-export function createProjectionContext(sessionId: string, turnId: string): ProjectionContext {
+export function createProjectionContext(sessionId: string, turnId: string, cwd?: string): ProjectionContext {
   return {
     sessionId,
     turnId,
+    ...(cwd ? { cwd } : {}),
     text: new Map(),
     activities: new Map(),
     usage: {},

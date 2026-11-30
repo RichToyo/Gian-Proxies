@@ -1,5 +1,18 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.2 candidate - 2026-11-28
+
+Found by a real agy smoke regression (1.5.16, then the new 1.5.20 Runtime) driven like the Host, with every frame checked by the Host's protocol validator (approvals, modes, interrupts, steering, long conversations, Proxy restarts and Force recover).
+
+- Steering: a message sent while agy works reaches the running turn (`turn.steer`). agy takes a new prompt into a running one by ending that prompt and continuing its work with the message; the new prompt now owns the turn, so the turn ends once, after the steered work. agy refuses a new prompt while an approval card waits for its answer; the steer is refused as retryable and the message stays queued.
+- Approval cards no longer expire. After two minutes the Proxy used to tell agy the permission was cancelled, which failed the tool and ended the turn while the person was away; the late answer was then refused. A card now stays open until it is answered, the turn is interrupted or the session closes.
+- The Mode control listed generic ACP modes (Default, Auto Edit, YOLO) before a session existed. agy has Default, Accept edits, Auto and Plan, so choosing Auto Edit or YOLO failed the first turn with CONFIG_VALUE_INVALID and agy's own modes could not be chosen. The control now lists agy's modes, and then the modes the latest live session reported.
+- Force recover of a live session (Gian closes it without waiting and creates it again with its native id) was refused with CONFLICT, so the conversation could not continue until the Proxy restarted. The live session is now taken over: its old stream goes silent, its turn is stopped and its cards cancelled, and it continues on a new stream.
+- A closing session's last events (its stopped turn, its cancelled cards, its closed state) were sent after the close response, which the Host reports as a protocol violation for an unattached session. They now precede the response and nothing follows it.
+- File tool titles read "File ../../../../Users/…": agy names files relative to its own process directory. They now name the file from the session's workspace.
+- Upgrade the managed Runtime from agy 1.5.16 to the official Antigravity CLI 1.5.20, the current version in Google's release manifest (archive SHA-512 `06e86a6c…`, 85995047 bytes; binary signed by Google LLC, EQHXZ8M8AV), repacked byte-for-byte as `agy` (asset `67256829…`, 85954201 bytes; two builds identical). `AGY_CLI_DISABLE_AUTO_UPDATE` is still honoured. agy 1.5.20 reports the same session modes and takes steering the same way; the real smoke regression above passes against it.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Kimi Proxy 0.5.2 candidate - 2026-11-26
 
 - A turn could end while a background Bash task it had shown as `running` was still open (its end frame was lost across a reconnect), and a fenced, interrupted-and-unconfirmed or Host-abandoned turn ended without closing its running tools, tasks or text. The Host rejects such a terminal by protocol and quarantined the turn. The turn now closes whatever is still open right before `turn.completed` or `turn.failed`, and a task that Kimi no longer lists as running is closed when the snapshot arrives.

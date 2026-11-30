@@ -66,19 +66,19 @@
   {
     "pluginId": "com.zhipu.zcode",
     "runtimeId": "zcode",
-    "version": "0.17.0",
+    "version": "0.17.1",
     "format": "tar.gz",
     "entryRelativePath": "zcode/agent/zcode.cjs",
     "asset": {
-      "url": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.6/zcode.tar.gz",
-      "sha256": "985cd741a28f9c2ffe7b8d4060688c88280180108520b26ad0f8d1165b912c01",
-      "size": 83430692
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.0/zcode.tar.gz",
+      "sha256": "5845804b315e419ef17e99cec0c60e93e96dd26ee414827b26e134614735a5e5",
+      "size": 89011649
     }
   },
   {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
-    "version": "1.5.16",
+    "version": "1.5.20",
     "format": "tar.gz",
     "entryRelativePath": "agy",
     "probe": {
@@ -86,11 +86,11 @@
     },
     "build": {
       "kind": "antigravity-cli",
-      "sourceSha256": "ba47202f712de4c4a78fd787d81ba206d73e11c97572fc69420f29a77efc8d95"
+      "sourceSha256": "361b26b1425890022e53d38c8ad5744fe769ead87cc1ec81c722f2c8d1ee7d2e"
     },
     "asset": {
-      "sha256": "42490dbd4ff469c3a651731c37dafb45153c5bb3dcc8f0b8141742d1be322290",
-      "size": 86463263
+      "sha256": "67256829489394b55fc30aff30b46d96055900c550d8d7b0e13718c646934398",
+      "size": 85954201
     }
   }
 ]

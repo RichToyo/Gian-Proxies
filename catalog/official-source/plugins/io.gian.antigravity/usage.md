@@ -6,12 +6,16 @@ pairs fail before prompting. The Runtime receives the exact native model
 variant, not a synthetic Thinking setter. Fixed or unknown model variants
 retain their native identity rather than gaining invented levels.
 
-The pinned native Mode contract is `default` (normal permission prompts),
-`auto_edit` (auto-approve file edits), and `yolo` (auto-approve all tools).
-The default is conservative `default`. Explicit choices are validated against
-the live advertisement; Gian does not substitute `ask` or silently choose
-`yolo`. Agent defaults apply to new sessions, and an explicit new-session
-choice takes precedence. Per-turn values follow the current native catalog.
+Mode is agy's own: `default` (ask before edits and commands),
+`accept-edits` (approve file edits in the workspace), `auto` (approve edits
+and safe commands, ask before irreversible actions) and `plan` (plan before
+executing). Before a session exists the control lists these agy 1.5.20
+modes, then the modes the latest live session reported. The default is
+conservative `default`. Explicit choices are validated against the live
+advertisement; Gian does not substitute `ask` or silently choose a more
+permissive mode. Agent defaults apply to new sessions, and an explicit
+new-session choice takes precedence. Per-turn values follow the current
+native catalog.
 
 Legacy defaults containing a full native variant ID remain accepted when a
 separate Thinking value is omitted. Conflicting explicit selections are
@@ -19,7 +23,14 @@ rejected, not coerced. Older Agent controls may still show the legacy combined
 choice; canonical split-display migration is not claimed by this release.
 
 Native approval buttons return the exact option ID advertised for that
-request. Rejecting is not an allow operation. A disconnected, cancelled or
+request. Rejecting is not an allow operation. An approval card stays open
+until it is answered, the turn is interrupted or the session closes; it does
+not expire.
+
+A message sent while agy works steers the running turn: agy takes it at once
+and continues its work with it, and the turn ends once. While an approval
+card waits for its answer agy cannot take a message; answer the card first,
+and the queued message is sent then. A disconnected, cancelled or
 uncertain turn is never blindly replayed; inspect its state before continuing.
 Closing the local session detaches it and does not claim to delete native
 history.

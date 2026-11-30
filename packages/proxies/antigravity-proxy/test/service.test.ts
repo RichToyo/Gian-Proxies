@@ -128,7 +128,8 @@ class FakeRuntime implements AntigravityRuntimeClient {
   private permissionHandler: PermissionHandler | null = null;
   private readonly updateListeners: Array<(notification: SessionNotification) => void> = [];
   private readonly stopListeners: Array<(event: RuntimeStopped) => void> = [];
-  private readonly pending = new Map<string, {
+  /** Running prompt per native session (tests steer by replacing it). */
+  readonly pending = new Map<string, {
     resolve: (response: PromptResponse) => void;
     reject: (error: unknown) => void;
   }>();
@@ -329,14 +330,14 @@ test('Host context roots stay out of ACP creation and triplet setters preserve p
   await call('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] } });
   const created = await call('session.create', {
     sessionId: 'product', workspace: { cwd: CWD, roots: [CWD, '/session/attachments'] },
-    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto_edit' },
+    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'accept-edits' },
   }) as { session: { streamId: string; turnConfigOptions: Array<{ id: string; defaultValue: unknown }> } };
   assert.deepEqual(h.runtime.newSessionRequests, [{ cwd: CWD, mcpServers: [] }]);
   assert.deepEqual(h.runtime.configWrites.map(({ configId, value }) => ({ configId, value })), [
-    { configId: 'model', value: 'gemini-3.8-flash-low' }, { configId: 'mode', value: 'auto_edit' },
+    { configId: 'model', value: 'gemini-3.8-flash-low' }, { configId: 'mode', value: 'accept-edits' },
   ]);
   assert.deepEqual(created.session.turnConfigOptions.map(option => [option.id, option.defaultValue]), [
-    ['model', 'gemini-3.8-flash'], ['thinking', 'low'], ['mode', 'auto_edit'],
+    ['model', 'gemini-3.8-flash'], ['thinking', 'low'], ['mode', 'accept-edits'],
   ]);
   let permission: Promise<RequestPermissionResponse> | undefined;
   h.runtime.onDispatch = params => {
@@ -367,26 +368,26 @@ test('Host context roots stay out of ACP creation and triplet setters preserve p
 test('load and resume preserve exact native variant/mode and apply legacy defaults without synthetic setters', async () => {
   for (const resumeMode of ['load', 'resume'] as const) {
     const h = harness();
-    h.runtime.options = configOptions('gemini-3.8-flash-medium', 'auto_edit');
+    h.runtime.options = configOptions('gemini-3.8-flash-medium', 'accept-edits');
     const loaded = await attach(h, `native-${resumeMode}`, { nativeSessionId: 'restored', resumeMode });
     assert.deepEqual(toGianConfigOptions(loaded.configOptions).map(option => [option.id, option.defaultValue]), [
-      ['model', 'gemini-3.8-flash'], ['thinking', 'medium'], ['mode', 'auto_edit'],
+      ['model', 'gemini-3.8-flash'], ['thinking', 'medium'], ['mode', 'accept-edits'],
     ]);
     assert.deepEqual(h.runtime.configWrites, []);
-    h.runtime.emitConfig('restored', configOptions('gemini-3.8-flash-low', 'yolo'));
+    h.runtime.emitConfig('restored', configOptions('gemini-3.8-flash-low', 'auto'));
     const changed = h.events.filter(event => event.kind === 'session.changed').at(-1);
     assert.ok(changed?.kind === 'session.changed');
     assert.deepEqual(toGianConfigOptions(changed.session.configOptions).map(option => [option.id, option.defaultValue]), [
-      ['model', 'gemini-3.8-flash'], ['thinking', 'low'], ['mode', 'yolo'],
+      ['model', 'gemini-3.8-flash'], ['thinking', 'low'], ['mode', 'auto'],
     ]);
     await h.service.close();
     const legacy = harness();
     legacy.runtime.options = configOptions();
     const session = await attach(legacy, 'legacy', {
-      nativeSessionId: 'legacy-native', resumeMode, config: { model: 'gemini-3.8-flash-low', mode: 'auto_edit' },
+      nativeSessionId: 'legacy-native', resumeMode, config: { model: 'gemini-3.8-flash-low', mode: 'accept-edits' },
     });
     assert.deepEqual(legacy.runtime.configWrites.map(write => [write.configId, write.value]), [
-      ['model', 'gemini-3.8-flash-low'], ['mode', 'auto_edit'],
+      ['model', 'gemini-3.8-flash-low'], ['mode', 'accept-edits'],
     ]);
     assert.equal(toGianConfigOptions(session.configOptions).find(option => option.id === 'thinking')?.defaultValue, 'low');
     await legacy.service.close();
@@ -398,9 +399,9 @@ test('invalid pairs and unsupported live modes fail as a batch before any setter
   h.runtime.options = configOptions();
   await attach(h, 'gian');
   for (const config of [
-    { model: 'gemini-3.8-flash', thinking: 'max', mode: 'yolo' },
-    { model: 'gemini-3.8-flash-high', thinking: 'low', mode: 'auto_edit' },
-    { model: 'gemini-future-pro', mode: 'auto_edit' },
+    { model: 'gemini-3.8-flash', thinking: 'max', mode: 'auto' },
+    { model: 'gemini-3.8-flash-high', thinking: 'low', mode: 'accept-edits' },
+    { model: 'gemini-future-pro', mode: 'accept-edits' },
     { model: 'gemini-3.8-flash', thinking: 'low', mode: 'ask' },
     { model: 'gemini-fixed', thinking: 'high' },
   ] as Array<Record<string, string>>) {
@@ -414,7 +415,7 @@ test('invalid pairs and unsupported live modes fail as a batch before any setter
 
 test('new session mode is conservative; a refused or later changed native selection never prompts', async () => {
   const h = harness();
-  h.runtime.options = configOptions('gemini-3.8-flash-high', 'yolo');
+  h.runtime.options = configOptions('gemini-3.8-flash-high', 'auto');
   await attach(h, 'gian');
   assert.deepEqual(h.runtime.configWrites.map(write => [write.configId, write.value]), [['mode', 'default']]);
   const write = h.runtime.setConfigOption.bind(h.runtime);
@@ -425,7 +426,7 @@ test('new session mode is conservative; a refused or later changed native select
   };
   await assert.rejects(h.service.startTurn({
     sessionId: 'gian', turnId: 'changed', prompt: prompt('never'),
-    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'auto_edit' },
+    config: { model: 'gemini-3.8-flash', thinking: 'low', mode: 'accept-edits' },
   }), /configuration changed/);
   assert.deepEqual(h.runtime.prompts, []);
   h.runtime.setConfigOption = async () => ({ configOptions: configOptions() });
@@ -443,8 +444,8 @@ test('new session mode is conservative; a refused or later changed native select
 
 test('missing native Default cannot silently turn a new session into YOLO', async () => {
   const h = harness();
-  h.runtime.options = configOptions('gemini-3.8-flash-high', 'yolo').map(option => option.id === 'mode'
-    ? { ...option, options: [{ value: 'yolo', name: 'YOLO' }] } as SessionConfigOption : option);
+  h.runtime.options = configOptions('gemini-3.8-flash-high', 'auto').map(option => option.id === 'mode'
+    ? { ...option, options: [{ value: 'auto', name: 'YOLO' }] } as SessionConfigOption : option);
   await assert.rejects(attach(h, 'never'), error => proxy(error).domainCode === 'CONFIG_VALUE_INVALID');
   assert.deepEqual(h.runtime.configWrites, []);
   assert.deepEqual(h.runtime.prompts, []);
@@ -1672,8 +1673,8 @@ test('startTurn translates canonical thinking to ACP 1.5.0 thinking_level after 
       currentValue: 'default',
       options: [
         { value: 'default', name: 'default' },
-        { value: 'auto_edit', name: 'auto_edit' },
-        { value: 'yolo', name: 'yolo' },
+        { value: 'accept-edits', name: 'accept-edits' },
+        { value: 'auto', name: 'auto' },
       ],
     },
     {
@@ -1692,12 +1693,12 @@ test('startTurn translates canonical thinking to ACP 1.5.0 thinking_level after 
     sessionId: session.id,
     turnId: 'turn-150',
     prompt: prompt('hello'),
-    config: { thinking: 'low', mode: 'yolo', model: 'gemini-3.8-pro' },
+    config: { thinking: 'low', mode: 'auto', model: 'gemini-3.8-pro' },
   });
   assert.deepEqual(h.runtime.configWrites, [
     { sessionId: session.nativeSessionId, configId: 'model', value: 'gemini-3.8-pro' },
     { sessionId: session.nativeSessionId, configId: 'thinking_level', value: 'low' },
-    { sessionId: session.nativeSessionId, configId: 'mode', value: 'yolo' },
+    { sessionId: session.nativeSessionId, configId: 'mode', value: 'auto' },
   ]);
   h.runtime.resolvePrompt(session.nativeSessionId, { stopReason: 'end_turn' });
 });
@@ -1724,4 +1725,81 @@ test('late lost-prompt cancel rejection cannot modify a reused native id in a ne
   assert.deepEqual(h.service.getSession('gian-new'), fresh);
   assert.equal(fresh.state, 'idle');
   assert.equal(fresh.lastError, null);
+});
+
+test('an approval card waits for its answer with no expiry by default', async (t) => {
+  // Only a Proxy without approvalTimeoutMs, as it runs inside Gian.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runtime = new FakeRuntime();
+  const events: ServiceEvent[] = [];
+  const service = new AntigravityProxyService({ runtime, now: () => new Date('2026-04-01T00:00:00.000Z'), cancelTimeoutMs: 40 });
+  service.setEventSink((event) => { events.push(event); });
+  const session = await service.createSession({ sessionId: 'gian-1', cwd: CWD });
+  await service.startTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('hello') });
+  const pending = runtime.requestPermission(permissionRequest(session.nativeSessionId));
+  const requested = events.find((event) => event.kind === 'permission.requested');
+  assert.ok(requested && requested.kind === 'permission.requested');
+  // A person who comes back after an hour still finds the card open.
+  t.mock.timers.tick(60 * 60_000);
+  assert.equal(countKind(events, 'permission.resolved'), 0);
+  assert.equal(service.getSession('gian-1').state, 'waiting_interaction');
+  service.respondPermission({ sessionId: 'gian-1', interactionId: requested.interactionId, optionId: 'allow' });
+  assert.deepEqual((await pending).outcome, { outcome: 'selected', optionId: 'allow' });
+  runtime.resolvePrompt(session.nativeSessionId);
+  t.mock.timers.reset();
+  await new Promise((done) => setImmediate(done));
+  await service.close();
+});
+
+test('a steer takes over the running turn: the prompt agy ends for it does not end the turn', async () => {
+  const h = harness();
+  const session = await attach(h, 'gian-1');
+  await h.service.startTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('long task') });
+  const first = h.runtime.pending.get(session.nativeSessionId)!;
+  // agy ends the running prompt as soon as it takes the new one.
+  h.runtime.onDispatch = () => { first.resolve({ stopReason: 'end_turn' }); };
+  await h.service.steerTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('also say BANANA') });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(h.runtime.prompts.length, 2);
+  assert.equal(countKind(h.events, 'turn.completed'), 0, 'the superseded prompt did not end the turn');
+  assert.equal(h.service.getSession('gian-1').activeTurnId, 'turn-1');
+  h.runtime.resolvePrompt(session.nativeSessionId);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(countKind(h.events, 'turn.completed'), 1);
+  assert.equal(h.service.getSession('gian-1').activeTurnId, null);
+  await h.service.close();
+});
+
+test('a steer is refused while agy waits for an approval answer', async () => {
+  const h = harness({ approvalTimeoutMs: 5_000 });
+  const session = await attach(h, 'gian-1');
+  await h.service.startTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('run it') });
+  void h.runtime.requestPermission(permissionRequest(session.nativeSessionId));
+  await assert.rejects(h.service.steerTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('more') }),
+    (error: unknown) => proxy(error).domainCode === 'SESSION_BUSY' && proxy(error).retryable === true);
+  assert.equal(h.runtime.prompts.length, 1);
+  await assert.rejects(h.service.steerTurn({ sessionId: 'gian-1', turnId: 'other', prompt: prompt('more') }),
+    (error: unknown) => proxy(error).domainCode === 'TURN_NOT_FOUND');
+  h.runtime.resolvePrompt(session.nativeSessionId);
+  await new Promise((done) => setImmediate(done));
+  await h.service.close();
+});
+
+test('a steer agy refuses hands the turn back to the running prompt', async () => {
+  const h = harness();
+  const session = await attach(h, 'gian-1');
+  await h.service.startTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('long task') });
+  const first = h.runtime.pending.get(session.nativeSessionId)!;
+  h.runtime.onDispatch = (params) => {
+    const steer = h.runtime.pending.get(params.sessionId)!;
+    h.runtime.pending.set(params.sessionId, first);
+    steer.reject(new Error("Can't add this prompt: the running prompt is waiting for a permission or question answer"));
+  };
+  await assert.rejects(h.service.steerTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('more') }), /Can't add this prompt/);
+  assert.equal(h.service.getSession('gian-1').activeTurnId, 'turn-1');
+  h.runtime.onDispatch = null;
+  first.resolve({ stopReason: 'end_turn' });
+  await new Promise((done) => setImmediate(done));
+  assert.equal(countKind(h.events, 'turn.completed'), 1, 'the running prompt still ends the turn');
+  await h.service.close();
 });

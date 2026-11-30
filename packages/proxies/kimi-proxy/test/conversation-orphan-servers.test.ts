@@ -14,6 +14,10 @@ import { KIMI_SERVER_WATCHDOG, reclaimOrphanedKimiServers } from '../src/runtime
 // refused by code signing).
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// Reclaiming needs macOS semantics: an orphan is adopted by launchd (ppid 1)
+// and `ps -o comm=` reports argv[0]. On Linux a subreaper adopts it and comm
+// is the executable's name, so the product (macOS-only) finds nothing there.
+const launchdOnly = { skip: process.platform === 'darwin' ? false : 'launchd adoption is macOS behavior' };
 const waitFor = async (predicate: () => boolean, ms = 5_000) => {
   const deadline = Date.now() + ms;
   while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
@@ -46,7 +50,7 @@ function lock(home: string, session: string, pid: number, client = 'Kimi Code We
   }));
 }
 
-test('a leftover Kimi Code Web server holding a session lock is stopped', { skip: process.platform === 'win32' }, async () => {
+test('a leftover Kimi Code Web server holding a session lock is stopped', launchdOnly, async () => {
   const { root, home } = fixture();
   const pid = orphan();
   try {
@@ -61,7 +65,7 @@ test('a leftover Kimi Code Web server holding a session lock is stopped', { skip
   }
 });
 
-test('a scan limited to one session, a kept pid, another client or host, or a live parent stop nothing', { skip: process.platform === 'win32' }, async () => {
+test('a scan limited to one session, a kept pid, another client or host, or a live parent stop nothing', launchdOnly, async () => {
   const { root, home } = fixture();
   const leftover = orphan();
   const child = owned();

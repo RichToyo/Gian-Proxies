@@ -26,14 +26,13 @@ const LEGACY_FEATURES: Readonly<Record<LegacyExecutorId, {
   productVisible: boolean;
   cliCapabilitySurface: boolean;
   nativeExecutorConfig: boolean;
-  nativeSessions: boolean;
 }>> = {
-  claude: { productVisible: true, cliCapabilitySurface: true, nativeExecutorConfig: false, nativeSessions: true },
-  codex: { productVisible: true, cliCapabilitySurface: true, nativeExecutorConfig: false, nativeSessions: true },
-  kimi: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: true, nativeSessions: true },
-  grok: { productVisible: false, cliCapabilitySurface: false, nativeExecutorConfig: true, nativeSessions: true },
-  dsh: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: true, nativeSessions: false },
-  zcode: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: false, nativeSessions: true },
+  claude: { productVisible: true, cliCapabilitySurface: true, nativeExecutorConfig: false },
+  codex: { productVisible: true, cliCapabilitySurface: true, nativeExecutorConfig: false },
+  kimi: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: true },
+  grok: { productVisible: false, cliCapabilitySurface: false, nativeExecutorConfig: true },
+  dsh: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: true },
+  zcode: { productVisible: true, cliCapabilitySurface: false, nativeExecutorConfig: false },
 };
 
 /** Deprecated names are exported only so legacy migrations/read adapters can

@@ -310,15 +310,27 @@ export function toGianConfigOptions(options: SessionConfigOption[], values: Conf
   return projected;
 }
 
-/** ACP 1.3.0 config_options.py contract. Cold metadata has no session from
- * which to discover modes. Live catalogs never receive these extra choices. */
-export function coldModeOption(): SessionConfigOption {
+/** The modes agy 1.5.16 and 1.5.20 report for every session (`session/new`), for the
+ * cold catalog, which has no session to read them from. They must be the
+ * live modes: Gian offers them before the first turn and sends the chosen
+ * value to the session, so a mode agy lacks (the generic ACP `auto_edit` /
+ * `yolo` this list used to hold) failed the first turn with
+ * CONFIG_VALUE_INVALID, and agy's Accept edits, Auto and Plan could not be
+ * picked. Once a live session has reported its modes, the cold catalog uses
+ * those instead (`liveMode`). */
+export function coldModeOption(liveMode?: SessionConfigOption | null): SessionConfigOption {
+  if (liveMode && liveMode.type === 'select' && Array.isArray(liveMode.options) && liveMode.options.length > 0) {
+    const values = liveMode.options.flatMap(choice => ('value' in choice ? [choice.value] : []));
+    // The session's current mode is not a default for a new conversation.
+    return { ...structuredClone(liveMode), currentValue: values.includes('default') ? 'default' : liveMode.currentValue };
+  }
   return {
     id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default',
     options: [
-      { value: 'default', name: 'Default', description: 'Default permission prompt flow' },
-      { value: 'auto_edit', name: 'Auto Edit', description: 'Auto-approve file edit tools' },
-      { value: 'yolo', name: 'YOLO', description: 'Auto-approve all tools' },
+      { value: 'default', name: 'Default', description: 'Ask before edits and commands, per your permission settings.' },
+      { value: 'accept-edits', name: 'Accept edits', description: 'Approve file edits in the workspace without asking.' },
+      { value: 'auto', name: 'Auto', description: 'Approve edits and safe commands; ask before irreversible actions.' },
+      { value: 'plan', name: 'Plan', description: 'Plan carefully before executing a task.' },
     ],
   };
 }
