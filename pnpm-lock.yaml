@@ -5,7 +5,9 @@
     "excludeLinksFromLockfile": false
   },
   "overrides": {
-    "@hono/node-ws@1>ws": "8.21.0",
+    "@hono/node-ws@1>ws": "8.23.0",
+    "ws": "8.23.0",
+    "cross-spawn": "7.1.0",
     "ajv@8>fast-uri": "3.1.8",
     "@deepseek-ai/dsh-mcp-client>@modelcontextprotocol/client": "2.3.1",
     "cacheable-request>http-cache-semantics": "4.3.0",
@@ -8869,9 +8871,9 @@
         "integrity": "sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q=="
       }
     },
-    "cross-spawn@7.0.6": {
+    "cross-spawn@7.1.0": {
       "resolution": {
-        "integrity": "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA=="
+        "integrity": "sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw=="
       },
       "engines": {
         "node": ">= 8"
@@ -11688,7 +11690,7 @@
         "@smithy/signature-v4": ">=5.4.0 <6",
         "google-auth-library": ">=9.15.1 <12",
         "undici": ">=5 <9",
-        "ws": "^8.21.0",
+        "ws": "8.23.0",
         "zod": "^3.25 || ^4.0"
       },
       "peerDependenciesMeta": {
@@ -13513,46 +13515,6 @@
     "wrappy@1.0.2": {
       "resolution": {
         "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ=="
-      }
-    },
-    "ws@8.20.0": {
-      "resolution": {
-        "integrity": "sha512-sAt8BhgNbzCtgGbt2OxmpuryO63ZoDk/sqaB/znQm94T4fCEsy/yV+7CdC1kJhOU9lboAEU7R3kquuycDoibVA=="
-      },
-      "engines": {
-        "node": ">=10.0.0"
-      },
-      "peerDependencies": {
-        "bufferutil": "^4.0.1",
-        "utf-8-validate": ">=5.0.2"
-      },
-      "peerDependenciesMeta": {
-        "bufferutil": {
-          "optional": true
-        },
-        "utf-8-validate": {
-          "optional": true
-        }
-      }
-    },
-    "ws@8.21.0": {
-      "resolution": {
-        "integrity": "sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g=="
-      },
-      "engines": {
-        "node": ">=10.0.0"
-      },
-      "peerDependencies": {
-        "bufferutil": "^4.0.1",
-        "utf-8-validate": ">=5.0.2"
-      },
-      "peerDependenciesMeta": {
-        "bufferutil": {
-          "optional": true
-        },
-        "utf-8-validate": {
-          "optional": true
-        }
       }
     },
     "ws@8.23.0": {
@@ -15625,7 +15587,7 @@
         "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)",
         "@deepseek-ai/dsh-util-values": "0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)",
         "undici": "8.12.2",
-        "ws": "8.21.0",
+        "ws": "8.23.0",
         "zod": "4.6.6"
       },
       "transitivePeerDependencies": [
@@ -18764,7 +18726,7 @@
         "google-auth-library": "10.9.1",
         "p-retry": "4.6.2",
         "protobufjs": "7.6.6",
-        "ws": "8.21.0"
+        "ws": "8.23.0"
       },
       "optionalDependencies": {
         "@modelcontextprotocol/sdk": "1.32.0(zod@4.6.6)"
@@ -18784,7 +18746,7 @@
       "dependencies": {
         "@hono/node-server": "1.19.15(hono@4.13.7)",
         "hono": "4.13.7",
-        "ws": "8.21.0"
+        "ws": "8.23.0"
       },
       "transitivePeerDependencies": [
         "bufferutil",
@@ -19271,7 +19233,7 @@
     },
     "@malept/cross-spawn-promise@2.0.0": {
       "dependencies": {
-        "cross-spawn": "7.0.6"
+        "cross-spawn": "7.1.0"
       }
     },
     "@malept/flatpak-bundler@0.4.0": {
@@ -19294,7 +19256,7 @@
     "@modelcontextprotocol/client@2.3.1": {
       "dependencies": {
         "@modelcontextprotocol/core": "2.3.1",
-        "cross-spawn": "7.0.6",
+        "cross-spawn": "7.1.0",
         "eventsource": "3.0.7",
         "eventsource-parser": "3.1.1",
         "jose": "6.2.3",
@@ -19314,7 +19276,7 @@
         "ajv-formats": "3.0.1(ajv@8.20.0)",
         "content-type": "1.0.5",
         "cors": "2.8.6",
-        "cross-spawn": "7.0.6",
+        "cross-spawn": "7.1.0",
         "eventsource": "3.0.7",
         "eventsource-parser": "3.1.1",
         "express": "5.2.1",
@@ -20143,7 +20105,7 @@
         "@types/debug": "4.1.13",
         "builder-util-runtime": "9.7.0",
         "chalk": "4.1.2",
-        "cross-spawn": "7.0.6",
+        "cross-spawn": "7.1.0",
         "debug": "4.4.3",
         "fs-extra": "10.1.0",
         "http-proxy-agent": "7.0.2",
@@ -20333,7 +20295,7 @@
     "cross-dirname@0.1.0": {
       "optional": true
     },
-    "cross-spawn@7.0.6": {
+    "cross-spawn@7.1.0": {
       "dependencies": {
         "path-key": "3.1.1",
         "shebang-command": "2.0.0",
@@ -21524,7 +21486,7 @@
         "whatwg-encoding": "3.1.1",
         "whatwg-mimetype": "4.0.0",
         "whatwg-url": "14.2.0",
-        "ws": "8.20.0",
+        "ws": "8.23.0",
         "xml-name-validator": "5.0.0"
       },
       "transitivePeerDependencies": [
@@ -23441,8 +23403,6 @@
       }
     },
     "wrappy@1.0.2": {},
-    "ws@8.20.0": {},
-    "ws@8.21.0": {},
     "ws@8.23.0": {},
     "wsl-utils@1.0.1": {
       "dependencies": {
