@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "c3fa6bf6b1b7e9ab49815832f9b3709b203bfb94",
+  "sourceCommit": "686ff7e046191959f2676eab87ca7c91ffb59a6a",
   "workingTree": false,
   "externalPackages": [
     {
@@ -571,7 +571,7 @@
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.test.mjs",
       "path": "scripts/catalog-docs-policy.test.mjs",
-      "sha256": "6d8e1805bff58bdd966021e50f84e955e241dab30f0b692718cb601214a55a18"
+      "sha256": "89546116ceee6e06baa193d54319e41697a5e3391bb2d46f0efaf65b352b2492"
     },
     {
       "source": "delivery/proxies/scripts/dsh-hosted-smoke.mjs",
@@ -6703,7 +6703,7 @@
     {
       "path": "scripts/catalog-docs-policy.test.mjs",
       "mode": 420,
-      "sha256": "6d8e1805bff58bdd966021e50f84e955e241dab30f0b692718cb601214a55a18"
+      "sha256": "89546116ceee6e06baa193d54319e41697a5e3391bb2d46f0efaf65b352b2492"
     },
     {
       "path": "scripts/check-node.cjs",
