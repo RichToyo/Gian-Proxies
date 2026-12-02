@@ -13,12 +13,12 @@ node dist/src/cli/spawn.js --kimi-bin /absolute/path/to/kimi
 ```
 
 Proxy **0.5.2**, targeting the
-official Kimi Code Runtime **2.7.2** (`@moonshot-ai/kimi-code@2.7.2`,
+official Kimi Code Runtime **2.8.1** (`@moonshot-ai/kimi-code@2.8.1`,
 darwin-arm64). Hosted qualification and publication are still required.
 
 ## Supported Runtime versions
 
-Only **2.7.1 and 2.7.2** are accepted, by `runtime.probe` and again before
+Only **2.7.1 and 2.8.1** are accepted, by `runtime.probe` and again before
 `kimi web` starts; anything else fails with a message naming the supported
 versions. Reasons:
 
@@ -148,12 +148,12 @@ elicitation (no server route).
   conversation component, plus an end-to-end suite that drives the real CLI
   through the kit against a fake Kimi 2.7 server (`test/fixtures/
   fake-kimi-server.mjs`) with Host conformance validation.
-- Credential-free checks against the real 2.7.2 binary (isolated HOME):
+- Credential-free checks against the real 2.8.1 binary (isolated HOME):
   `--version`, the `--json` ready line, healthz, `kap.md`, session
   create/get/subscribe/fork, `/messages` 404 and `/children` 40001, and the
   built Proxy's initialize/catalog/create/replay/rename/close/native.list/probe.
 - Real smoke regression (`scripts/real-smoke.mjs`): the built Proxy driven
-  like the Host against the real Kimi Code 2.7.2 with an OpenAI API key in an
+  like the Host against the real Kimi Code 2.8.1 with an OpenAI API key in an
   isolated home, with every frame checked by the Host's own
   `HostProtocolValidator` (a violation is what quarantines a turn in Gian): plain, back-to-back and long conversations, approvals,
   questions, interrupts at every stage, steers at every stage, background

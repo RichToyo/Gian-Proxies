@@ -50,28 +50,28 @@ function recipeFor(data, sourceMember = 'antigravity') {
   };
 }
 
-test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.20 archive', () => {
+test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.22 archive', () => {
   assert.equal(antigravityRuntimeSource.schemaVersion, 1);
   assert.equal(antigravityRuntimeSource.kind, 'antigravity-cli');
   assert.equal(antigravityRuntimeSource.provider, 'antigravity');
   assert.equal(antigravityRuntimeSource.pluginId, 'io.gian.antigravity');
   assert.equal(antigravityRuntimeSource.runtimeId, 'antigravity-acp');
-  assert.equal(antigravityRuntimeSource.version, '1.5.20');
+  assert.equal(antigravityRuntimeSource.version, '1.5.22');
   assert.equal(antigravityRuntimeSource.platform, 'darwin-arm64');
   assert.equal(antigravityRuntimeSource.upstreamPlatform, 'darwin_arm64');
   assert.equal(antigravityRuntimeSource.format, 'tar.gz');
   assert.equal(antigravityRuntimeSource.entryRelativePath, 'agy');
   assert.equal(antigravityRuntimeSource.entryMode, 0o755);
   assert.equal(antigravityRuntimeSource.sourceUrl,
-    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/darwin-arm/cli_mac_arm64.tar.gz');
+    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.22-5241614164164608/darwin-arm/cli_mac_arm64.tar.gz');
   assert.equal(antigravityRuntimeSource.sourceSha256,
-    '361b26b1425890022e53d38c8ad5744fe769ead87cc1ec81c722f2c8d1ee7d2e');
-  assert.match(antigravityRuntimeSource.sourceSha512, /^06e86a6cf6d7a23b[a-f0-9]{112}$/);
-  assert.equal(antigravityRuntimeSource.sourceSize, 85995047);
+    '41c133a87705e7ac33c5cb79f180c57ab1749468874fc11d1517f4e2b5f7e3ef');
+  assert.match(antigravityRuntimeSource.sourceSha512, /^0c48778d90b3e30b[a-f0-9]{112}$/);
+  assert.equal(antigravityRuntimeSource.sourceSize, 87102702);
   assert.equal(antigravityRuntimeSource.sourceMember, 'antigravity');
   assert.equal(antigravityRuntimeSource.binarySha256,
-    '5928eb6cde4b8d0bdf40808e5b9ced4769ed1ca3ca9d95e2344678ef0bebbf14');
-  assert.equal(antigravityRuntimeSource.binarySize, 229837584);
+    '3c7890dbe3ecd9311ff89a0b68d82acc3438d4cdd1990e5c178b412e5ed0f90d');
+  assert.equal(antigravityRuntimeSource.binarySize, 233169680);
   assert.equal(Object.hasOwn(antigravityRuntimeSource, 'publish'), false);
 });
 
@@ -169,9 +169,9 @@ test('an archive other than the pinned official archive is rejected before packi
     archivePath: sameSize,
   }), error => {
     assert.match(error.message, /"stage":"file-integrity"/);
-    assert.match(error.message, /"actualSize":85995047/);
+    assert.match(error.message, /"actualSize":87102702/);
     assert.match(error.message, /"actualSha256":"[a-f0-9]{64}"/);
-    assert.match(error.message, /"expectedSha256":"361b26b1/);
+    assert.match(error.message, /"expectedSha256":"41c133a8/);
     return true;
   });
 });
@@ -184,7 +184,7 @@ test('download requests identity bytes and distinguishes HTTP, encoding, declare
     { name: 'no-body', response: () => new Response(null), error: /download failed \(200\)/ },
     { name: 'encoded', response: () => new Response('private response body', { headers: { 'content-encoding': 'gzip', 'content-length': '111404059' } }), error: /"stage":"content-encoding".*"declaredSize":111404059/ },
     { name: 'declared', response: () => new Response('private response body', { headers: { 'content-length': '111404059' } }), error: /"stage":"content-length".*"declaredSize":111404059/ },
-    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":85995047,"actualSize":3/ },
+    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":87102702,"actualSize":3/ },
     { name: 'unknown-length', response: () => new Response('tgz'), error: /"stage":"download-size".*"declaredSize":null,"actualSize":3/ },
   ];
   for (const fixture of cases) {

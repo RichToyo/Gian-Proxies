@@ -4,7 +4,7 @@
 
 Kimi Code Integration connects coding sessions through the Kimi Code 2.7 local server API. Gian displays messages, plans, tools and interactions; the Kimi Runtime owns model work and native sessions. It does not control the Kimi website or parse terminal screens for responses.
 
-The Runtime supplies model and thinking choices. The Proxy speaks only the reviewed Kimi Code 2.7.1 and 2.7.2 server protocol; other releases are refused when the Runtime is checked, with a message naming the supported versions.
+The Runtime supplies model and thinking choices. The Proxy speaks only the reviewed Kimi Code 2.7.1 and 2.8.1 server protocol; other releases are refused when the Runtime is checked, with a message naming the supported versions.
 
 ## 2. Capabilities and limitations
 
@@ -32,13 +32,13 @@ The Runtime owns tool execution. Gian maps interrupt requests to native prompt c
 
 ## 4. Installation and dependencies
 
-Install Kimi Code from Agent Integrations. The current target is the next Kimi Proxy release with Runtime 2.7.2. Gian verifies the signed Catalog's exact Runtime archive, Proxy, digests, installation plan, extraction result and actual version before activation.
+Install Kimi Code from Agent Integrations. The current target is the next Kimi Proxy release with Runtime 2.8.1. Gian verifies the signed Catalog's exact Runtime archive, Proxy, digests, installation plan, extraction result and actual version before activation.
 
 ```text
 <dataDir>/runtimes/kimi/<runtime-version>/<artifact-sha256>/kimi
 ```
 
-A Kimi Code binary from PATH or the official installer can be chosen only if it is 2.7.1 or 2.7.2; older (2.6 and earlier) and newer releases are refused because their local server protocol differs. The Manifest compatibility list, Catalog target and local installed version are different facts.
+A Kimi Code binary from PATH or the official installer can be chosen only if it is 2.7.1 or 2.8.1; older (2.6 and earlier) and newer releases are refused because their local server protocol differs. The Manifest compatibility list, Catalog target and local installed version are different facts.
 
 Program installation does not reuse login credentials or require an account-populated Agent HOME. Configure HOME after installation.
 
@@ -86,7 +86,7 @@ Use separate Agent HOME directories for different endpoints/accounts. Avoid mach
 | --- | --- | --- |
 | Target differs from a remembered CLI version | Catalog artifact and Manifest compatibility list | Use the certified target, not an arbitrary old/new version |
 | No models or authentication failure | This Agent's KIMI_CODE_HOME | Configure it in its own maintenance terminal |
-| Runtime version refused | The selected binary's `kimi --version` | Use the managed Runtime 2.7.2, or a Kimi Code 2.7.1 or 2.7.2 binary |
+| Runtime version refused | The selected binary's `kimi --version` | Use the managed Runtime 2.8.1, or a Kimi Code 2.7.1 or 2.8.1 binary |
 | Fork/Sidechat unavailable | Session state and whether the selected turn finished | Use available actions; do not fabricate a fork |
 | Restoration times out or becomes invalid | Native session existence and retryability | Preserve history and follow recovery diagnostics |
 | Interrupt or Runtime shutdown fails | Native prompt state and process exit | Preserve history and inspect the reported failure |

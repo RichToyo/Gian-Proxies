@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "aa8598f9267da2f776d23e9c49b3103f69fb925a",
+  "sourceCommit": "90a31fd87fb707206a7d058c19f51790e20a9180",
   "workingTree": false,
   "externalPackages": [
     {
@@ -91,7 +91,7 @@
     {
       "source": "catalog/official-source/plugins/claude/entry.json",
       "path": "catalog/official-source/plugins/claude/entry.json",
-      "sha256": "31eb8a00ece03d346388316019cb178bfa281c7c90d87fb9103d560e53560504"
+      "sha256": "eb251f22c75b02c7c3ac75f362f84fef097ff13d3cfb34219179d3ab1eef5ed6"
     },
     {
       "source": "catalog/official-source/plugins/claude/overview.md",
@@ -106,7 +106,7 @@
     {
       "source": "catalog/official-source/plugins/claude/sidecar.json",
       "path": "catalog/official-source/plugins/claude/sidecar.json",
-      "sha256": "24f0e2962201984efde82ebc85aedd1406a137ee292a1687b53b6900570163d7"
+      "sha256": "710a8d154ba9ef55b2a301496513b943b5ec74e75ccb132ea9598285a7d3a38a"
     },
     {
       "source": "catalog/official-source/plugins/claude/troubleshooting.md",
@@ -131,22 +131,22 @@
     {
       "source": "catalog/official-source/plugins/codex/entry.json",
       "path": "catalog/official-source/plugins/codex/entry.json",
-      "sha256": "6bb77046b101e4704222b4d6c06361661202f84aa7772ddf3ac200e59af385ab"
+      "sha256": "e810ea77b1794ccb1078a2aeaed72831d49ca924ba12efef671ef3a4a5b1edb7"
     },
     {
       "source": "catalog/official-source/plugins/codex/overview.md",
       "path": "catalog/official-source/plugins/codex/overview.md",
-      "sha256": "872ecf4cf47fb58917d09db37e6a5821d541f20c43212ec239711934d3ec88ee"
+      "sha256": "c61583c45431dc0d0c508e102c6f6144869d05c5493643117de4522ecddd0261"
     },
     {
       "source": "catalog/official-source/plugins/codex/setup.md",
       "path": "catalog/official-source/plugins/codex/setup.md",
-      "sha256": "5e1c2318ad66856b61a6dea3925a824495bc97a56398dd609960b28fa781461a"
+      "sha256": "26d68fd27c3e5faa4f00594136db9d74e7b26f4adb18b31baccd6ebec37340fe"
     },
     {
       "source": "catalog/official-source/plugins/codex/sidecar.json",
       "path": "catalog/official-source/plugins/codex/sidecar.json",
-      "sha256": "f82642037ccf0743cc334e52894dfcc9198b29af78d4a6eec4b5c427bbf117fe"
+      "sha256": "8f3f8abfb707ca4ba2a67ecff400114da5aa6c39a41910e50a2a7a940d325de9"
     },
     {
       "source": "catalog/official-source/plugins/codex/troubleshooting.md",
@@ -171,7 +171,7 @@
     {
       "source": "catalog/official-source/plugins/com.zhipu.zcode/entry.json",
       "path": "catalog/official-source/plugins/com.zhipu.zcode/entry.json",
-      "sha256": "63d91025817ab5a96034e10f1d1155e2ff142c5a6adcaf68165d1facc53a29f1"
+      "sha256": "c7594b2c7e06d20e6350de755a61db12411f229d9ba594ab64193863cc0f950c"
     },
     {
       "source": "catalog/official-source/plugins/com.zhipu.zcode/overview.md",
@@ -181,12 +181,12 @@
     {
       "source": "catalog/official-source/plugins/com.zhipu.zcode/setup.md",
       "path": "catalog/official-source/plugins/com.zhipu.zcode/setup.md",
-      "sha256": "0543d790554448276c791e06569e08ec0ca1a61ee9b06c0e416ec96732e8a2a8"
+      "sha256": "954a269775d64be06d59cf5f83b5dc4c0fa305cd02382c962b26bc6f952b3310"
     },
     {
       "source": "catalog/official-source/plugins/com.zhipu.zcode/sidecar.json",
       "path": "catalog/official-source/plugins/com.zhipu.zcode/sidecar.json",
-      "sha256": "00e522fce24947ce67c8029e90ff1449b5b14d13080cdda3eb1be1e3dc18a684"
+      "sha256": "4fd6e44730aa2ea2c82c647c06991de611d74464d59fd258dd95aec2298ae12e"
     },
     {
       "source": "catalog/official-source/plugins/com.zhipu.zcode/troubleshooting.md",
@@ -211,22 +211,22 @@
     {
       "source": "catalog/official-source/plugins/grok/entry.json",
       "path": "catalog/official-source/plugins/grok/entry.json",
-      "sha256": "6d3b6672f5b9af5093fde4aef88f20476b603d6de0d057cbb8822b962024511c"
+      "sha256": "ef8915793151bde317e8c7cb13ede7f9fb52952d53ebe0311ff4c3fa038a920d"
     },
     {
       "source": "catalog/official-source/plugins/grok/overview.md",
       "path": "catalog/official-source/plugins/grok/overview.md",
-      "sha256": "88abd021edb7209dabca510aa7ac902f4cfdca0336a1a18044279efd915e2b2b"
+      "sha256": "5704490561d0dfb07060b9491258e9c967886c46c1811509bd62b1095f9b49fc"
     },
     {
       "source": "catalog/official-source/plugins/grok/setup.md",
       "path": "catalog/official-source/plugins/grok/setup.md",
-      "sha256": "e16bb26f44b6edca9d7929971a5ee20cae7fe168d1c2eb235f4f767b2ed61d9c"
+      "sha256": "2cfc7852460340b6d2e0967e8f4b102a612f3f7b7087cf37e1c74cf8def5ef26"
     },
     {
       "source": "catalog/official-source/plugins/grok/sidecar.json",
       "path": "catalog/official-source/plugins/grok/sidecar.json",
-      "sha256": "cca8b86f1aac970ac70878c930d05cac80e71e788e9d6fdbeffee3495d874062"
+      "sha256": "b09de94b56eb59d10acd6185071c366f885e4ce27ba0447c9190926e746fef1a"
     },
     {
       "source": "catalog/official-source/plugins/grok/troubleshooting.md",
@@ -251,27 +251,27 @@
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
       "path": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
-      "sha256": "18b1d320103d65898b34865d6fb7cfa2144bd3a6ffa7828bef97b469410d3862"
+      "sha256": "1d8fa85ae89cbe379afb226c9076cae53b743c629443386f388cc935c48c6adc"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
-      "sha256": "5092e7fbc2051831052c3dd8ee2fc0e590ba63dc6cc1124cf90038bae102e6cc"
+      "sha256": "325f4c6cdbfd6028c0bb06beb9f6c17e2c34f2e717b6b3ba83e254ba2951a232"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
-      "sha256": "3ecf703ac3705972f1cca7bd7814637059c325baba0a3516d3d6ac95f6006fc1"
+      "sha256": "2938bcee2656f55ab217455bf7c56f0221e8d0839fc1095952371e1a2f53b6fe"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
       "path": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
-      "sha256": "1d2e27fdad5eb4133e4876ea548710e6d6af50f7de8468dc387b996cfa220df3"
+      "sha256": "ebd030dbad6eb1b85e8cc3f20f9481fd6a095237552190d9a0f3da109aa12a92"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
-      "sha256": "a544f1eb50b73b43e068ba63151e7ccdbf3827ddc353617968b0e701ee72cc2f"
+      "sha256": "cf901990d20cd22aae499a77e2ec5f082c559aa0a4f436b366ab8b71ddaa3a02"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/usage.md",
@@ -291,7 +291,7 @@
     {
       "source": "catalog/official-source/plugins/kimi/entry.json",
       "path": "catalog/official-source/plugins/kimi/entry.json",
-      "sha256": "3937bd4447e6a4dcc46167c4e639a37ad4af7eb074311920d48e1f6bfdb2d418"
+      "sha256": "198ee7e1a9f78eff899743aa73adac26c9992e5230e06ae74663ef66aa6df317"
     },
     {
       "source": "catalog/official-source/plugins/kimi/overview.md",
@@ -301,17 +301,17 @@
     {
       "source": "catalog/official-source/plugins/kimi/setup.md",
       "path": "catalog/official-source/plugins/kimi/setup.md",
-      "sha256": "6ac95eabbb15da8acff4280b979d3c9e3a4b424f98aede6b9280647369cbdde5"
+      "sha256": "7fcc08db7c1b53107d7ca4144c36fa91d99ca3c61826220418d06dea5e5da5bf"
     },
     {
       "source": "catalog/official-source/plugins/kimi/sidecar.json",
       "path": "catalog/official-source/plugins/kimi/sidecar.json",
-      "sha256": "07918d9bcad3adb93bc32c41e32722868ab85127e56229d990004e1aecad970a"
+      "sha256": "3220d576becdd90fc7159cfa91676bfdd559111a35dc32b8bc25fae493a2ded6"
     },
     {
       "source": "catalog/official-source/plugins/kimi/troubleshooting.md",
       "path": "catalog/official-source/plugins/kimi/troubleshooting.md",
-      "sha256": "773ef5d86bf653a65bbb518a45dc2bd50bcc36127a8529a85333d0ad6a47f96c"
+      "sha256": "cd89fe341d184c3d158293e93fde56549520f10e7774125379b78e77157cc956"
     },
     {
       "source": "catalog/official-source/plugins/kimi/usage.md",
@@ -351,7 +351,7 @@
     {
       "source": "catalog/proxy-information/claude/basic.md",
       "path": "catalog/proxy-information/claude/basic.md",
-      "sha256": "878695f0532503945b73a5acad7559647e109c37604d291bcb7a28e788799ece"
+      "sha256": "31b4c600699b320959252c3d6e98d0a4e3deb695555bd57b558fa70895350048"
     },
     {
       "source": "catalog/proxy-information/claude/changelog.json",
@@ -371,7 +371,7 @@
     {
       "source": "catalog/proxy-information/codex/basic.md",
       "path": "catalog/proxy-information/codex/basic.md",
-      "sha256": "a65676ae8d103e123f3653f47ecfdf16f30e9578e83c0eae432a6ba9efaedd31"
+      "sha256": "4ae5aeeb13c677af3a115fa9be626021246fca83e640f0126a7bba70d1b4ebb9"
     },
     {
       "source": "catalog/proxy-information/codex/changelog.json",
@@ -386,12 +386,12 @@
     {
       "source": "catalog/proxy-information/codex/tutorial.md",
       "path": "catalog/proxy-information/codex/tutorial.md",
-      "sha256": "1fcf9046dbae20ced4b0f0f9156af356451a4b5ba475ab566955ed312335efef"
+      "sha256": "8a9b7a85bb9128e06e571165ca6ae1496380b17acab1d938791aacd3f234d917"
     },
     {
       "source": "catalog/proxy-information/com.zhipu.zcode/basic.md",
       "path": "catalog/proxy-information/com.zhipu.zcode/basic.md",
-      "sha256": "ae512a5b3ab6034bfa3ec3a9ce76a1af5347441b6cac7168e8ecd32cb249bad9"
+      "sha256": "53081857d6c362be715392951428570aaaad9c501d3f436fc9e0ace1252ec2d4"
     },
     {
       "source": "catalog/proxy-information/com.zhipu.zcode/changelog.json",
@@ -406,7 +406,7 @@
     {
       "source": "catalog/proxy-information/com.zhipu.zcode/tutorial.md",
       "path": "catalog/proxy-information/com.zhipu.zcode/tutorial.md",
-      "sha256": "be9245d3fb4132916b19fec85f43c621c00d91a2aa86a1bd5b33e8ac37b8c41d"
+      "sha256": "7063ded4da9ce630bc1abaf8ce6ea6c903a3eeaec24719fccb418579a6fa0c81"
     },
     {
       "source": "catalog/proxy-information/evidence/README.md",
@@ -436,7 +436,7 @@
     {
       "source": "catalog/proxy-information/grok/basic.md",
       "path": "catalog/proxy-information/grok/basic.md",
-      "sha256": "9abe0f5575cce699b9f9ae01d9945df785fa2e58ebb7c73e9d5de7990b58418d"
+      "sha256": "53b3ec2f132af5fadf794cf14a537ec3448ba4c660449b0f0601d8e88805698d"
     },
     {
       "source": "catalog/proxy-information/grok/changelog.json",
@@ -451,12 +451,12 @@
     {
       "source": "catalog/proxy-information/grok/tutorial.md",
       "path": "catalog/proxy-information/grok/tutorial.md",
-      "sha256": "03c37e8147c1a8f9bf68d7054692ff0a5c6b212f396e58ed7537e1776b57fbc6"
+      "sha256": "7966d06a2601e10ec5cb404648269514c66b08d97496381b4c5c3d0ec04088da"
     },
     {
       "source": "catalog/proxy-information/io.gian.antigravity/basic.md",
       "path": "catalog/proxy-information/io.gian.antigravity/basic.md",
-      "sha256": "bcd0bc0f135f6e33c47abfbbacaadb082fe61c7f570d1ad48e717947ae4771b6"
+      "sha256": "cc2bd74b4b474958db782e373dd86d669d9733c66ed42c5b1ecce1fdcefa99d9"
     },
     {
       "source": "catalog/proxy-information/io.gian.antigravity/changelog.json",
@@ -471,12 +471,12 @@
     {
       "source": "catalog/proxy-information/io.gian.antigravity/tutorial.md",
       "path": "catalog/proxy-information/io.gian.antigravity/tutorial.md",
-      "sha256": "38c310ab5e87d38f888bbee17996dd28a857502bcb0ac4d1036cf8fd829db61c"
+      "sha256": "eeafbb5daa2210ae6f9674d5b32db1db401c745f581f394c1042f1022fffb625"
     },
     {
       "source": "catalog/proxy-information/kimi/basic.md",
       "path": "catalog/proxy-information/kimi/basic.md",
-      "sha256": "c9b34a488363a5647869022ff005d4e9e0432dfda5264f0461676c869ff4d098"
+      "sha256": "29e94ddd942f3e80e74769991364bc33ebb09c35357e864f109a3afc3456c452"
     },
     {
       "source": "catalog/proxy-information/kimi/changelog.json",
@@ -491,7 +491,7 @@
     {
       "source": "catalog/proxy-information/kimi/tutorial.md",
       "path": "catalog/proxy-information/kimi/tutorial.md",
-      "sha256": "1759976bf3be33bbd06dae0b67ee3a2587249536ce226469b28765a9d8bff102"
+      "sha256": "6da9b887b64fc7597ebbad2da37421c0c022972193dcca142964e02dac2b7417"
     },
     {
       "source": "catalog/proxy-information/localizations.json",
@@ -546,7 +546,7 @@
     {
       "source": "delivery/proxies/CHANGELOG.md",
       "path": "CHANGELOG.md",
-      "sha256": "8995c8bfd89d0f6dc163c93d655c69f422f1786b1cab73afbf1d1cd36369a996"
+      "sha256": "8c67c236d26aba734dc7124cd092cb2d3b03c8a72a86a2e7f0d1afed52fb554a"
     },
     {
       "source": "delivery/proxies/README.md",
@@ -561,7 +561,7 @@
     {
       "source": "delivery/proxies/release-selection.json",
       "path": "release-selection.json",
-      "sha256": "35831fedf76d69f2fac7f5e4eeb109f0246439c71a6140d90df601d2edc33604"
+      "sha256": "6c68661e97252cd042751730034e79ff3b2ba98c8815f1d880a0559be888689b"
     },
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.mjs",
@@ -596,7 +596,7 @@
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "39f6c5a6c16eb1540f6c1eb7dd58644ff201941ff9d393aecb6f9570e1f62153"
+      "sha256": "6d936f6083815713d56677c55c3ae874a76f35ed992d00b54186bcff39e16094"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -606,7 +606,7 @@
     {
       "source": "packages/host/src/runtime/dev-runtime-coordinates.json",
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
-      "sha256": "27b242904bcbe201295d8688659019bf18abb5d965818236426992d70de401d6"
+      "sha256": "f072b493c7e49aae95ac80d6f326a3b8070dc696269293ab9ab0a37bbd61ce0f"
     },
     {
       "source": "packages/host/src/runtime/errors.ts",
@@ -621,7 +621,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/README.md",
       "path": "packages/proxies/antigravity-proxy/README.md",
-      "sha256": "0c2027505090a8bfeab70e95529301e6d833ee15649f5bb72aee2be334a2c097"
+      "sha256": "940e4e1818f414c5d5e5eec676a882b7ee3f3e7b9dafd8a1a61efd6e91ff9f91"
     },
     {
       "source": "packages/proxies/antigravity-proxy/assets/logo.png",
@@ -631,12 +631,12 @@
     {
       "source": "packages/proxies/antigravity-proxy/manifest.json",
       "path": "packages/proxies/antigravity-proxy/manifest.json",
-      "sha256": "f0824bc08e1c0a70ac737ec4f203d8bec0ec5d990bec66d4feec27468286e24c"
+      "sha256": "ebd030dbad6eb1b85e8cc3f20f9481fd6a095237552190d9a0f3da109aa12a92"
     },
     {
       "source": "packages/proxies/antigravity-proxy/package.json",
       "path": "packages/proxies/antigravity-proxy/package.json",
-      "sha256": "02c357dcf99c34b4134a0fb24b7d8c01ef0bdb6590a145df42440042ccadf8cb"
+      "sha256": "5a0f344d5e06a14e6e6cbc36045c57f58b3a953f3bbd56a21e48a6bd74374a70"
     },
     {
       "source": "packages/proxies/antigravity-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -751,7 +751,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/layout.ts",
       "path": "packages/proxies/antigravity-proxy/src/runtime/layout.ts",
-      "sha256": "f855143c6d8551e85e992fcea992229c388851814770bcab7bb082e36fae1ad0"
+      "sha256": "27db92d7bbf2ab57a4fab6b82cb615b09ad394d7cbf37235c1b1f79b4d64c70e"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/process-transport.ts",
@@ -891,12 +891,12 @@
     {
       "source": "packages/proxies/cc-proxy/manifest.json",
       "path": "packages/proxies/cc-proxy/manifest.json",
-      "sha256": "24f0e2962201984efde82ebc85aedd1406a137ee292a1687b53b6900570163d7"
+      "sha256": "710a8d154ba9ef55b2a301496513b943b5ec74e75ccb132ea9598285a7d3a38a"
     },
     {
       "source": "packages/proxies/cc-proxy/package.json",
       "path": "packages/proxies/cc-proxy/package.json",
-      "sha256": "67593caf1356a9173b439cb59676c2d6ea6d45bdbda7ed62c7fcbbd6fc89b073"
+      "sha256": "b1e17b0df643eede43fe27d54d70ae6dfc4891dbd9ad90abdc760cadafcc959c"
     },
     {
       "source": "packages/proxies/cc-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -1211,7 +1211,7 @@
     {
       "source": "packages/proxies/codex-proxy/README.md",
       "path": "packages/proxies/codex-proxy/README.md",
-      "sha256": "85ffc19aa9cd4b3e48a1877b54adc2e2749547a05485bcfa37286f2fae491683"
+      "sha256": "9deff1c4fd863e7bdfbfef688cff7153d3c9ba8aa0638ff4f7cd1c806e718cba"
     },
     {
       "source": "packages/proxies/codex-proxy/assets/logo-dark.png",
@@ -1226,12 +1226,12 @@
     {
       "source": "packages/proxies/codex-proxy/manifest.json",
       "path": "packages/proxies/codex-proxy/manifest.json",
-      "sha256": "f82642037ccf0743cc334e52894dfcc9198b29af78d4a6eec4b5c427bbf117fe"
+      "sha256": "8f3f8abfb707ca4ba2a67ecff400114da5aa6c39a41910e50a2a7a940d325de9"
     },
     {
       "source": "packages/proxies/codex-proxy/package.json",
       "path": "packages/proxies/codex-proxy/package.json",
-      "sha256": "927ef0ab014e045e970a46abd2ea2d89fb04f1e7f0ffdd9f7845361fcf3090d1"
+      "sha256": "459af887b1c4ed45dedbddc2b42366be26efb75f83aedc7444c9f612a3770312"
     },
     {
       "source": "packages/proxies/codex-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -1906,7 +1906,7 @@
     {
       "source": "packages/proxies/grok-proxy/README.md",
       "path": "packages/proxies/grok-proxy/README.md",
-      "sha256": "25cc269de632b9e915522a3715cb443617b327c1976b825aac83c9ab81f126c9"
+      "sha256": "06703c5301f238dde46565aa862a834304a32cc09e432c828d5df2b04dccc822"
     },
     {
       "source": "packages/proxies/grok-proxy/assets/logo-dark.png",
@@ -1921,12 +1921,12 @@
     {
       "source": "packages/proxies/grok-proxy/manifest.json",
       "path": "packages/proxies/grok-proxy/manifest.json",
-      "sha256": "cca8b86f1aac970ac70878c930d05cac80e71e788e9d6fdbeffee3495d874062"
+      "sha256": "b09de94b56eb59d10acd6185071c366f885e4ce27ba0447c9190926e746fef1a"
     },
     {
       "source": "packages/proxies/grok-proxy/package.json",
       "path": "packages/proxies/grok-proxy/package.json",
-      "sha256": "064e1cf8aded6fc24cbda9449ef70dc837045dc13fb4595a8ab9fbb3edb749d9"
+      "sha256": "be0f33799c129a852bede192178b524150ba071de0904716aa8ac0483622579e"
     },
     {
       "source": "packages/proxies/grok-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -2166,7 +2166,7 @@
     {
       "source": "packages/proxies/kimi-proxy/README.md",
       "path": "packages/proxies/kimi-proxy/README.md",
-      "sha256": "c9b225fb3c68de1243ada2c0dd233ac1147933c9c09c12f5f901cf1fcfa57c37"
+      "sha256": "c8ad8de0bf923d2489b1216e92ab85fd5d0bb43f8829877bf8aad7710cb2b2f3"
     },
     {
       "source": "packages/proxies/kimi-proxy/assets/logo-dark.png",
@@ -2181,12 +2181,12 @@
     {
       "source": "packages/proxies/kimi-proxy/manifest.json",
       "path": "packages/proxies/kimi-proxy/manifest.json",
-      "sha256": "07918d9bcad3adb93bc32c41e32722868ab85127e56229d990004e1aecad970a"
+      "sha256": "3220d576becdd90fc7159cfa91676bfdd559111a35dc32b8bc25fae493a2ded6"
     },
     {
       "source": "packages/proxies/kimi-proxy/package.json",
       "path": "packages/proxies/kimi-proxy/package.json",
-      "sha256": "3dc6a8413d0aaba228ffcc730d44826db4e74b2fe9308d4fd7144020fbe903ca"
+      "sha256": "c1e358a58ab12a97c4122740b5471563551495b3747d886e6bdb596707c9d3e0"
     },
     {
       "source": "packages/proxies/kimi-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -2396,7 +2396,7 @@
     {
       "source": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
       "path": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
-      "sha256": "df5a099cd7f8da9a43f5ff95e0cead45569276f1fc6970c01e43a7cfc183844c"
+      "sha256": "44bc8a36e612bf42295ad6b82a268854a02eb08b8ac3268703039cff9a966710"
     },
     {
       "source": "packages/proxies/kimi-proxy/src/runtime/ws.ts",
@@ -2666,7 +2666,7 @@
     {
       "source": "packages/proxies/zcode-proxy/README.md",
       "path": "packages/proxies/zcode-proxy/README.md",
-      "sha256": "33b5bfa4b7af66a9b449ebdbc70a5524ef792673fff1b7a517a59418f618db39"
+      "sha256": "602d7cc29224b454825eb33cef9bedbddc94133a0ea0595a98d6604cd8c99e85"
     },
     {
       "source": "packages/proxies/zcode-proxy/assets/generate.mjs",
@@ -2686,12 +2686,12 @@
     {
       "source": "packages/proxies/zcode-proxy/manifest.json",
       "path": "packages/proxies/zcode-proxy/manifest.json",
-      "sha256": "00e522fce24947ce67c8029e90ff1449b5b14d13080cdda3eb1be1e3dc18a684"
+      "sha256": "4fd6e44730aa2ea2c82c647c06991de611d74464d59fd258dd95aec2298ae12e"
     },
     {
       "source": "packages/proxies/zcode-proxy/package.json",
       "path": "packages/proxies/zcode-proxy/package.json",
-      "sha256": "76f8a96997298435af124a40be45814a6a14338f454c5291416d9b00ab352c62"
+      "sha256": "9ff2fd14b3756c8adcc106e53e8ac34b5bb05c1d63d091cb096524af4ddfdf0d"
     },
     {
       "source": "packages/proxies/zcode-proxy/probes/wp0/lib.mjs",
@@ -2826,7 +2826,7 @@
     {
       "source": "packages/proxies/zcode-proxy/src/runtime/source.json",
       "path": "packages/proxies/zcode-proxy/src/runtime/source.json",
-      "sha256": "476f54e54fd533190cb8a7ebb0ddd41b5898b5a2852b63eb58b1e15600add5d4"
+      "sha256": "3e37dd9cb84f3b923f6a4037f22c5e9b7da285a03f1788addacd3851ceb5f34d"
     },
     {
       "source": "packages/proxies/zcode-proxy/src/service.ts",
@@ -2876,7 +2876,7 @@
     {
       "source": "packages/proxies/zcode-proxy/test/fixtures/upstream/fixture-provenance.json",
       "path": "packages/proxies/zcode-proxy/test/fixtures/upstream/fixture-provenance.json",
-      "sha256": "1877f6a75f16bbae07f828ffd766a1d063b59909f1a40308f0571beae1648cc5"
+      "sha256": "7ba63b5cf4a55de36528835c467a4c0fb1bf52b562cf765e9e173334ca553223"
     },
     {
       "source": "packages/proxies/zcode-proxy/test/fixtures/upstream/zcode-protocol-entrypoint.ts.txt",
@@ -3321,22 +3321,22 @@
     {
       "source": "scripts/build-antigravity-runtime.mjs",
       "path": "scripts/build-antigravity-runtime.mjs",
-      "sha256": "452931fa94abbbe411644eeb992665a99e38d0d12846001054e1fb6a5bb427d4"
+      "sha256": "cd483e02c2c4c33af77ac3a99dad650badf05d587ea456449f5af47de2d9bdba"
     },
     {
       "source": "scripts/build-antigravity-runtime.test.mjs",
       "path": "scripts/build-antigravity-runtime.test.mjs",
-      "sha256": "7bb9b707e8d7188c25136df15275a5e24624e182be4de58e49e83e439d2af142"
+      "sha256": "cd83c95c0510e397895b1ac901ee4ced129a8980b0aa752903d4a2b19769b72a"
     },
     {
       "source": "scripts/build-managed-runtime-candidates.mjs",
       "path": "scripts/build-managed-runtime-candidates.mjs",
-      "sha256": "9bfadbb81af9fec17b401c12f31b6bcc5b61ef5e20433a81d67140b55eef266c"
+      "sha256": "6a4f333b7a33e24cbb33549e188a6481aba5f90519b3f20ec3ed99fca57a22ca"
     },
     {
       "source": "scripts/build-managed-runtime-candidates.test.mjs",
       "path": "scripts/build-managed-runtime-candidates.test.mjs",
-      "sha256": "9e1c969524c7d68198c63186adfd5af7037b6e4ad73d465eba214009ab6c0c48"
+      "sha256": "80ef35a44fc146121ab68f9d82d37526c258ee6eaf4443491c19efaabb30e8a4"
     },
     {
       "source": "scripts/build-proxy-artifacts.mjs",
@@ -3508,7 +3508,7 @@
     {
       "path": "catalog/official-source/plugins/claude/entry.json",
       "mode": 420,
-      "sha256": "31eb8a00ece03d346388316019cb178bfa281c7c90d87fb9103d560e53560504"
+      "sha256": "eb251f22c75b02c7c3ac75f362f84fef097ff13d3cfb34219179d3ab1eef5ed6"
     },
     {
       "path": "catalog/official-source/plugins/claude/overview.md",
@@ -3523,7 +3523,7 @@
     {
       "path": "catalog/official-source/plugins/claude/sidecar.json",
       "mode": 420,
-      "sha256": "24f0e2962201984efde82ebc85aedd1406a137ee292a1687b53b6900570163d7"
+      "sha256": "710a8d154ba9ef55b2a301496513b943b5ec74e75ccb132ea9598285a7d3a38a"
     },
     {
       "path": "catalog/official-source/plugins/claude/troubleshooting.md",
@@ -3548,22 +3548,22 @@
     {
       "path": "catalog/official-source/plugins/codex/entry.json",
       "mode": 420,
-      "sha256": "6bb77046b101e4704222b4d6c06361661202f84aa7772ddf3ac200e59af385ab"
+      "sha256": "e810ea77b1794ccb1078a2aeaed72831d49ca924ba12efef671ef3a4a5b1edb7"
     },
     {
       "path": "catalog/official-source/plugins/codex/overview.md",
       "mode": 420,
-      "sha256": "872ecf4cf47fb58917d09db37e6a5821d541f20c43212ec239711934d3ec88ee"
+      "sha256": "c61583c45431dc0d0c508e102c6f6144869d05c5493643117de4522ecddd0261"
     },
     {
       "path": "catalog/official-source/plugins/codex/setup.md",
       "mode": 420,
-      "sha256": "5e1c2318ad66856b61a6dea3925a824495bc97a56398dd609960b28fa781461a"
+      "sha256": "26d68fd27c3e5faa4f00594136db9d74e7b26f4adb18b31baccd6ebec37340fe"
     },
     {
       "path": "catalog/official-source/plugins/codex/sidecar.json",
       "mode": 420,
-      "sha256": "f82642037ccf0743cc334e52894dfcc9198b29af78d4a6eec4b5c427bbf117fe"
+      "sha256": "8f3f8abfb707ca4ba2a67ecff400114da5aa6c39a41910e50a2a7a940d325de9"
     },
     {
       "path": "catalog/official-source/plugins/codex/troubleshooting.md",
@@ -3588,7 +3588,7 @@
     {
       "path": "catalog/official-source/plugins/com.zhipu.zcode/entry.json",
       "mode": 420,
-      "sha256": "63d91025817ab5a96034e10f1d1155e2ff142c5a6adcaf68165d1facc53a29f1"
+      "sha256": "c7594b2c7e06d20e6350de755a61db12411f229d9ba594ab64193863cc0f950c"
     },
     {
       "path": "catalog/official-source/plugins/com.zhipu.zcode/overview.md",
@@ -3598,12 +3598,12 @@
     {
       "path": "catalog/official-source/plugins/com.zhipu.zcode/setup.md",
       "mode": 420,
-      "sha256": "0543d790554448276c791e06569e08ec0ca1a61ee9b06c0e416ec96732e8a2a8"
+      "sha256": "954a269775d64be06d59cf5f83b5dc4c0fa305cd02382c962b26bc6f952b3310"
     },
     {
       "path": "catalog/official-source/plugins/com.zhipu.zcode/sidecar.json",
       "mode": 420,
-      "sha256": "00e522fce24947ce67c8029e90ff1449b5b14d13080cdda3eb1be1e3dc18a684"
+      "sha256": "4fd6e44730aa2ea2c82c647c06991de611d74464d59fd258dd95aec2298ae12e"
     },
     {
       "path": "catalog/official-source/plugins/com.zhipu.zcode/troubleshooting.md",
@@ -3628,22 +3628,22 @@
     {
       "path": "catalog/official-source/plugins/grok/entry.json",
       "mode": 420,
-      "sha256": "6d3b6672f5b9af5093fde4aef88f20476b603d6de0d057cbb8822b962024511c"
+      "sha256": "ef8915793151bde317e8c7cb13ede7f9fb52952d53ebe0311ff4c3fa038a920d"
     },
     {
       "path": "catalog/official-source/plugins/grok/overview.md",
       "mode": 420,
-      "sha256": "88abd021edb7209dabca510aa7ac902f4cfdca0336a1a18044279efd915e2b2b"
+      "sha256": "5704490561d0dfb07060b9491258e9c967886c46c1811509bd62b1095f9b49fc"
     },
     {
       "path": "catalog/official-source/plugins/grok/setup.md",
       "mode": 420,
-      "sha256": "e16bb26f44b6edca9d7929971a5ee20cae7fe168d1c2eb235f4f767b2ed61d9c"
+      "sha256": "2cfc7852460340b6d2e0967e8f4b102a612f3f7b7087cf37e1c74cf8def5ef26"
     },
     {
       "path": "catalog/official-source/plugins/grok/sidecar.json",
       "mode": 420,
-      "sha256": "cca8b86f1aac970ac70878c930d05cac80e71e788e9d6fdbeffee3495d874062"
+      "sha256": "b09de94b56eb59d10acd6185071c366f885e4ce27ba0447c9190926e746fef1a"
     },
     {
       "path": "catalog/official-source/plugins/grok/troubleshooting.md",
@@ -3668,27 +3668,27 @@
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
       "mode": 420,
-      "sha256": "18b1d320103d65898b34865d6fb7cfa2144bd3a6ffa7828bef97b469410d3862"
+      "sha256": "1d8fa85ae89cbe379afb226c9076cae53b743c629443386f388cc935c48c6adc"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
       "mode": 420,
-      "sha256": "5092e7fbc2051831052c3dd8ee2fc0e590ba63dc6cc1124cf90038bae102e6cc"
+      "sha256": "325f4c6cdbfd6028c0bb06beb9f6c17e2c34f2e717b6b3ba83e254ba2951a232"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
       "mode": 420,
-      "sha256": "3ecf703ac3705972f1cca7bd7814637059c325baba0a3516d3d6ac95f6006fc1"
+      "sha256": "2938bcee2656f55ab217455bf7c56f0221e8d0839fc1095952371e1a2f53b6fe"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
       "mode": 420,
-      "sha256": "1d2e27fdad5eb4133e4876ea548710e6d6af50f7de8468dc387b996cfa220df3"
+      "sha256": "5abe6f6cf015b581a866c252ea5951f9df99892d850548bc7e25d7fefdb4a6a8"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
       "mode": 420,
-      "sha256": "a544f1eb50b73b43e068ba63151e7ccdbf3827ddc353617968b0e701ee72cc2f"
+      "sha256": "cf901990d20cd22aae499a77e2ec5f082c559aa0a4f436b366ab8b71ddaa3a02"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/usage.md",
@@ -3708,7 +3708,7 @@
     {
       "path": "catalog/official-source/plugins/kimi/entry.json",
       "mode": 420,
-      "sha256": "3937bd4447e6a4dcc46167c4e639a37ad4af7eb074311920d48e1f6bfdb2d418"
+      "sha256": "198ee7e1a9f78eff899743aa73adac26c9992e5230e06ae74663ef66aa6df317"
     },
     {
       "path": "catalog/official-source/plugins/kimi/overview.md",
@@ -3718,17 +3718,17 @@
     {
       "path": "catalog/official-source/plugins/kimi/setup.md",
       "mode": 420,
-      "sha256": "6ac95eabbb15da8acff4280b979d3c9e3a4b424f98aede6b9280647369cbdde5"
+      "sha256": "7fcc08db7c1b53107d7ca4144c36fa91d99ca3c61826220418d06dea5e5da5bf"
     },
     {
       "path": "catalog/official-source/plugins/kimi/sidecar.json",
       "mode": 420,
-      "sha256": "07918d9bcad3adb93bc32c41e32722868ab85127e56229d990004e1aecad970a"
+      "sha256": "3220d576becdd90fc7159cfa91676bfdd559111a35dc32b8bc25fae493a2ded6"
     },
     {
       "path": "catalog/official-source/plugins/kimi/troubleshooting.md",
       "mode": 420,
-      "sha256": "773ef5d86bf653a65bbb518a45dc2bd50bcc36127a8529a85333d0ad6a47f96c"
+      "sha256": "cd89fe341d184c3d158293e93fde56549520f10e7774125379b78e77157cc956"
     },
     {
       "path": "catalog/official-source/plugins/kimi/usage.md",
@@ -3763,7 +3763,7 @@
     {
       "path": "catalog/proxy-information/claude/basic.md",
       "mode": 420,
-      "sha256": "878695f0532503945b73a5acad7559647e109c37604d291bcb7a28e788799ece"
+      "sha256": "31b4c600699b320959252c3d6e98d0a4e3deb695555bd57b558fa70895350048"
     },
     {
       "path": "catalog/proxy-information/claude/changelog.json",
@@ -3783,7 +3783,7 @@
     {
       "path": "catalog/proxy-information/codex/basic.md",
       "mode": 420,
-      "sha256": "a65676ae8d103e123f3653f47ecfdf16f30e9578e83c0eae432a6ba9efaedd31"
+      "sha256": "4ae5aeeb13c677af3a115fa9be626021246fca83e640f0126a7bba70d1b4ebb9"
     },
     {
       "path": "catalog/proxy-information/codex/changelog.json",
@@ -3798,12 +3798,12 @@
     {
       "path": "catalog/proxy-information/codex/tutorial.md",
       "mode": 420,
-      "sha256": "1fcf9046dbae20ced4b0f0f9156af356451a4b5ba475ab566955ed312335efef"
+      "sha256": "8a9b7a85bb9128e06e571165ca6ae1496380b17acab1d938791aacd3f234d917"
     },
     {
       "path": "catalog/proxy-information/com.zhipu.zcode/basic.md",
       "mode": 420,
-      "sha256": "ae512a5b3ab6034bfa3ec3a9ce76a1af5347441b6cac7168e8ecd32cb249bad9"
+      "sha256": "53081857d6c362be715392951428570aaaad9c501d3f436fc9e0ace1252ec2d4"
     },
     {
       "path": "catalog/proxy-information/com.zhipu.zcode/changelog.json",
@@ -3818,7 +3818,7 @@
     {
       "path": "catalog/proxy-information/com.zhipu.zcode/tutorial.md",
       "mode": 420,
-      "sha256": "be9245d3fb4132916b19fec85f43c621c00d91a2aa86a1bd5b33e8ac37b8c41d"
+      "sha256": "7063ded4da9ce630bc1abaf8ce6ea6c903a3eeaec24719fccb418579a6fa0c81"
     },
     {
       "path": "catalog/proxy-information/CONTRACT.md",
@@ -3853,7 +3853,7 @@
     {
       "path": "catalog/proxy-information/grok/basic.md",
       "mode": 420,
-      "sha256": "9abe0f5575cce699b9f9ae01d9945df785fa2e58ebb7c73e9d5de7990b58418d"
+      "sha256": "53b3ec2f132af5fadf794cf14a537ec3448ba4c660449b0f0601d8e88805698d"
     },
     {
       "path": "catalog/proxy-information/grok/changelog.json",
@@ -3868,12 +3868,12 @@
     {
       "path": "catalog/proxy-information/grok/tutorial.md",
       "mode": 420,
-      "sha256": "03c37e8147c1a8f9bf68d7054692ff0a5c6b212f396e58ed7537e1776b57fbc6"
+      "sha256": "7966d06a2601e10ec5cb404648269514c66b08d97496381b4c5c3d0ec04088da"
     },
     {
       "path": "catalog/proxy-information/io.gian.antigravity/basic.md",
       "mode": 420,
-      "sha256": "bcd0bc0f135f6e33c47abfbbacaadb082fe61c7f570d1ad48e717947ae4771b6"
+      "sha256": "cc2bd74b4b474958db782e373dd86d669d9733c66ed42c5b1ecce1fdcefa99d9"
     },
     {
       "path": "catalog/proxy-information/io.gian.antigravity/changelog.json",
@@ -3888,12 +3888,12 @@
     {
       "path": "catalog/proxy-information/io.gian.antigravity/tutorial.md",
       "mode": 420,
-      "sha256": "38c310ab5e87d38f888bbee17996dd28a857502bcb0ac4d1036cf8fd829db61c"
+      "sha256": "eeafbb5daa2210ae6f9674d5b32db1db401c745f581f394c1042f1022fffb625"
     },
     {
       "path": "catalog/proxy-information/kimi/basic.md",
       "mode": 420,
-      "sha256": "c9b34a488363a5647869022ff005d4e9e0432dfda5264f0461676c869ff4d098"
+      "sha256": "29e94ddd942f3e80e74769991364bc33ebb09c35357e864f109a3afc3456c452"
     },
     {
       "path": "catalog/proxy-information/kimi/changelog.json",
@@ -3908,7 +3908,7 @@
     {
       "path": "catalog/proxy-information/kimi/tutorial.md",
       "mode": 420,
-      "sha256": "1759976bf3be33bbd06dae0b67ee3a2587249536ce226469b28765a9d8bff102"
+      "sha256": "6da9b887b64fc7597ebbad2da37421c0c022972193dcca142964e02dac2b7417"
     },
     {
       "path": "catalog/proxy-information/localizations.json",
@@ -3938,7 +3938,7 @@
     {
       "path": "CHANGELOG.md",
       "mode": 420,
-      "sha256": "8995c8bfd89d0f6dc163c93d655c69f422f1786b1cab73afbf1d1cd36369a996"
+      "sha256": "8c67c236d26aba734dc7124cd092cb2d3b03c8a72a86a2e7f0d1afed52fb554a"
     },
     {
       "path": "LICENSE",
@@ -3958,17 +3958,17 @@
     {
       "path": "packages/proxies/antigravity-proxy/manifest.json",
       "mode": 420,
-      "sha256": "f0824bc08e1c0a70ac737ec4f203d8bec0ec5d990bec66d4feec27468286e24c"
+      "sha256": "ebd030dbad6eb1b85e8cc3f20f9481fd6a095237552190d9a0f3da109aa12a92"
     },
     {
       "path": "packages/proxies/antigravity-proxy/package.json",
       "mode": 420,
-      "sha256": "46963e271c695c34877172045f45a2f9f92b81a52a3987a6dfe03e5f54d93fa9"
+      "sha256": "e923b579a2ee93bcddf2d178498915fe225617298116552cb9000285d0952018"
     },
     {
       "path": "packages/proxies/antigravity-proxy/README.md",
       "mode": 420,
-      "sha256": "0c2027505090a8bfeab70e95529301e6d833ee15649f5bb72aee2be334a2c097"
+      "sha256": "940e4e1818f414c5d5e5eec676a882b7ee3f3e7b9dafd8a1a61efd6e91ff9f91"
     },
     {
       "path": "packages/proxies/antigravity-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -4083,7 +4083,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/layout.ts",
       "mode": 420,
-      "sha256": "f855143c6d8551e85e992fcea992229c388851814770bcab7bb082e36fae1ad0"
+      "sha256": "27db92d7bbf2ab57a4fab6b82cb615b09ad394d7cbf37235c1b1f79b4d64c70e"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/process-transport.ts",
@@ -4223,12 +4223,12 @@
     {
       "path": "packages/proxies/cc-proxy/manifest.json",
       "mode": 420,
-      "sha256": "24f0e2962201984efde82ebc85aedd1406a137ee292a1687b53b6900570163d7"
+      "sha256": "710a8d154ba9ef55b2a301496513b943b5ec74e75ccb132ea9598285a7d3a38a"
     },
     {
       "path": "packages/proxies/cc-proxy/package.json",
       "mode": 420,
-      "sha256": "85474b4ff1652d109599cd89b0d443ec4b11cf20282edee358ff96b3e79782cf"
+      "sha256": "4e3b4364fd0cb005c81ae3f96ff55e92f74ce37048c7676972496feb0160aa4d"
     },
     {
       "path": "packages/proxies/cc-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -4553,17 +4553,17 @@
     {
       "path": "packages/proxies/codex-proxy/manifest.json",
       "mode": 420,
-      "sha256": "f82642037ccf0743cc334e52894dfcc9198b29af78d4a6eec4b5c427bbf117fe"
+      "sha256": "8f3f8abfb707ca4ba2a67ecff400114da5aa6c39a41910e50a2a7a940d325de9"
     },
     {
       "path": "packages/proxies/codex-proxy/package.json",
       "mode": 420,
-      "sha256": "15e7762af5667f3fe63748885f812112712e9b730c7fc2263cc1989ee5f0db51"
+      "sha256": "a7fbb50829ccf1f54e708fbe4e97cb617416fc49a4bcf8c2be2b57ad92aa2033"
     },
     {
       "path": "packages/proxies/codex-proxy/README.md",
       "mode": 420,
-      "sha256": "85ffc19aa9cd4b3e48a1877b54adc2e2749547a05485bcfa37286f2fae491683"
+      "sha256": "9deff1c4fd863e7bdfbfef688cff7153d3c9ba8aa0638ff4f7cd1c806e718cba"
     },
     {
       "path": "packages/proxies/codex-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -5248,17 +5248,17 @@
     {
       "path": "packages/proxies/grok-proxy/manifest.json",
       "mode": 420,
-      "sha256": "cca8b86f1aac970ac70878c930d05cac80e71e788e9d6fdbeffee3495d874062"
+      "sha256": "b09de94b56eb59d10acd6185071c366f885e4ce27ba0447c9190926e746fef1a"
     },
     {
       "path": "packages/proxies/grok-proxy/package.json",
       "mode": 420,
-      "sha256": "33decb5e1a43b0768a526c061e0c949e53f37708165a1732a2e8a2a7953ed8c2"
+      "sha256": "d8246c2178b0785bf79e2c448682d5da4cce43d0d7b60ca7d545c8b300ed7dc1"
     },
     {
       "path": "packages/proxies/grok-proxy/README.md",
       "mode": 420,
-      "sha256": "25cc269de632b9e915522a3715cb443617b327c1976b825aac83c9ab81f126c9"
+      "sha256": "06703c5301f238dde46565aa862a834304a32cc09e432c828d5df2b04dccc822"
     },
     {
       "path": "packages/proxies/grok-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -5508,17 +5508,17 @@
     {
       "path": "packages/proxies/kimi-proxy/manifest.json",
       "mode": 420,
-      "sha256": "07918d9bcad3adb93bc32c41e32722868ab85127e56229d990004e1aecad970a"
+      "sha256": "3220d576becdd90fc7159cfa91676bfdd559111a35dc32b8bc25fae493a2ded6"
     },
     {
       "path": "packages/proxies/kimi-proxy/package.json",
       "mode": 420,
-      "sha256": "2189d1aed17d9fad114834704200083b7a2309a730ddc86792d2ff91c8e78eb0"
+      "sha256": "8d613d6729f5ee53b659e6f27a5b10721c1327040056cccd3b745de6597cdfd2"
     },
     {
       "path": "packages/proxies/kimi-proxy/README.md",
       "mode": 420,
-      "sha256": "c9b225fb3c68de1243ada2c0dd233ac1147933c9c09c12f5f901cf1fcfa57c37"
+      "sha256": "c8ad8de0bf923d2489b1216e92ab85fd5d0bb43f8829877bf8aad7710cb2b2f3"
     },
     {
       "path": "packages/proxies/kimi-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -5728,7 +5728,7 @@
     {
       "path": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
       "mode": 420,
-      "sha256": "df5a099cd7f8da9a43f5ff95e0cead45569276f1fc6970c01e43a7cfc183844c"
+      "sha256": "44bc8a36e612bf42295ad6b82a268854a02eb08b8ac3268703039cff9a966710"
     },
     {
       "path": "packages/proxies/kimi-proxy/src/runtime/ws.ts",
@@ -6013,12 +6013,12 @@
     {
       "path": "packages/proxies/zcode-proxy/manifest.json",
       "mode": 420,
-      "sha256": "00e522fce24947ce67c8029e90ff1449b5b14d13080cdda3eb1be1e3dc18a684"
+      "sha256": "4fd6e44730aa2ea2c82c647c06991de611d74464d59fd258dd95aec2298ae12e"
     },
     {
       "path": "packages/proxies/zcode-proxy/package.json",
       "mode": 420,
-      "sha256": "a32bc6f0096f48d5bf793ea45d674e120c15fe44f0a6b84aa6a9e6d46a3eda96"
+      "sha256": "8b7b2f0dedb75000e2bf751fe134c608b00100edcef5d0c22f858c3ad12c6a80"
     },
     {
       "path": "packages/proxies/zcode-proxy/probes/wp0/lib.mjs",
@@ -6088,7 +6088,7 @@
     {
       "path": "packages/proxies/zcode-proxy/README.md",
       "mode": 420,
-      "sha256": "33b5bfa4b7af66a9b449ebdbc70a5524ef792673fff1b7a517a59418f618db39"
+      "sha256": "602d7cc29224b454825eb33cef9bedbddc94133a0ea0595a98d6604cd8c99e85"
     },
     {
       "path": "packages/proxies/zcode-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -6158,7 +6158,7 @@
     {
       "path": "packages/proxies/zcode-proxy/src/runtime/source.json",
       "mode": 420,
-      "sha256": "476f54e54fd533190cb8a7ebb0ddd41b5898b5a2852b63eb58b1e15600add5d4"
+      "sha256": "3e37dd9cb84f3b923f6a4037f22c5e9b7da285a03f1788addacd3851ceb5f34d"
     },
     {
       "path": "packages/proxies/zcode-proxy/src/service.ts",
@@ -6193,7 +6193,7 @@
     {
       "path": "packages/proxies/zcode-proxy/test/fixtures/upstream/fixture-provenance.json",
       "mode": 420,
-      "sha256": "1877f6a75f16bbae07f828ffd766a1d063b59909f1a40308f0571beae1648cc5"
+      "sha256": "7ba63b5cf4a55de36528835c467a4c0fb1bf52b562cf765e9e173334ca553223"
     },
     {
       "path": "packages/proxies/zcode-proxy/test/fixtures/upstream/LICENSE",
@@ -6653,7 +6653,7 @@
     {
       "path": "release-selection.json",
       "mode": 420,
-      "sha256": "35831fedf76d69f2fac7f5e4eeb109f0246439c71a6140d90df601d2edc33604"
+      "sha256": "6c68661e97252cd042751730034e79ff3b2ba98c8815f1d880a0559be888689b"
     },
     {
       "path": "runtimes/deepseek-harness/package-lock.json",
@@ -6668,22 +6668,22 @@
     {
       "path": "scripts/build-antigravity-runtime.mjs",
       "mode": 420,
-      "sha256": "452931fa94abbbe411644eeb992665a99e38d0d12846001054e1fb6a5bb427d4"
+      "sha256": "cd483e02c2c4c33af77ac3a99dad650badf05d587ea456449f5af47de2d9bdba"
     },
     {
       "path": "scripts/build-antigravity-runtime.test.mjs",
       "mode": 420,
-      "sha256": "7bb9b707e8d7188c25136df15275a5e24624e182be4de58e49e83e439d2af142"
+      "sha256": "cd83c95c0510e397895b1ac901ee4ced129a8980b0aa752903d4a2b19769b72a"
     },
     {
       "path": "scripts/build-managed-runtime-candidates.mjs",
       "mode": 420,
-      "sha256": "18648ed77c95f9de04d9cd998da69226f0a8ce372c43cdb8a9be4bdde6c29426"
+      "sha256": "c60ab74719b6d7202eb28b4c46fddf0b73289c520208851a3b2f8a3f083aee49"
     },
     {
       "path": "scripts/build-managed-runtime-candidates.test.mjs",
       "mode": 420,
-      "sha256": "9e1c969524c7d68198c63186adfd5af7037b6e4ad73d465eba214009ab6c0c48"
+      "sha256": "80ef35a44fc146121ab68f9d82d37526c258ee6eaf4443491c19efaabb30e8a4"
     },
     {
       "path": "scripts/build-proxy-artifacts.mjs",
@@ -6768,7 +6768,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "39f6c5a6c16eb1540f6c1eb7dd58644ff201941ff9d393aecb6f9570e1f62153"
+      "sha256": "6d936f6083815713d56677c55c3ae874a76f35ed992d00b54186bcff39e16094"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",
@@ -6803,7 +6803,7 @@
     {
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
       "mode": 420,
-      "sha256": "27b242904bcbe201295d8688659019bf18abb5d965818236426992d70de401d6"
+      "sha256": "f072b493c7e49aae95ac80d6f326a3b8070dc696269293ab9ab0a37bbd61ce0f"
     },
     {
       "path": "support/runtime-extractor/src/errors.ts",

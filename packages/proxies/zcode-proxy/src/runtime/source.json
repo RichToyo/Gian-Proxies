@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "integrationVersion": 1,
-  "protocolEntrypointSha256": "4b80842a0d2a070e714a4bbb02c5562d80449168131273786c75b78b9544f570",
+  "protocolEntrypointSha256": "5211c04dada86ff15c83daf5cd19156da75ffd5f17b213b3e7ad212e053a585b",
   "repository": "https://github.com/zai-org/ZCode.git",
-  "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
-  "cliVersion": "0.17.1",
+  "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+  "cliVersion": "0.18.0",
   "nodeVersion": "24.14.0",
   "pnpmVersion": "10.33.2",
-  "lockfileSha256": "42956fac803ad3ddd57c9a9e9074870de77ce2b3fbce936d0f11fe7961480c46",
+  "lockfileSha256": "6a02982c16704bb0a010f14e615361b63c19210a59554c88a5f657cffd0197d5",
   "platform": "darwin-arm64",
   "entryRelativePath": "zcode/agent/zcode.cjs"
 }

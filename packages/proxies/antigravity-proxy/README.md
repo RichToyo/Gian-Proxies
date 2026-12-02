@@ -129,7 +129,7 @@ Those checks establish executable/protocol readiness, not successful login.
 - agy offers Allow (`allow_once`) and Deny (`reject_once`); each action
   carries its ACP kind in `context.permissionOptionKinds`.
 - The Mode control lists agy's own modes before a session exists: Default,
-  Accept edits, Auto and Plan (agy 1.5.16 and 1.5.20), then the modes the most recent
+  Accept edits, Auto and Plan (agy 1.5.16 and 1.5.22), then the modes the most recent
   live session reported. New sessions start in Default.
 - File tool titles name the file relative to the session's workspace
   (absolute outside it). agy titles them relative to its own process
@@ -168,7 +168,7 @@ Those checks establish executable/protocol readiness, not successful login.
   registry Runtime 1.5.0 pair.
   Proxy 0.1.0 with the official Antigravity CLI 1.5.14 as its managed Runtime
   is published (Catalog 73); Proxy 0.1.1 with agy 1.5.16 is published
-  (Catalog 75). Proxy 0.1.2 upgrades to agy 1.5.20 and adds steering, approval
+  (Catalog 75). Proxy 0.1.2 upgrades to agy 1.5.22 and adds steering, approval
   cards without expiry, agy's own modes before the first turn and Force
   recover; publication requires successful independent hosted
   qualification and an exact signed Catalog combination.

@@ -2,7 +2,7 @@
 
 ## 1. What it does in Gian
 
-ZCode Integration brings ZCode CLI coding sessions, model configuration and activity into Gian. Version 0.5.0 uses the pinned and verified ZCode CLI 0.17.1, built from the open-source ZCode App-source v3.18.2 (commit `fec9759`) and shipped with the Proxy release. It does not use the Runtime embedded in ZCode.app.
+ZCode Integration brings ZCode CLI coding sessions, model configuration and activity into Gian. Version 0.5.0 uses the pinned and verified ZCode CLI 0.18.0, built from the open-source ZCode App-source v4.0.0 (commit `fec9759`) and shipped with the Proxy release. It does not use the Runtime embedded in ZCode.app.
 
 ## 2. Capabilities and limitations
 
@@ -11,7 +11,7 @@ It supports session creation and resume, history replay, model/configuration sna
 ## 3. Runtime architecture
 
 ```text
-Gian Host → ZCode Proxy → workspace-isolated ZCode CLI 0.17.1 Runtime → Provider
+Gian Host → ZCode Proxy → workspace-isolated ZCode CLI 0.18.0 Runtime → Provider
 ```
 
 The inner connection uses structured ZCode Protocol over stdio, and the outer connection uses Gian Proxy protocol. A shared Proxy manages one Runtime process per workspace; requests for different sessions run side by side. A Runtime idle for 10 minutes stops and restarts with the next request, with the same sessions. Closing a Gian session detaches it without deleting native history.
@@ -22,7 +22,7 @@ Install ZCode Integration from Gian's official Catalog. Gian verifies and prepar
 
 ## 5. First use
 
-1. Install and prepare ZCode Integration in Gian; confirm Proxy 0.5.0 and CLI 0.17.1 verification.
+1. Install and prepare ZCode Integration in Gian; confirm Proxy 0.5.0 and CLI 0.18.0 verification.
 2. Configure a Provider. `zcode login` signs in a Z.ai or BigModel account only. For an API-key Provider (OpenAI, Anthropic, DeepSeek, Kimi, Qwen, OpenRouter and other built-in templates, or a custom OpenAI-compatible endpoint), add it in the ZCode TUI or Desktop, or write `.zcode/v2/provider_config.json` under the Agent's HOME (a `providerRules` entry with `templateId` and `access: {"type": "api-key", "apiKey": "…"}`, mode `0600`).
 3. Select a model and workspace for the Agent, then try a small text task. Other capabilities depend on the actual model and Provider.
 

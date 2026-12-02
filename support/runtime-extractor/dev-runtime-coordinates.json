@@ -2,25 +2,25 @@
   {
     "pluginId": "claude",
     "runtimeId": "claude",
-    "version": "2.1.330",
+    "version": "2.1.334",
     "format": "raw",
     "entryRelativePath": "bin/claude",
     "asset": {
-      "sha256": "f7c5093b9dd6560d08af28bc27b123fb55091deae3180ac39df199522da86815",
-      "size": 363855808,
-      "url": "https://downloads.claude.ai/claude-code-releases/2.1.330/darwin-arm64/claude"
+      "sha256": "99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
+      "size": 401383040,
+      "url": "https://downloads.claude.ai/claude-code-releases/2.1.334/darwin-arm64/claude"
     }
   },
   {
     "pluginId": "codex",
     "runtimeId": "codex",
-    "version": "0.171.0",
+    "version": "0.173.0",
     "format": "tar.gz",
     "entryRelativePath": "bin/codex",
     "asset": {
-      "sha256": "58c88032ec446e72922d911d8f03773102da20c16a6059cf21f6744bce57f210",
-      "size": 176190739,
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.171.0/codex-package-aarch64-apple-darwin.tar.gz"
+      "sha256": "128aac3bc103ec9bceb98245b3354d3feb064291d80ee4895753b9174ef6e13c",
+      "size": 171353530,
+      "url": "https://github.com/openai/codex/releases/download/rust-v0.173.0/codex-package-aarch64-apple-darwin.tar.gz"
     }
   },
   {
@@ -42,25 +42,25 @@
   {
     "pluginId": "grok",
     "runtimeId": "grok",
-    "version": "1.0.92",
+    "version": "1.0.98",
     "format": "raw",
     "entryRelativePath": "bin/grok",
     "asset": {
-      "sha256": "8b5f67b24f2cc9a4341d8e2eb7f67e3228d7d647ed04752a4f932f7133e5ab08",
-      "size": 190640272,
-      "url": "https://x.ai/cli/grok-1.0.92-macos-aarch64"
+      "sha256": "24f2280ab78d679b0cee09d3714845ca466034f8a8ec95b061f33ba12b7c3351",
+      "size": 192034928,
+      "url": "https://x.ai/cli/grok-1.0.98-macos-aarch64"
     }
   },
   {
     "pluginId": "kimi",
     "runtimeId": "kimi",
-    "version": "2.7.2",
+    "version": "2.8.1",
     "format": "tar.gz",
     "entryRelativePath": "kimi",
     "asset": {
-      "url": "https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.7.2/kimi-code-darwin-arm64.tar.gz",
-      "sha256": "46cb6bf4afe3a6d7931e0a47418035fde53a43b286329c8dabb5f71bfc9e71b4",
-      "size": 61167615
+      "url": "https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.8.1/kimi-code-darwin-arm64.tar.gz",
+      "sha256": "39582deb22cb9c5a2127b3cfea28816b0f928b3b8e5506cc3c7db8bbcebfae63",
+      "size": 61367668
     }
   },
   {
@@ -78,7 +78,7 @@
   {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
-    "version": "1.5.20",
+    "version": "1.5.22",
     "format": "tar.gz",
     "entryRelativePath": "agy",
     "probe": {
@@ -86,11 +86,11 @@
     },
     "build": {
       "kind": "antigravity-cli",
-      "sourceSha256": "361b26b1425890022e53d38c8ad5744fe769ead87cc1ec81c722f2c8d1ee7d2e"
+      "sourceSha256": "41c133a87705e7ac33c5cb79f180c57ab1749468874fc11d1517f4e2b5f7e3ef"
     },
     "asset": {
-      "sha256": "67256829489394b55fc30aff30b46d96055900c550d8d7b0e13718c646934398",
-      "size": 85954201
+      "sha256": "f7975f29a8860c9b98e12f2f89f650429dc4c732323706bd52176824224965ef",
+      "size": 87058065
     }
   }
 ]

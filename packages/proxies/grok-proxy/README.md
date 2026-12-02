@@ -1,11 +1,11 @@
 # @gian/grok-proxy
 
-Proxy 0.4.0 targets the managed Grok CLI **1.0.92** (stable on 2026-11-19),
+Proxy 0.4.0 targets the managed Grok CLI **1.0.98** (stable on 2026-11-19),
 pinned to the official raw macOS arm64 bytes from
-`https://x.ai/cli/grok-1.0.92-macos-aarch64` (190640272 bytes, sha256
+`https://x.ai/cli/grok-1.0.98-macos-aarch64` (190640272 bytes, sha256
 `8b5f67b24f2cc9a4341d8e2eb7f67e3228d7d647ed04752a4f932f7133e5ab08`; xAI
 publishes no digest, so it was computed and re-verified independently).
-Credential-free ACP `initialize` and `session/new` were checked against 1.0.92;
+Credential-free ACP `initialize` and `session/new` were checked against 1.0.98;
 real Provider turns remain a separate acceptance check.
 
 Shared structured-runtime adapter for Grok Build's ACP server.
@@ -71,7 +71,7 @@ Known model/config bookkeeping notifications stay session-scoped. Sparse tool
 updates and turn-end closure retain the original tool title and presentation;
 Question cancellation resolves as cancelled on the Host wire.
 
-Model and reasoning effort are per-session state. Grok 1.0.92 returns a
+Model and reasoning effort are per-session state. Grok 1.0.98 returns a
 typed `configOptions` list (`model`, and `reasoning_effort` when the model
 takes one) from `session/new`, `session/load` and `session/resume`; the Proxy
 adopts it as the session's evidence and changes it with the standard
@@ -99,7 +99,7 @@ interrupted and the child is stopped, so the session can take a new turn.
 
 The Proxy keeps a bounded, redacted tail of the child's stderr and attaches
 it to startup failures and to turns that die with the child. Sign-in is
-decided by the ACP auth code `-32000` (what 1.0.92 sends for `session/new`
+decided by the ACP auth code `-32000` (what 1.0.98 sends for `session/new`
 without a credential) and surfaces as `RUNTIME_AUTH_REQUIRED` with the CLI's
 own text; any other error keeps its message and its native JSON-RPC code in
 `details.nativeCode`. The MCP disk scan and the child process resolve the same Provider Home

@@ -1,5 +1,16 @@
 # Gian Proxies Changelog
 
+## Runtime CLI refresh batch - 2026-12-02
+
+- **Claude Proxy 0.4.4 candidate**: Upgrade managed Claude Code Runtime from `2.1.330` to `2.1.334` (`99400f51…`, 401383040 bytes).
+- **Codex Proxy 0.4.2 candidate**: Upgrade managed Codex Runtime from `0.171.0` to `0.173.0` (`rust-v0.173.0` archive `128aac3b…`, 171353530 bytes).
+- **Grok Proxy 0.4.1 candidate**: Upgrade managed Grok Runtime from `1.0.92` to `1.0.98` (`24f2280a…`, 192034928 bytes).
+- **Kimi Proxy 0.5.3 candidate**: Upgrade managed Kimi Code Runtime from `2.7.2` to `2.8.1` (`39582deb…`, 61367668 bytes) and allow `2.8.1` in `SUPPORTED_KIMI_VERSIONS`.
+- **Antigravity Proxy 0.1.3 candidate**: Upgrade managed `agy` Runtime from `1.5.20` to `1.5.22` (source `41c133a8…`, 87102702 bytes; deterministic repacked asset `f7975f29…`, 87058065 bytes).
+- **ZCode Proxy 0.5.1 candidate**: Advance pinned ZCode Git source from `v3.18.2` (`cliVersion` `0.17.1`) to `v4.0.0` (commit `a4b44451…`, `cliVersion` `0.18.0`, `protocolEntrypointSha256` `5211c04d…`).
+- DeepSeek Harness Proxy unchanged: `@deepseek-ai/dsh` `0.2.2-rc.5` remains the latest `latest`/`next` release.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Antigravity Proxy 0.1.2 candidate - 2026-11-28
 
 Found by a real agy smoke regression (1.5.16, then the new 1.5.20 Runtime) driven like the Host, with every frame checked by the Host's protocol validator (approvals, modes, interrupts, steering, long conversations, Proxy restarts and Force recover).

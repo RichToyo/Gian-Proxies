@@ -32,7 +32,7 @@ Each session has its own request lane in the shared process. A slow resume of a 
 
 ## 4. Installation and dependencies
 
-Install Codex from Agent Integrations. Gian verifies the signed Catalog's Proxy/CLI archives, sizes, digests, Manifest and installation plan, then extracts, checks the actual version and activates them. The managed Runtime of this release is the official Codex CLI 0.171.0 package for darwin-arm64. An existing `codex` 0.100.0 or later can be selected instead and runs as unverified unless it is the verified version.
+Install Codex from Agent Integrations. Gian verifies the signed Catalog's Proxy/CLI archives, sizes, digests, Manifest and installation plan, then extracts, checks the actual version and activates them. The managed Runtime of this release is the official Codex CLI 0.173.0 package for darwin-arm64. An existing `codex` 0.100.0 or later can be selected instead and runs as unverified unless it is the verified version.
 
 ```text
 <dataDir>/runtimes/codex/<runtime-version>/<artifact-sha256>/bin/codex

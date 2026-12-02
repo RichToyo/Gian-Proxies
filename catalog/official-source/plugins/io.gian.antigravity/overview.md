@@ -1,7 +1,7 @@
 # Antigravity
 
 Antigravity Proxy 0.1.2 connects Gian to the ACP server built into Google's
-official Antigravity CLI (`agy acp`). The managed Runtime is agy 1.5.20,
+official Antigravity CLI (`agy acp`). The managed Runtime is agy 1.5.22,
 Google's release binary installed as `agy`. The Proxy version and the
 Runtime version are independent.
 

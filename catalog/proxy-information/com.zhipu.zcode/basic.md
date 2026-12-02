@@ -14,7 +14,7 @@ The name and icon stay in the title. Installation actions and progress follow th
 
 ## Current release-target snapshot
 
-The published Catalog combination is Proxy **0.4.7** with Runtime **0.17.0**. The candidate release target is Proxy **0.5.0** with Runtime **0.17.1** (App-source v3.18.2), pending qualification and publication. Neither is this machine's install state.
+The published Catalog combination is Proxy **0.4.7** with Runtime **0.17.0**. The candidate release target is Proxy **0.5.0** with Runtime **0.18.0** (App-source v4.0.0), pending qualification and publication. Neither is this machine's install state.
 
 Example target location:
 

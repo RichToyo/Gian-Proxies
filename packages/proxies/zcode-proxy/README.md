@@ -6,12 +6,12 @@ Protocol v1 / v4 commands** (the NDJSON protocol of the open-source ZCode CLI
 ZCode-specific vocabulary: no ZCode method names, permission words, or bundle
 types leak into Host/Web.
 
-## Runtime baseline: open-source ZCode CLI 0.17.1 (App-source v3.18.2)
+## Runtime baseline: open-source ZCode CLI 0.18.0 (App-source v4.0.0)
 
-- Upstream repository `https://github.com/zai-org/ZCode`, tag `v3.18.2`,
-  commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`, CLI `0.17.1`
-  (`runtime.verifiedVersions`). Every build from 3.17.1 through 3.18.2
-  reports CLI 0.17.1, so the commit, lock and entrypoint digests in
+- Upstream repository `https://github.com/zai-org/ZCode`, tag `v4.0.0`,
+  commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`, CLI `0.18.0`
+  (`runtime.verifiedVersions`). Every build from 3.17.1 through 4.0.0
+  reports CLI 0.18.0, so the commit, lock and entrypoint digests in
   `src/runtime/source.json` are the identity, not the version number. All capability claims
   below retain their original baseline references where noted; the current
   upgrade review covers the protocol, standalone authentication, model selection,
@@ -128,7 +128,7 @@ With the idle stop, no refresh runs while no Runtime is up.
 
 ## Changes in Proxy 0.5.0
 
-- Pin App-source v3.18.2 (`fec9759`, CLI 0.17.1): new lock and entrypoint
+- Pin App-source v4.0.0 (`fec9759`, CLI 0.18.0): new lock and entrypoint
   digests; the three existing integration anchors still match once each, a
   fourth keeps the MCP OAuth credential store on the standalone cipher, and
   `gian/modelCatalog` errors carry the Registry's own (masked) reason.

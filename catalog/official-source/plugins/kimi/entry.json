@@ -22,7 +22,7 @@
   },
   "channels": {
     "stable": {
-      "pluginVersion": "0.5.2"
+      "pluginVersion": "0.5.3"
     }
   }
 }
