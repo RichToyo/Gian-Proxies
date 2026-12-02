@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "686ff7e046191959f2676eab87ca7c91ffb59a6a",
+  "sourceCommit": "30f347d3e5207f747a412039b9cf020ae581be0e",
   "workingTree": false,
   "externalPackages": [
     {
@@ -561,7 +561,7 @@
     {
       "source": "delivery/proxies/release-selection.json",
       "path": "release-selection.json",
-      "sha256": "6c68661e97252cd042751730034e79ff3b2ba98c8815f1d880a0559be888689b"
+      "sha256": "9c3ed78cdda723f7ec67979779cece33e21198f4370cb6a80cb3cc355fab4e99"
     },
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.mjs",
@@ -596,7 +596,7 @@
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "6d936f6083815713d56677c55c3ae874a76f35ed992d00b54186bcff39e16094"
+      "sha256": "efb49bde80a863f84aee7fb8bac02fc9a42d4b5e5e8148043d53cb81f344c427"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -6653,7 +6653,7 @@
     {
       "path": "release-selection.json",
       "mode": 420,
-      "sha256": "6c68661e97252cd042751730034e79ff3b2ba98c8815f1d880a0559be888689b"
+      "sha256": "9c3ed78cdda723f7ec67979779cece33e21198f4370cb6a80cb3cc355fab4e99"
     },
     {
       "path": "runtimes/deepseek-harness/package-lock.json",
@@ -6768,7 +6768,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "6d936f6083815713d56677c55c3ae874a76f35ed992d00b54186bcff39e16094"
+      "sha256": "efb49bde80a863f84aee7fb8bac02fc9a42d4b5e5e8148043d53cb81f344c427"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",
