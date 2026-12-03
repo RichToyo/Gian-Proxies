@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.1.2**, Runtime **1.5.20**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.1.3**, Runtime **1.5.22**. These are distribution targets, not this machine's installed state.
+
+## 0.1.3
+
+First published: 2026-12-02T15:41:37Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.3): 2026-12-02T15:41:37Z.
+- CLI: 1.5.22 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Upgrade the managed Runtime from agy 1.5.20 to the official Antigravity CLI 1.5.22, repacked byte-for-byte as agy from Google's pinned release archive. Retain steering, non-expiring approvals, native agy modes, and Force recover. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.3) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.3/packages/proxies/antigravity-proxy/README.md)
 
 ## 0.1.2
 

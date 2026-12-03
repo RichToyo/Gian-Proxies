@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.0**, Runtime **1.0.92**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.4.1**, Runtime **1.0.98**. These are distribution targets, not this machine's installed state.
+
+## 0.4.1
+
+First published: 2026-12-02T15:41:29Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.1): 2026-12-02T15:41:29Z.
+- CLI: 1.0.98 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Upgrade the managed Grok CLI from 1.0.92 to 1.0.98 with independently matched official distribution bytes. Retain ACP authentication classification, per-session lanes, bounded interrupts, and idle-stop guards for background tasks. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.1) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-grok-v0.4.1/packages/proxies/grok-proxy/README.md)
 
 ## 0.4.0
 

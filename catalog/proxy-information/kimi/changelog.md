@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.5.2**, Runtime **2.7.2**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.5.3**, Runtime **2.8.1**. These are distribution targets, not this machine's installed state.
+
+## 0.5.3
+
+First published: 2026-12-02T15:41:17Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.3): 2026-12-02T15:41:17Z.
+- CLI: 2.8.1 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Upgrade the managed Kimi Code Runtime from 2.7.2 to official 2.8.1 with pinned archive bytes and admit 2.8.1 in the supported version set. Retain open-work closure before turn terminals, replaced-stream fencing, and unique event IDs. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.3) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-kimi-v0.5.3/packages/proxies/kimi-proxy/README.md)
 
 ## 0.5.2
 
