@@ -21,6 +21,7 @@ import type {
   AntigravityService,
   ConfigValues,
   CreateServiceSession,
+  NativeHistory,
   InteractionOutcome,
   RuntimeStopped,
   ServiceEvent,
@@ -31,6 +32,7 @@ import type {
 import { ConfigValidationError, validateConfigValues } from './catalog.js';
 import { AntigravityProxyError, type AntigravityErrorDetails } from './errors.js';
 import { normalizeInputItems } from './input.js';
+import { HISTORY_UPDATE_KINDS } from './replay.js';
 
 /** No expiry by default: a person answers an approval card whenever they
  *  get to it, as in every other Gian Proxy. An expiry used to tell agy the
@@ -42,6 +44,11 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 0;
 const DEFAULT_CANCEL_TIMEOUT_MS = 10_000;
 /** agy ends the superseded prompt at once when it takes a steer; this bounds the wait for that sign. */
 const STEER_ACCEPT_WAIT_MS = 15_000;
+/** Bounds for the history one `session/load` replays (oldest dropped first). */
+const MAX_HISTORY_UPDATES = 200_000;
+const MAX_HISTORY_BYTES = 96 * 1024 * 1024;
+/** How long closing a Gian session waits for agy to close its own session. */
+const NATIVE_CLOSE_WAIT_MS = 3_000;
 /** Modes that approve work without asking: agy's own and the generic ACP ones. */
 const PERMISSIVE_MODES = new Set(['accept-edits', 'auto', 'auto_edit', 'yolo']);
 const DEFAULT_MAX_SESSIONS = 32;
@@ -150,6 +157,10 @@ export class AntigravityProxyService implements AntigravityService {
   private readonly overflowed = new Set<string>();
   private bufferTotal = 0;
   private readonly pendingReplay = new Set<string>();
+  /** History being replayed by a `session/load` that asked to keep it. */
+  private readonly historyCollectors = new Map<string, NativeHistory & { bytes: number }>();
+  /** Collected histories waiting for `takeHistory`, by Gian session id. */
+  private readonly histories = new Map<string, NativeHistory>();
   private readonly permissions = new Map<string, PendingPermission>();
   private readonly turnWaiters = new Map<string, Array<() => void>>();
   private permissionSeq = 0;
@@ -244,6 +255,12 @@ export class AntigravityProxyService implements AntigravityService {
     if (params.resumeMode !== undefined && !restoring) {
       throw this.error('CONFIG_VALUE_INVALID', 'resumeMode requires an exact nativeSessionId.', false);
     }
+    const forking = params.forkFromNativeSessionId !== undefined;
+    const forkFrom = forking ? requireText(params.forkFromNativeSessionId, 'forkFromNativeSessionId') : '';
+    if (forking && restoring) {
+      throw this.error('CONFIG_VALUE_INVALID', 'A fork creates a new native session; it cannot also resume one.', false);
+    }
+    if (forking) this.assertForkSourceIdle(forkFrom);
     assertMcpServers(params.mcpServers);
     const mode = params.resumeMode ?? (restoring ? 'load' : undefined);
     const session = this.blankSession(sessionId, cwd);
@@ -257,13 +274,34 @@ export class AntigravityProxyService implements AntigravityService {
         ownedNative = true;
         session.nativeSessionId = nativeSessionId;
         this.pendingReplay.add(nativeSessionId);
+        const collect = mode === 'load' && params.collectHistory === true;
+        if (collect) this.historyCollectors.set(nativeSessionId, { notifications: [], truncated: false, bytes: 0 });
         if (mode === 'resume') {
           const response = await this.runtime.resumeSession(resumeRequest(nativeSessionId, cwd, params.mcpServers));
           responseConfig = response.configOptions;
         } else {
           const response = await this.runtime.loadSession(loadRequest(nativeSessionId, cwd, params.mcpServers));
           responseConfig = response.configOptions;
+          const collected = this.historyCollectors.get(nativeSessionId);
+          this.historyCollectors.delete(nativeSessionId);
+          if (collect && collected) {
+            this.histories.set(sessionId, { notifications: collected.notifications, truncated: collected.truncated });
+          }
         }
+      } else if (forking) {
+        this.reserveNewNative();
+        reservedNew = true;
+        const response = await this.runtime.forkSession({
+          sessionId: forkFrom,
+          cwd,
+          mcpServers: params.mcpServers ?? [],
+        });
+        const createdId = nativeIdFromNew(response);
+        this.claimReservedNative(createdId, sessionId);
+        reservedNew = false;
+        ownedNative = true;
+        session.nativeSessionId = createdId;
+        responseConfig = response.configOptions;
       } else {
         this.reserveNewNative();
         reservedNew = true;
@@ -284,8 +322,8 @@ export class AntigravityProxyService implements AntigravityService {
       this.assertAttachCurrent(session);
       // Options exist only after the native create/load/resume response.
       const config = { ...params.config };
-      // New sessions start conservatively; resume retains its native mode.
-      if (!restoring && !Object.hasOwn(config, 'mode') && session.configOptions.some(option => (
+      // New sessions start conservatively; resume and fork keep the native mode.
+      if (!restoring && !forking && !Object.hasOwn(config, 'mode') && session.configOptions.some(option => (
         option.id === 'mode' && option.type === 'select'
         && (PERMISSIVE_MODES.has(String(option.currentValue))
           || option.options.some(choice => 'value' in choice && choice.value === 'default'))
@@ -517,8 +555,33 @@ export class AntigravityProxyService implements AntigravityService {
       this.markCancelUnconfirmed(session, error);
       throw error;
     }
-    if ((session.state as SessionState) !== 'closed') this.detach(session, false);
+    if ((session.state as SessionState) !== 'closed') {
+      await this.closeNative(session);
+      this.detach(session, false);
+    }
     if (this.liveCount() === 0) await this.stopRuntime();
+  }
+
+  /**
+   * Tell agy the session is closed so it stops that session's subagents and
+   * background work (agy 1.5.10+). Best effort and bounded: Gian's close
+   * never waits long on, or fails because of, agy's answer. The native
+   * session stays on disk, so the conversation can be resumed later.
+   */
+  private async closeNative(session: InternalSession): Promise<void> {
+    const nativeId = session.nativeSessionId;
+    if (!nativeId || session.phase === 'dead' || this.runtimeStopped) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.runtime.closeSession(nativeId),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, NATIVE_CLOSE_WAIT_MS); timer.unref?.(); }),
+      ]);
+    } catch {
+      // agy already ended it, or the runtime is going away; detach regardless.
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async listNativeSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -618,11 +681,45 @@ export class AntigravityProxyService implements AntigravityService {
       this.publishUpdate(session, notification, false);
       return;
     }
+    const collector = this.pendingReplay.has(nativeId) ? this.historyCollectors.get(nativeId) : undefined;
+    if (collector && HISTORY_UPDATE_KINDS.has(String(notification.update.sessionUpdate))) {
+      this.collectHistory(collector, notification);
+      return;
+    }
     this.pushBuffer(nativeId, {
       generation: this.generation,
       replay: this.pendingReplay.has(nativeId),
       notification,
     });
+  }
+
+  /** Keep a replayed update; past the bound, drop the oldest ones. */
+  private collectHistory(collector: NativeHistory & { bytes: number }, notification: SessionNotification): void {
+    collector.notifications.push(notification);
+    collector.bytes += JSON.stringify(notification.update).length;
+    if (collector.notifications.length <= MAX_HISTORY_UPDATES && collector.bytes <= MAX_HISTORY_BYTES) return;
+    const drop = Math.max(1, Math.ceil(collector.notifications.length / 10));
+    for (const removed of collector.notifications.splice(0, drop)) {
+      collector.bytes -= JSON.stringify(removed.update).length;
+    }
+    collector.truncated = true;
+  }
+
+  /** A fork copies a settled conversation: never one with a turn running. */
+  private assertForkSourceIdle(nativeId: string): void {
+    const source = this.findLiveNative(nativeId);
+    if (!source || isDead(source)) {
+      throw this.error('SESSION_NOT_FOUND', 'The session to fork is not attached.', false);
+    }
+    if (source.activeTurnId !== null || source.state === 'running' || source.state === 'waiting_interaction') {
+      throw this.error('SESSION_BUSY', 'Fork requires an idle session.', true, { sessionId: source.id });
+    }
+  }
+
+  takeHistory(sessionId: string): NativeHistory | null {
+    const history = this.histories.get(sessionId) ?? null;
+    this.histories.delete(sessionId);
+    return history;
   }
 
   private onRuntimeStopped(event: RuntimeStopped): void {
@@ -1168,6 +1265,7 @@ export class AntigravityProxyService implements AntigravityService {
   }
 
   private clearBuffers(): void {
+    this.historyCollectors.clear();
     this.buffers.clear();
     this.bufferTotal = 0;
     this.overflowed.clear();
@@ -1198,6 +1296,8 @@ export class AntigravityProxyService implements AntigravityService {
 
   private abandonCreate(session: InternalSession, reservedNew: boolean, ownedNative: boolean): void {
     this.pendingReplay.delete(session.nativeSessionId);
+    this.historyCollectors.delete(session.nativeSessionId);
+    this.histories.delete(session.id);
     if (session.nativeSessionId) this.takeBuffer(session.nativeSessionId, session.generation);
     if (reservedNew) this.reservations = Math.max(0, this.reservations - 1);
     if (ownedNative && session.nativeSessionId && !this.runtimeStopped) {
@@ -1640,7 +1740,7 @@ function resumeRequest(nativeId: string, cwd: string, mcpServers: McpServer[] | 
   return request;
 }
 
-function nativeIdFromNew(response: NewSessionResponse): string {
+function nativeIdFromNew(response: { sessionId?: unknown }): string {
   if (typeof response.sessionId !== 'string' || response.sessionId.length === 0) {
     throw new AntigravityProxyError('RUNTIME_ERROR', 'Runtime did not return a native session id.', false);
   }

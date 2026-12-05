@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 
 import type { InitializeResponse, ListSessionsResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
-import { officialQuotaReadParamsSchema, proxyNotificationSchema } from '@gian/proxy-protocol';
+import {
+  OpaqueSidechatResumeStore, officialQuotaReadParamsSchema, proxyNotificationSchema, replayEventSchemaUnion,
+  SIDECHAT_REJECTED_SESSION_METHODS, type SidechatResumePayload,
+} from '@gian/proxy-protocol';
 import { AntigravityCliQuota } from '../runtime/cli-quota.js';
 
 import type {
@@ -11,7 +14,8 @@ import type {
 } from '../contracts.js';
 import { coldModeOption, resolveConfigValues, toGianConfigOptions, validateConfigValues } from '../core/catalog.js';
 import { completeTurnProjection, createProjectionContext, projectSessionUpdate } from '../core/events.js';
-import { normalizeInputItems } from '../core/input.js';
+import { parseInputItems, toPromptBlocks, type PromptItem, type PromptSupport } from '../core/input.js';
+import { buildNativeReplay, MAX_REPLAY_EVENTS, REPLAY_METHODS, type NativeReplay } from '../core/replay.js';
 import { toolPaths, workspaceTitle } from '../core/paths.js';
 import { redactRuntimeData, toAcpMcpServers } from '../core/mcp.js';
 import {
@@ -51,7 +55,35 @@ interface AttachedSession {
   retired?: boolean;
   /** The Host has the close response and has detached the session. */
   hostClosed?: boolean;
+  /** This conversation as replay events: the history loaded at attach (or
+   *  inherited by a fork), then every live turn. Serves `session.replay`
+   *  and is what a fork copies. */
+  log?: ReplayLog;
+  /** The replay snapshot a paging Host is reading (cursor != null). */
+  replayPage?: NativeReplay;
 }
+
+type SidechatAnchor = SidechatResumePayload['anchor'];
+
+interface SidechatRecord {
+  parentSessionId: string;
+  resumeRefId: string;
+  anchor: SidechatAnchor;
+  createdAt: string;
+  /** Set by create (parent + stream) or resume (parent + resumeRef). */
+  fingerprint: string;
+}
+
+interface ReplayLog {
+  streamId: string;
+  events: NativeReplay['events'];
+  /** Finished turns in order; the last one is where a head fork branches. */
+  terminal: Array<{ turnId: string; sourceTurnId: string }>;
+  truncated: boolean;
+}
+
+/** Live turn events kept in the log (a replay also accepts `turn.failed`). */
+const LOGGED_METHODS: ReadonlySet<string> = new Set([...REPLAY_METHODS, 'turn.failed']);
 
 interface PendingNotification {
   method: string;
@@ -112,6 +144,12 @@ export class AntigravityProtocolV2Adapter {
   private initialized = false;
   private protocolVersion = '2.2';
   private negotiated: InitializeResponse | null = null;
+  /** Side Chat recovery data sealed into opaque resumeRefs (key stays local). */
+  private readonly resumeStore = new OpaqueSidechatResumeStore();
+  /** Live Side Chats by id. Their sessions are in `sessions` too. */
+  private readonly sidechats = new Map<string, SidechatRecord>();
+  /** Fork results by child session id, so a retried fork is not run twice. */
+  private readonly forks = new Map<string, { fingerprint: string; result: unknown }>();
   private readonly sessions = new Map<string, AttachedSession>();
   private readonly interactions = new Map<string, { sessionId: string; turnId: string; options: Set<string> }>();
   private readonly barriers = new Map<string, Set<symbol>>();
@@ -216,6 +254,10 @@ export class AntigravityProtocolV2Adapter {
     if (!this.initialized && request.method !== 'initialize' && request.method !== 'shutdown') {
       throw new ProtocolError('NOT_INITIALIZED', 'initialize must be the first request.');
     }
+    if ((SIDECHAT_REJECTED_SESSION_METHODS as readonly string[]).includes(request.method)
+      && typeof p.sessionId === 'string' && this.sidechats.has(p.sessionId)) {
+      throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
+    }
     switch (request.method) {
       case 'initialize': return this.initialize(p);
       case 'catalog.list': return this.listColdCatalog();
@@ -249,6 +291,11 @@ export class AntigravityProtocolV2Adapter {
         return { ok: true };
       }
       case 'session.native.list': return this.listNativeSessions(p);
+      case 'session.replay': return this.replayPage(p);
+      case 'session.fork': return this.forkSession(p);
+      case 'sidechat.create': return this.createSidechat(p);
+      case 'sidechat.resume': return this.resumeSidechat(p);
+      case 'sidechat.close': return this.closeSidechat(p);
       case 'runtime.discover': return discoverAntigravityRuntimes();
       case 'runtime.probe': return probeAntigravityRuntime(text(p.path, 'path'));
       case 'runtime.install.plan': return planRuntimeInstallation(p as Parameters<typeof planRuntimeInstallation>[0]);
@@ -274,13 +321,302 @@ export class AntigravityProtocolV2Adapter {
       process: { scope: 'shared' },
       capabilities: {
         'catalog.resolve': 1, 'catalog.modeSemantics': 1,
-        interaction: 1, 'event.reasoning': 1, 'event.plan': 1, 'event.usage': 1, 'turn.steer': 1,
+        interaction: 1, 'event.reasoning': 1, 'event.plan': 1, 'event.diff': 1, 'event.usage': 1, 'turn.steer': 1,
         'runtime.discover': 1, 'runtime.probe': 1, 'runtime.install.plan': 1,
         ...(version === '2.3' ? { 'account.quota.read': 1 } : {}),
         ...(this.negotiated.agentCapabilities?.mcpCapabilities?.http ? { 'integration.mcp.streamableHttp': 1 } : {}),
         ...(this.negotiated.agentCapabilities?.sessionCapabilities?.list ? { 'session.native.list': 1 } : {}),
+        ...(this.negotiated.agentCapabilities?.loadSession === true ? { 'session.replay': 1 } : {}),
+        ...(this.forkSupported() ? { 'session.fork': 1, sidechat: 1 } : {}),
+        // Every ACP agent takes local file links; images only when agy says so.
+        'input.localFile': 1,
+        ...(this.promptSupport().image ? { 'input.localImage': 1 } : {}),
       },
     };
+  }
+
+  /**
+   * One page of the history replayed when this attach loaded a native
+   * session. Paging reads the snapshot taken at the first (cursor null)
+   * page; a session attached without replay has an empty history.
+   */
+  private replayPage(params: JsonRecord) {
+    const session = this.requireStream(params);
+    const cursor = params.cursor === null || params.cursor === undefined ? null : text(params.cursor, 'cursor');
+    const limit = typeof params.limit === 'number' && Number.isSafeInteger(params.limit) && params.limit > 0
+      ? Math.min(params.limit, 500) : 100;
+    const log = session.log ?? emptyLog(session.streamId);
+    const latest: NativeReplay = { streamId: log.streamId, events: [...log.events], truncated: log.truncated };
+    const snapshot = cursor === null ? latest : session.replayPage;
+    if (!snapshot) throw new RpcError(-32602, 'Replay cursor has no active snapshot.');
+    if (cursor === null) session.replayPage = snapshot;
+    const offset = cursor === null ? 0 : /^(0|[1-9]\d*)$/.test(cursor) ? Number(cursor) : Number.NaN;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > snapshot.events.length) {
+      throw new RpcError(-32602, 'Invalid replay cursor.');
+    }
+    const end = Math.min(offset + limit, snapshot.events.length);
+    const nextCursor = end < snapshot.events.length ? String(end) : null;
+    if (nextCursor === null) delete session.replayPage;
+    return { replayStreamId: snapshot.streamId, events: snapshot.events.slice(offset, end), nextCursor };
+  }
+
+  /**
+   * `sidechat.create`: a private branch of an idle parent, made with agy's
+   * fork of the whole conversation. Its anchor is the parent's latest
+   * finished turn (or `empty` for a conversation with no history). The
+   * native session id is sealed into the opaque resumeRef.
+   */
+  private async createSidechat(params: JsonRecord) {
+    if (!this.forkSupported()) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Side Chat needs a runtime that can fork.');
+    const parentSessionId = text(params.parentSessionId, 'parentSessionId');
+    const parentStreamId = text(params.parentStreamId, 'parentStreamId');
+    const sidechatId = text(params.sidechatId, 'sidechatId');
+    const signature = fingerprint({ parentSessionId, parentStreamId });
+    const existing = this.sidechats.get(sidechatId);
+    if (existing) {
+      if (existing.fingerprint !== signature) throw new ProtocolError('CONFLICT', 'sidechatId was reused with a different parent.');
+      return { sidechat: this.serializeSidechat(this.requireSession(sidechatId), existing) };
+    }
+    if (this.sessions.has(sidechatId)) throw new ProtocolError('CONFLICT', 'sidechatId already belongs to a session.');
+    if (this.sidechats.has(parentSessionId)) throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
+    const parent = this.requireStream({ sessionId: parentSessionId, streamId: parentStreamId });
+    const parentRecord = parent.record ?? this.service.getSession(parent.id);
+    if (parent.projection || parent.admission || parentRecord.state !== 'idle') {
+      throw new ProtocolError('SESSION_BUSY', 'Side Chat requires an idle parent session.');
+    }
+    const boundary = parent.log?.terminal.at(-1);
+    let anchor: SidechatAnchor;
+    if (boundary) anchor = { type: 'turn', turnId: boundary.turnId, sourceTurnId: boundary.sourceTurnId };
+    else if ((parent.log?.events.length ?? 0) === 0) anchor = { type: 'empty' };
+    else throw new ProtocolError('FORK_BOUNDARY_UNAVAILABLE', 'No finished turn to anchor the Side Chat.');
+    const child = this.newAttached(sidechatId, { ...parent.config }, signature);
+    const createdAt = new Date().toISOString();
+    this.sessions.set(sidechatId, child);
+    try {
+      child.record = await this.service.createSession({
+        sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: [], forkFromNativeSessionId: parentRecord.nativeSessionId,
+      });
+    } catch (error) {
+      this.sessions.delete(sidechatId);
+      this.outboxes.delete(sidechatId);
+      throw error;
+    }
+    const catalog = this.catalog(child.record.configOptions);
+    const resumeRef = this.resumeStore.seal({
+      sidechatId, parentSessionId, nativeSessionId: child.record.nativeSessionId, anchor,
+      sessionConfig: child.config, turnConfigOptions: catalog.configOptions as SidechatResumePayload['turnConfigOptions'],
+      turnConfigRevision: catalog.catalogRevision, createdAt,
+    });
+    const sidechat: SidechatRecord = { parentSessionId, resumeRefId: resumeRef.id, anchor, createdAt, fingerprint: signature };
+    this.sidechats.set(sidechatId, sidechat);
+    return { sidechat: this.serializeSidechat(child, sidechat) };
+  }
+
+  /** `sidechat.resume`: reattach the sealed native session by resume. */
+  private async resumeSidechat(params: JsonRecord) {
+    if (!this.forkSupported()) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Side Chat needs a runtime that can fork.');
+    const sidechatId = text(params.sidechatId, 'sidechatId');
+    const parentSessionId = text(params.parentSessionId, 'parentSessionId');
+    const resumeRefId = text(record(params.resumeRef).id, 'resumeRef.id');
+    if (this.resumeStore.closed(resumeRefId)) throw new ProtocolError('SIDECHAT_UNAVAILABLE', 'Side Chat was already closed.');
+    const payload = this.resumeStore.open(resumeRefId);
+    if (!payload) throw new ProtocolError('SIDECHAT_UNAVAILABLE', 'Side Chat resume reference is unavailable.');
+    if (payload.sidechatId !== sidechatId || payload.parentSessionId !== parentSessionId) {
+      throw new ProtocolError('CONFLICT', 'Side Chat resume identity does not match.');
+    }
+    const signature = fingerprint({ parentSessionId, resumeRefId });
+    const existing = this.sidechats.get(sidechatId);
+    if (existing) {
+      if (existing.resumeRefId !== resumeRefId) throw new ProtocolError('CONFLICT', 'Side Chat is attached with another resume reference.');
+      return { sidechat: this.serializeSidechat(this.requireSession(sidechatId), existing) };
+    }
+    if (this.sessions.has(sidechatId)) throw new ProtocolError('CONFLICT', 'sidechatId already belongs to a session.');
+    if (this.sidechats.has(parentSessionId)) throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
+    const parent = this.requireSession(parentSessionId);
+    const parentRecord = parent.record ?? this.service.getSession(parent.id);
+    const child = this.newAttached(sidechatId, { ...payload.sessionConfig } as ConfigValues, signature);
+    this.sessions.set(sidechatId, child);
+    try {
+      child.record = await this.service.createSession({
+        sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: [],
+        nativeSessionId: payload.nativeSessionId, resumeMode: 'resume',
+      });
+    } catch (error) {
+      this.sessions.delete(sidechatId);
+      this.outboxes.delete(sidechatId);
+      throw error;
+    }
+    const sidechat: SidechatRecord = {
+      parentSessionId, resumeRefId, anchor: payload.anchor, createdAt: payload.createdAt, fingerprint: signature,
+    };
+    this.sidechats.set(sidechatId, sidechat);
+    return { sidechat: this.serializeSidechat(child, sidechat) };
+  }
+
+  /**
+   * `sidechat.close`: detach the Side Chat (which also asks agy to close its
+   * native session) and remember the closed resumeRef. agy keeps the
+   * native history on disk, so provider data is not reported as deleted.
+   */
+  private async closeSidechat(params: JsonRecord) {
+    const sidechatId = text(params.sidechatId, 'sidechatId');
+    const resumeRefId = text(record(params.resumeRef).id, 'resumeRef.id');
+    const streamId = params.streamId === undefined ? null : text(params.streamId, 'streamId');
+    const closed = this.resumeStore.closed(resumeRefId);
+    if (closed) {
+      return { ok: true as const, sidechatId, providerDataDeleted: closed.sidechatId === sidechatId ? closed.providerDataDeleted : false };
+    }
+    const payload = this.resumeStore.open(resumeRefId);
+    if (payload && payload.sidechatId !== sidechatId) throw new ProtocolError('CONFLICT', 'resumeRef belongs to another Side Chat.');
+    const live = this.sidechats.get(sidechatId);
+    if (live && live.resumeRefId !== resumeRefId) throw new ProtocolError('CONFLICT', 'resumeRef belongs to another Side Chat attachment.');
+    if (live) {
+      const session = this.requireSession(sidechatId);
+      if (streamId && session.streamId !== streamId) throw new ProtocolError('SESSION_STALE', 'Side Chat stream is stale.');
+      await this.service.closeSession(sidechatId);
+      this.sessions.delete(sidechatId);
+      this.outboxes.delete(sidechatId);
+      this.sidechats.delete(sidechatId);
+    }
+    this.resumeStore.rememberClosed(resumeRefId, { sidechatId, providerDataDeleted: false });
+    return { ok: true as const, sidechatId, providerDataDeleted: false };
+  }
+
+  private serializeSidechat(session: AttachedSession, sidechat: SidechatRecord) {
+    const current = session.record ?? this.service.getSession(session.id);
+    const catalog = this.catalog(current.configOptions);
+    return {
+      id: session.id, parentSessionId: sidechat.parentSessionId, streamId: session.streamId, state: current.state,
+      resumeRef: { id: sidechat.resumeRefId }, anchor: sidechat.anchor, sessionConfig: session.config,
+      lastError: current.lastError === null ? null : String(redactRuntimeData(current.lastError)),
+      turnConfigOptions: catalog.configOptions, turnConfigRevision: catalog.catalogRevision,
+      createdAt: sidechat.createdAt, updatedAt: current.updatedAt,
+    };
+  }
+
+  /** A new attachment record on a fresh stream (no replay log). */
+  private newAttached(id: string, config: ConfigValues, createFingerprint: string): AttachedSession {
+    return {
+      id, streamId: randomUUID(), sequence: 0, config, createFingerprint,
+      record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
+    };
+  }
+
+  /** agy forks whole conversations (ACP `session/fork`, agy 1.5.23+); a
+   *  fork's history comes from the replay log, so load is required too. */
+  private forkSupported(): boolean {
+    const capabilities = this.negotiated?.agentCapabilities;
+    return capabilities?.sessionCapabilities?.fork != null && capabilities.loadSession === true;
+  }
+
+  private catalogActions() {
+    const fork = this.forkSupported();
+    return [
+      { id: 'session.fork', supported: fork,
+        ...(fork ? {} : { reason: 'This Antigravity runtime does not support forking (agy 1.5.23 or newer does).' }) },
+      { id: 'session.fork.atTurn', supported: false,
+        reason: 'Antigravity forks a whole conversation; ACP has no turn boundary for a fork.' },
+      { id: 'sidechat.create', supported: fork,
+        ...(fork ? {} : { reason: 'Side Chat needs a runtime that can fork (agy 1.5.23 or newer).' }) },
+    ];
+  }
+
+  private availableActions(session: AttachedSession, state: string) {
+    const busy = session.projection !== null || session.admission !== null || state !== 'idle';
+    const boundary = session.log?.terminal.at(-1) ?? null;
+    const enabled = !busy && boundary !== null;
+    // A Side Chat may also start from an empty conversation.
+    const sidechat = !busy && (boundary !== null || (session.log?.events.length ?? 0) === 0);
+    return {
+      'session.fork': {
+        enabled,
+        ...(enabled ? {} : { reason: busy ? 'Wait for the active turn to finish.' : 'Fork needs a finished turn.' }),
+      },
+      'sidechat.create': {
+        enabled: sidechat,
+        ...(sidechat ? {} : { reason: busy ? 'Wait for the active turn to finish.' : 'No finished turn to anchor the Side Chat.' }),
+      },
+    };
+  }
+
+  /** Keep one turn event in the session's replay log. */
+  private appendLog(session: AttachedSession, method: string, turnId: string, eventId: string, emittedAt: string, data: JsonRecord): void {
+    const log = session.log;
+    if (!log || !LOGGED_METHODS.has(method)) return;
+    const candidate = {
+      method, eventId, sessionId: session.id, replayStreamId: log.streamId,
+      sequence: log.events.length + 1, sourceTurnId: turnId, emittedAt, data,
+    };
+    const parsed = replayEventSchemaUnion.safeParse(candidate);
+    if (!parsed.success) return;
+    log.events.push(parsed.data);
+    if (method === 'turn.completed' || method === 'turn.failed') log.terminal.push({ turnId, sourceTurnId: turnId });
+    if (log.events.length > MAX_REPLAY_EVENTS) trimLog(log);
+  }
+
+  /**
+   * `session.fork` from the head: agy copies the whole conversation into a
+   * new native session. The source must be idle and have a finished turn,
+   * which becomes the fork origin; the child's history is the source's log.
+   * A turn anchor is refused because ACP forks have no turn boundary.
+   */
+  private async forkSession(params: JsonRecord) {
+    if (!this.forkSupported()) {
+      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'This Antigravity runtime does not support forking.');
+    }
+    const sourceSessionId = text(params.sourceSessionId, 'sourceSessionId');
+    const sourceStreamId = text(params.sourceStreamId, 'sourceStreamId');
+    const id = text(params.sessionId, 'sessionId');
+    const anchor = record(params.anchor);
+    if (anchor.type === 'turn') {
+      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Antigravity forks a whole conversation; it cannot fork at an earlier turn.');
+    }
+    if (anchor.type !== 'head') throw new RpcError(-32602, 'anchor must be a head or turn anchor.');
+    const signature = fingerprint({ sourceSessionId, sourceStreamId, anchor, hostServices: params.hostServices ?? [] });
+    const previous = this.forks.get(id);
+    if (previous) {
+      if (previous.fingerprint !== signature) throw new ProtocolError('CONFLICT', 'Fork session id was reused with another source.');
+      return previous.result;
+    }
+    if (this.sessions.has(id)) throw new ProtocolError('CONFLICT', 'Fork session id already belongs to another session.');
+    if (this.sidechats.has(sourceSessionId)) throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
+    const source = this.requireStream({ sessionId: sourceSessionId, streamId: sourceStreamId });
+    const sourceRecord = source.record ?? this.service.getSession(source.id);
+    if (source.projection || source.admission || sourceRecord.state !== 'idle') {
+      throw new ProtocolError('SESSION_BUSY', 'Fork requires an idle session.');
+    }
+    const boundary = source.log?.terminal.at(-1);
+    if (!boundary) throw new ProtocolError('FORK_BOUNDARY_UNAVAILABLE', 'Fork needs a finished turn in this session.');
+    const mcpServers = toAcpMcpServers(params.hostServices ?? []);
+    if (mcpServers.length && !this.negotiated?.agentCapabilities?.mcpCapabilities?.http) {
+      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Runtime did not advertise HTTP MCP.');
+    }
+    const child: AttachedSession = {
+      id, streamId: randomUUID(), sequence: 0, config: { ...source.config }, createFingerprint: signature,
+      record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
+    };
+    child.log = cloneLog(source.log!, child);
+    this.sessions.set(id, child);
+    try {
+      child.record = await this.service.createSession({
+        sessionId: id, cwd: sourceRecord.cwd, mcpServers, forkFromNativeSessionId: sourceRecord.nativeSessionId,
+      });
+    } catch (error) {
+      this.sessions.delete(id);
+      this.outboxes.delete(id);
+      throw error;
+    }
+    const result = {
+      session: this.snapshot(child),
+      origin: { kind: 'fork' as const, sessionId: source.id, turnId: boundary.turnId, sourceTurnId: boundary.sourceTurnId },
+    };
+    this.forks.set(id, { fingerprint: signature, result });
+    return result;
+  }
+
+  /** What agy said it accepts in a prompt; nothing before initialize. */
+  private promptSupport(): PromptSupport {
+    return { image: this.negotiated?.agentCapabilities?.promptCapabilities?.image === true };
   }
 
   private catalog(native: SessionConfigOption[], values: ConfigValues = {}) {
@@ -297,7 +633,9 @@ export class AntigravityProtocolV2Adapter {
       // Resolution changes dependent choices, not the underlying advertisement.
       // Native updates (including currentValue) still invalidate the fence.
       catalogRevision: fingerprint({ native, projection: 'family-thinking-v2' }),
-      input: [{ type: 'text' }], configOptions, specialCatalogs, slashCommands: [],
+      input: [{ type: 'text' }, { type: 'localFile' }, ...(this.promptSupport().image ? [{ type: 'localImage' }] : [])],
+      configOptions, specialCatalogs, slashCommands: [],
+      actions: this.catalogActions(),
     };
   }
 
@@ -447,9 +785,11 @@ export class AntigravityProtocolV2Adapter {
     // Roots describe context, not permissions. ACP receives cwd only; extra
     // roots (including Gian attachments) do not change native mode or grants.
     const native = record(params.nativeSession);
-    if (native.history === 'replay') {
-      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Native history import is not advertised by this Proxy.');
+    const replay = native.history === 'replay';
+    if (replay && this.negotiated?.agentCapabilities?.loadSession !== true) {
+      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'This Antigravity runtime cannot load native history.');
     }
+    if (this.sidechats.has(id)) throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
     const signature = fingerprint(params);
     const existing = this.sessions.get(id);
     if (existing?.record && typeof native.id === 'string' && native.id === existing.record.nativeSessionId
@@ -485,8 +825,19 @@ export class AntigravityProtocolV2Adapter {
     try {
       session.record = await this.service.createSession({
         sessionId: id, cwd, config: session.config, mcpServers,
-        ...(typeof native.id === 'string' ? { nativeSessionId: native.id, resumeMode: 'resume' as const } : {}),
+        // Replay loads the native session so agy streams its history back;
+        // otherwise resume, which replays nothing.
+        ...(typeof native.id === 'string'
+          ? { nativeSessionId: native.id, resumeMode: replay ? 'load' as const : 'resume' as const, ...(replay ? { collectHistory: true } : {}) }
+          : {}),
       });
+      const history = this.service.takeHistory(id);
+      session.log = replay && session.record
+        ? logFromReplay(buildNativeReplay({
+          sessionId: id, nativeSessionId: session.record.nativeSessionId, cwd: session.record.cwd,
+          emittedAt: session.record.updatedAt, notifications: history?.notifications ?? [],
+        }), history?.truncated === true)
+        : emptyLog(session.streamId);
       return { session: this.snapshot(session) };
     } catch (error) {
       this.sessions.delete(id);
@@ -532,7 +883,7 @@ export class AntigravityProtocolV2Adapter {
     if (session.projection?.turnId !== turnId || session.admission) {
       throw new ProtocolError('TURN_NOT_FOUND', 'Only the running turn can take a message.');
     }
-    const prompt = normalizeInputItems(params.input);
+    const prompt = await toPromptBlocks(parseInputItems(params.input, this.promptSupport(), session.record?.cwd));
     await this.service.steerTurn({ sessionId: session.id, turnId, prompt });
     return { accepted: true, turnId };
   }
@@ -548,15 +899,18 @@ export class AntigravityProtocolV2Adapter {
     }
     if (session.turns.size >= MAX_LEDGER_ENTRIES) throw new ProtocolError('RUNTIME_ERROR', 'Session turn ledger is full; reattach before continuing.');
     if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
-    const prompt = normalizeInputItems(params.input);
+    const items = parseInputItems(params.input, this.promptSupport(), session.record?.cwd);
     const config = this.turnConfig(session.record?.configOptions ?? [], record(params.config) as ConfigValues);
     session.projection = createProjectionContext(session.id, turnId, session.record?.cwd);
     session.admission = { turnId, events: [] };
     const outcome = Promise.resolve().then(async () => {
+      const prompt = await toPromptBlocks(items);
       await this.service.startTurn({ sessionId: session.id, turnId, prompt, config });
       const early = session.admission?.events ?? [];
       session.admission = null;
       this.emit('turn.started', session, turnId, {});
+      const typed = inputText(items);
+      if (typed) this.appendLog(session, 'input.recorded', turnId, randomUUID(), new Date().toISOString(), { input: [{ type: 'text', text: typed }] });
       for (const event of early) this.consumeServiceEvent(event);
       return { accepted: true as const, turnId };
     }).catch(error => {
@@ -701,6 +1055,7 @@ export class AntigravityProtocolV2Adapter {
       state: current.state, sessionConfig: session.config,
       lastError: current.lastError === null ? null : String(redactRuntimeData(current.lastError)),
       turnConfigOptions: catalog.configOptions, turnConfigRevision: catalog.catalogRevision,
+      ...(this.forkSupported() && !this.sidechats.has(session.id) ? { availableActions: this.availableActions(session, current.state) } : {}),
       createdAt: current.createdAt, updatedAt: current.updatedAt,
     };
   }
@@ -741,6 +1096,7 @@ export class AntigravityProtocolV2Adapter {
         nativeSession: { id: event.session.nativeSessionId }, state: event.session.state,
         lastError: event.session.lastError, updatedAt: event.session.updatedAt,
         turnConfigOptions: catalog.configOptions, turnConfigRevision: catalog.catalogRevision,
+        ...(this.forkSupported() && !this.sidechats.has(session.id) ? { availableActions: this.availableActions(session, event.session.state) } : {}),
       });
       return;
     }
@@ -818,6 +1174,7 @@ export class AntigravityProtocolV2Adapter {
     const parsed = proxyNotificationSchema.safeParse({ jsonrpc: '2.0', method, params });
     if (!parsed.success) throw new ProtocolError('RUNTIME_ERROR', `Invalid projected ${method} notification.`);
     if (session) session.sequence += 1;
+    if (session && turnId) this.appendLog(session, method, turnId, String(params.eventId), String(params.emittedAt), params.data as JsonRecord);
     const scope = session?.id ?? '';
     const waitsFor = new Set([...(this.barriers.get(scope) ?? []), ...(this.barriers.get('') ?? [])]);
     const queue = this.outboxes.get(scope) ?? [];
@@ -895,4 +1252,49 @@ function requireCatalogTtl(value: number | undefined): number {
     throw new ProtocolError('RUNTIME_ERROR', 'Antigravity catalog options are invalid.');
   }
   return ttl;
+}
+
+function emptyLog(streamId: string): ReplayLog {
+  return { streamId: `replay-${streamId}`, events: [], terminal: [], truncated: false };
+}
+
+function logFromReplay(replay: NativeReplay, truncated: boolean): ReplayLog {
+  return {
+    streamId: replay.streamId,
+    events: [...replay.events],
+    terminal: replay.events.filter(event => event.method === 'turn.completed')
+      .map(event => ({ turnId: event.sourceTurnId, sourceTurnId: event.sourceTurnId })),
+    truncated: replay.truncated || truncated,
+  };
+}
+
+/** A fork child's history: the source's events, relabelled for the child. */
+function cloneLog(source: ReplayLog, child: AttachedSession): ReplayLog {
+  const streamId = `replay-${child.streamId}`;
+  return {
+    streamId,
+    events: source.events.map(event => ({ ...event, sessionId: child.id, replayStreamId: streamId })),
+    terminal: [...source.terminal],
+    truncated: source.truncated,
+  };
+}
+
+/** Drop the oldest whole turns until the log fits the replay bound. */
+function trimLog(log: ReplayLog): void {
+  let start = 0;
+  while (log.events.length - start > MAX_REPLAY_EVENTS) {
+    const next = log.events.findIndex((event, index) => index > start && event.method === 'turn.started');
+    if (next < 0) break;
+    start = next;
+  }
+  if (start === 0) return;
+  const dropped = new Set(log.events.slice(0, start).map(event => event.sourceTurnId));
+  log.events = log.events.slice(start).map((event, index) => ({ ...event, sequence: index + 1 }));
+  log.terminal = log.terminal.filter(turn => !dropped.has(turn.sourceTurnId) || log.events.some(event => event.sourceTurnId === turn.sourceTurnId));
+  log.truncated = true;
+}
+
+/** The visible text of a turn's input: typed text and attachment names. */
+function inputText(items: readonly PromptItem[]): string {
+  return items.map(item => item.type === 'text' ? item.text : `[${item.name}]`).join('\n');
 }

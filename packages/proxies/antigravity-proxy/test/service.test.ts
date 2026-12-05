@@ -181,6 +181,28 @@ class FakeRuntime implements AntigravityRuntimeClient {
     return { configOptions: structuredClone(this.options) };
   }
 
+  forkRequests: Array<{ sessionId: string; cwd: string }> = [];
+
+  async forkSession(params: { sessionId: string; cwd: string; mcpServers?: unknown[] }) {
+    this.forkRequests.push({ sessionId: params.sessionId, cwd: params.cwd });
+    const sessionId = `native-${this.nextId}`;
+    this.nextId += 1;
+    return { sessionId, configOptions: structuredClone(this.options) };
+  }
+
+  /** Native ids sent session/close (kept out of `calls` so call-order
+   *  assertions elsewhere stay as they were). */
+  closedSessions: string[] = [];
+  closeError: Error | null = null;
+  closeHangs = false;
+
+  async closeSession(sessionId: string): Promise<boolean> {
+    if (this.closeError) throw this.closeError;
+    if (this.closeHangs) return new Promise<boolean>(() => {});
+    this.closedSessions.push(sessionId);
+    return true;
+  }
+
   async listSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse> {
     this.calls.push('listSessions');
     this.listParams = params ?? null;
@@ -1000,7 +1022,7 @@ test('invalid input and a failed dispatch do not leave a busy turn', async () =>
     () => h.service.startTurn({
       sessionId: 'gian-1',
       turnId: 'turn-bad',
-      prompt: [{ type: 'image', data: 'aaaa', mimeType: 'image/png' }],
+      prompt: [{ type: 'audio', data: 'aaaa', mimeType: 'audio/wav' }],
     }),
     (error: unknown) => proxy(error).domainCode === 'CAPABILITY_NOT_SUPPORTED',
   );
@@ -1802,4 +1824,70 @@ test('a steer agy refuses hands the turn back to the running prompt', async () =
   await new Promise((done) => setImmediate(done));
   assert.equal(countKind(h.events, 'turn.completed'), 1, 'the running prompt still ends the turn');
   await h.service.close();
+});
+
+test('closing a Gian session asks agy to close its native session, best effort', async () => {
+  const h = harness();
+  const first = await attach(h, 'gian-a');
+  const second = await attach(h, 'gian-b');
+  await h.service.closeSession('gian-a');
+  assert.deepEqual(h.runtime.closedSessions, [first.nativeSessionId]);
+  assert.equal(h.service.getSession('gian-a').state, 'closed');
+  // agy refusing or failing the close never keeps the Gian session open.
+  h.runtime.closeError = new Error('session/close failed');
+  await h.service.closeSession('gian-b');
+  assert.equal(h.service.getSession('gian-b').state, 'closed');
+  assert.deepEqual(h.runtime.closedSessions, [first.nativeSessionId]);
+  assert.notEqual(second.nativeSessionId, first.nativeSessionId);
+  // Closing an already closed session sends nothing again.
+  h.runtime.closeError = null;
+  await h.service.closeSession('gian-a');
+  assert.deepEqual(h.runtime.closedSessions, [first.nativeSessionId]);
+});
+
+test('a load that keeps history collects all of it beyond the live buffer bound, once', async () => {
+  const h = harness();
+  h.runtime.onLoad = (nativeId) => {
+    for (const listener of h.runtime['updateListeners']) {
+      listener({ sessionId: nativeId, update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hi' } } });
+    }
+    for (let index = 0; index < 450; index += 1) h.runtime.emitUpdate(nativeId, `chunk ${index}`);
+  };
+  const session = await attach(h, 'gian-load', { nativeSessionId: 'native-long', resumeMode: 'load', collectHistory: true });
+  assert.equal(session.state, 'idle', 'a history longer than the live buffer does not invalidate the attach');
+  const history = h.service.takeHistory('gian-load');
+  assert.ok(history);
+  assert.equal(history.notifications.length, 451);
+  assert.equal(history.truncated, false);
+  assert.equal(h.service.takeHistory('gian-load'), null, 'handed over once');
+  // Replayed history is not also published as live updates.
+  assert.equal(h.events.filter((event) => event.kind === 'native.update').length, 0);
+
+  // Without collectHistory a resume keeps nothing.
+  h.runtime.onLoad = null;
+  await attach(h, 'gian-resume', { nativeSessionId: 'native-other', resumeMode: 'resume' });
+  assert.equal(h.service.takeHistory('gian-resume'), null);
+});
+
+test('a fork creates a new native session from an idle one and never from a busy one', async () => {
+  const h = harness();
+  const source = await attach(h, 'gian-src');
+  const child = await attach(h, 'gian-fork', { forkFromNativeSessionId: source.nativeSessionId });
+  assert.deepEqual(h.runtime.forkRequests, [{ sessionId: source.nativeSessionId, cwd: CWD }]);
+  assert.notEqual(child.nativeSessionId, source.nativeSessionId);
+  assert.equal(child.state, 'idle');
+  await assert.rejects(
+    () => attach(h, 'gian-both', { nativeSessionId: 'native-x', forkFromNativeSessionId: source.nativeSessionId }),
+    (error: unknown) => proxy(error).domainCode === 'CONFIG_VALUE_INVALID',
+  );
+  await assert.rejects(
+    () => attach(h, 'gian-missing', { forkFromNativeSessionId: 'native-unknown' }),
+    (error: unknown) => proxy(error).domainCode === 'SESSION_NOT_FOUND',
+  );
+  await h.service.startTurn({ sessionId: 'gian-src', turnId: 'busy', prompt: prompt('work') });
+  await assert.rejects(
+    () => attach(h, 'gian-busy-fork', { forkFromNativeSessionId: source.nativeSessionId }),
+    (error: unknown) => proxy(error).domainCode === 'SESSION_BUSY',
+  );
+  assert.equal(h.runtime.forkRequests.length, 1, 'a refused fork asks agy for nothing');
 });

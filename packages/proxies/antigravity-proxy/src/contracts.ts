@@ -2,6 +2,8 @@ import type {
   AuthenticateRequest,
   AuthenticateResponse,
   ContentBlock,
+  ForkSessionRequest,
+  ForkSessionResponse,
   InitializeResponse,
   ListSessionsRequest,
   ListSessionsResponse,
@@ -45,6 +47,12 @@ export interface AntigravityRuntimeClient {
   loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse>;
   resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse>;
   listSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse>;
+  /** ACP session/close on a live runtime that advertises it; false when it
+   *  does not (nothing is sent and no runtime is started). */
+  closeSession(sessionId: string): Promise<boolean>;
+  /** ACP session/fork (agy 1.5.23+): a new native session with the whole
+   *  conversation, ready for prompts, without replaying history. */
+  forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse>;
   dispatchPrompt(params: PromptRequest): Promise<{ response: Promise<PromptResponse> }>;
   cancel(sessionId: string): Promise<void>;
   setConfigOption(params: { sessionId: string; configId: string; value: string }): Promise<unknown>;
@@ -71,8 +79,21 @@ export interface CreateServiceSession {
   cwd: string;
   nativeSessionId?: string;
   resumeMode?: 'load' | 'resume';
+  /** With `resumeMode: 'load'`: keep the history agy replays while loading,
+   *  for `takeHistory`, instead of the bounded live update buffer. */
+  collectHistory?: boolean;
+  /** Create the session as an ACP fork of this native session (whole
+   *  conversation). Excludes `nativeSessionId`. */
+  forkFromNativeSessionId?: string;
   mcpServers?: McpServer[];
   config?: ConfigValues;
+}
+
+/** The conversation agy replayed while loading a native session. */
+export interface NativeHistory {
+  notifications: SessionNotification[];
+  /** The oldest updates did not fit the history bound. */
+  truncated: boolean;
 }
 
 export interface StartServiceTurn {
@@ -129,6 +150,8 @@ export interface AntigravityService {
     cancelled?: boolean;
   }): void;
   closeSession(sessionId: string): Promise<void>;
+  /** The history collected for this session's load, once; null otherwise. */
+  takeHistory(sessionId: string): NativeHistory | null;
   listNativeSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse>;
   close(): Promise<void>;
 }

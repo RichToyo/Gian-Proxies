@@ -32,11 +32,12 @@ and continues its work with it, and the turn ends once. While an approval
 card waits for its answer agy cannot take a message; answer the card first,
 and the queued message is sent then. A disconnected, cancelled or
 uncertain turn is never blindly replayed; inspect its state before continuing.
-Closing the local session detaches it and does not claim to delete native
-history.
+Closing the local session asks agy to close it, which stops that session's
+background work, and then detaches it. It does not delete native history.
 
 Workspace roots, including Gian's attachment directory, describe context;
-they do not grant filesystem permissions or change native Mode. The initial
-prompt input is text-only even if the upstream Runtime advertises additional
-media capabilities. Context occupancy is reported when available; monetary
+they do not grant filesystem permissions or change native Mode. Messages can
+carry files, and images when the Runtime accepts images (up to 20 MB each);
+the same applies when you steer a running turn. Edits agy completes appear as
+changes with their diff. Context occupancy is reported when available; monetary
 usage or billing-token totals are not synthesized.

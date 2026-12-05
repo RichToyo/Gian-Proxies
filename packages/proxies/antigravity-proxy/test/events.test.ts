@@ -10,6 +10,7 @@ import {
   projectSessionUpdate,
 } from '../src/core/events.js';
 import type { WireEventDraft } from '../src/contracts.js';
+import { buildNativeReplay } from '../src/core/replay.js';
 
 function nativeUpdate(value: Record<string, unknown>): SessionNotification['update'] {
   return value as SessionNotification['update'];
@@ -350,4 +351,66 @@ test('turn completion closes spinning tools without synthesizing success', () =>
   assert.equal(failedDrafts[0]?.data.status, 'failed');
   assert.notEqual(failedDrafts[0]?.data.status, 'succeeded');
   assert.deepEqual(completeTurnProjection(failed), []);
+});
+
+test('an edit becomes one diff.updated only when its tool succeeds', () => {
+  const context = createProjectionContext('s:1', 't:2', '/work');
+  const edit = { type: 'diff', path: '/work/a.txt', oldText: 'one\ntwo\n', newText: 'one\nTWO\n' };
+  const pending = projectSessionUpdate(toolCall({ toolCallId: 'e1', title: 'Edit a.txt', kind: 'edit', status: 'pending', content: [edit] }), context);
+  assert.equal(pending.some((event) => event.method === 'diff.updated'), false, 'a proposed edit is not a change yet');
+  const done = projectSessionUpdate(toolCall({ toolCallId: 'e1', status: 'completed' }, false), context);
+  const diffs = done.filter((event) => event.method === 'diff.updated');
+  assert.equal(diffs.length, 1);
+  assert.deepEqual(diffs[0]!.data.files, [{ path: '/work/a.txt', status: 'modified' }]);
+  assert.match(String(diffs[0]!.data.diff), /-two\n\+TWO/);
+  assert.equal(diffs[0]!.data.truncated, false);
+  const again = projectSessionUpdate(toolCall({ toolCallId: 'e1', status: 'completed', content: [edit] }, false), context);
+  assert.equal(again.some((event) => event.method === 'diff.updated'), false, 'a repeated completion adds nothing');
+
+  const created = projectSessionUpdate(toolCall({ toolCallId: 'e2', title: 'Write b.txt', kind: 'edit', status: 'completed',
+    content: [{ type: 'diff', path: '/work/b.txt', newText: 'new\n' }] }), context);
+  assert.deepEqual(created.find((event) => event.method === 'diff.updated')?.data.files, [{ path: '/work/b.txt', status: 'added' }]);
+
+  projectSessionUpdate(toolCall({ toolCallId: 'e3', title: 'Edit c.txt', kind: 'edit', status: 'pending',
+    content: [{ type: 'diff', path: '/work/c.txt', oldText: 'x\n', newText: 'y\n' }] }), context);
+  const denied = projectSessionUpdate(toolCall({ toolCallId: 'e3', status: 'failed' }, false), context);
+  assert.equal(denied.some((event) => event.method === 'diff.updated'), false, 'a denied or failed edit changed nothing');
+  const late = projectSessionUpdate(toolCall({ toolCallId: 'e3', status: 'completed' }, false), context);
+  assert.equal(late.some((event) => event.method === 'diff.updated'), false);
+});
+
+test('replayed agy history becomes ordered, schema-valid turns with stable ids', () => {
+  const notify = (update: Record<string, unknown>) => ({ sessionId: 'native-1', update: update as SessionNotification['update'] });
+  const notifications = [
+    notify({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Fix the ' } }),
+    notify({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'bug' } }),
+    notify({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } }),
+    notify({ sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'Edit a.txt', kind: 'edit', status: 'completed',
+      content: [{ type: 'diff', path: '/w/a.txt', oldText: 'a\n', newText: 'b\n' }] }),
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Done.' } }),
+    notify({ sessionUpdate: 'available_commands_update', availableCommands: [] }),
+    notify({ sessionUpdate: 'user_message_chunk', content: [{ type: 'resource_link', uri: 'file:///w/n.md', name: 'n.md' }] }),
+    notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Read it.' } }),
+  ];
+  const build = (maxEvents?: number) => buildNativeReplay({
+    sessionId: 's1', nativeSessionId: 'native-1', cwd: '/w', emittedAt: '2026-12-04T00:00:00.000Z', notifications,
+    ...(maxEvents ? { maxEvents } : {}),
+  });
+  const replay = build();
+  const methods = replay.events.map((event) => event.method);
+  assert.equal(methods.filter((method) => method === 'turn.started').length, 2);
+  assert.equal(methods.filter((method) => method === 'turn.completed').length, 2);
+  assert.ok(methods.includes('diff.updated') && methods.includes('activity.updated') && methods.includes('content.delta'));
+  assert.deepEqual(replay.events.map((event) => event.sequence), replay.events.map((_, index) => index + 1));
+  const inputs = replay.events.filter((event) => event.method === 'input.recorded').map((event) => event.data);
+  assert.deepEqual(inputs, [{ input: [{ type: 'text', text: 'Fix the bug' }] }, { input: [{ type: 'text', text: '[n.md]' }] }]);
+  assert.equal(new Set(replay.events.map((event) => event.eventId)).size, replay.events.length);
+  assert.deepEqual(build().events.map((event) => event.eventId), replay.events.map((event) => event.eventId), 'stable for the same history');
+  assert.equal(replay.truncated, false);
+  // Past the bound, only the newest whole turns are kept.
+  const firstTurn = replay.events.findIndex((event, index) => index > 0 && event.method === 'turn.started');
+  const tail = build(replay.events.length - firstTurn);
+  assert.equal(tail.truncated, true);
+  assert.equal(tail.events.filter((event) => event.method === 'turn.started').length, 1);
+  assert.equal(tail.events[0]!.sequence, 1);
 });

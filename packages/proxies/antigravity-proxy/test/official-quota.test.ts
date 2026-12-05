@@ -48,7 +48,7 @@ test('AGY preserves multiple native groups and their five-hour and weekly bucket
 test('AGY maps explicit remaining fraction and reset time, never credits into currency or local Token usage', () => {
   const result = normalizeAntigravityCliQuota(document());
   assert.equal(result.windows[0]?.usedRatio, 0.25);
-  assert.equal(result.windows[0]?.label, 'Gemini Pro - 5h');
+  assert.equal(result.windows[0]?.label, 'Gemini · Gemini Pro (5h)');
   assert.equal(result.windows[0]?.windowDurationMinutes, 300);
   assert.equal(result.windows[0]?.resetAt, Date.parse(bucket.reset_time));
   assert.deepEqual(result.balances, []);
@@ -171,4 +171,23 @@ test('AGY shutdown cancels the in-flight inspection and prevents new helper laun
   assert.equal((await result).status, 'error');
   assert.equal((await reader.read(selection)).status, 'error');
   assert.equal(calls, 1);
+});
+
+test('AGY labels say which models a limit covers, once, and the never-used epoch reset is no reset', () => {
+  // Shape of agy 1.5.22's real report: two groups reusing the same bucket names.
+  const groups = [
+    { name: 'Gemini Models', buckets: [
+      { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.66, reset_time: '2026-12-08T17:11:59Z' },
+      { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 1, reset_time: '2026-12-05T08:41:15Z' },
+    ] },
+    { name: 'Claude and GPT models', buckets: [
+      { id: '3p-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+    ] },
+  ];
+  const result = normalizeAntigravityCliQuota(document(undefined, { command: { name: 'usage', data: { groups } } }));
+  assert.deepEqual(result.windows.map(window => window.label),
+    ['Gemini Models · Weekly Limit', 'Gemini Models · Five Hour Limit', 'Claude and GPT models · Weekly Limit']);
+  assert.deepEqual(result.windows.map(window => window.windowDurationMinutes), [10_080, 300, 10_080]);
+  assert.equal(result.windows[0]?.resetAt, Date.parse('2026-12-08T17:11:59Z'));
+  assert.equal(result.windows[2]?.resetAt, null, 'the 1970 placeholder is not a past reset');
 });

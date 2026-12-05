@@ -45,12 +45,16 @@ export function normalizeAntigravityCliQuota(stdout: string): ProxyOfficialQuota
         throw new Error('invalid_response');
       }
       const reset = bucket.reset_time;
-      const resetAt = reset == null ? null : typeof reset === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/u.test(reset) ? Date.parse(reset) : NaN;
-      if (resetAt !== null && (!Number.isSafeInteger(resetAt) || resetAt < 0)) throw new Error('invalid_response');
+      const parsedReset = reset == null ? null : typeof reset === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/u.test(reset) ? Date.parse(reset) : NaN;
+      if (parsedReset !== null && (!Number.isSafeInteger(parsedReset) || parsedReset < 0)) throw new Error('invalid_response');
+      // agy reports the Unix epoch for a bucket that has never been used: that
+      // is "no reset scheduled", not a reset in 1970 (which would mark the
+      // whole account stale the moment it was read).
+      const resetAt = parsedReset !== null && parsedReset < NO_RESET_BEFORE ? null : parsedReset;
       const window = typeof bucket.window === 'string' ? bucket.window : '';
       const duration = /^(?:5h|5 hours)$/iu.test(window) ? 300 : /^(?:weekly|7d|7 days)$/iu.test(window) ? 10_080 : null;
       const id = createHash('sha256').update(JSON.stringify([group.name, bucket.id ?? bucket.name, window])).digest('hex');
-      const value = { id, label: window ? `${bucket.name} - ${window}` : bucket.name,
+      const value = { id, label: windowLabel(group.name, bucket.name, window),
         // Native omitempty can omit a zero fraction and an amount-only bucket
         // has no denominator. Missing fraction is unknown, not invented 0%.
         usedRatio: typeof remaining === 'number' ? 1 - remaining : null,
@@ -71,6 +75,22 @@ export function normalizeAntigravityCliQuota(stdout: string): ProxyOfficialQuota
   const result = { windows, balances: [] };
   if (!isProxyOfficialQuotaData(result)) throw new Error('invalid_response');
   return result;
+}
+
+/** Anything before this is agy's "never used" placeholder, not a reset time. */
+const NO_RESET_BEFORE = Date.UTC(2000, 0, 1);
+
+/**
+ * "<group> · <bucket>": agy names buckets like "Weekly Limit Remaining" and
+ * reuses those names in every group, while Gian shows "<label> remaining".
+ * Drop the trailing "Remaining", keep the group so the Gemini and the
+ * Claude/GPT limits stay apart, and add the window only when the name does
+ * not already say it.
+ */
+function windowLabel(group: string, bucket: string, window: string): string {
+  const name = bucket.replace(/\s*remaining\s*$/iu, '').trim() || bucket;
+  const saysWindow = /week|day|hour|month|\b\d+\s*h\b/iu.test(name);
+  return `${group} · ${window && !saysWindow ? `${name} (${window})` : name}`;
 }
 
 /** Changelog is a top-level metadata command, safe even before print-mode

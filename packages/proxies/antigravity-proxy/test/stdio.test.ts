@@ -239,6 +239,7 @@ test('stdio session streams Gemini text and reaps the paired ACP process', POSIX
     interaction: 1,
     'event.reasoning': 1,
     'event.plan': 1,
+    'event.diff': 1,
     'event.usage': 1,
     'turn.steer': 1,
     'runtime.discover': 1,
@@ -246,6 +247,8 @@ test('stdio session streams Gemini text and reaps the paired ACP process', POSIX
     'runtime.install.plan': 1,
     'account.quota.read': 1,
     'session.native.list': 1,
+    'session.replay': 1,
+    'input.localFile': 1,
   });
   assertLaunch(harness);
   await assert.rejects(

@@ -6,6 +6,8 @@ import type {
   AuthenticateResponse,
   Client,
   InitializeResponse,
+  ForkSessionRequest,
+  ForkSessionResponse,
   ListSessionsRequest,
   ListSessionsResponse,
   LoadSessionRequest,
@@ -221,6 +223,28 @@ export class AntigravityAcpClient implements AntigravityRuntimeClient {
     }
     const transport = this.live();
     return this.request(transport, 'session/list', transport.connection.listSessions(params ?? {}));
+  }
+
+  async forkSession(params: ForkSessionRequest): Promise<ForkSessionResponse> {
+    const initialized = await this.ensureStarted();
+    if (initialized.agentCapabilities?.sessionCapabilities?.fork == null) {
+      throw new AntigravityRuntimeError('Antigravity ACP does not advertise session/fork.');
+    }
+    const transport = this.live();
+    return this.request(transport, 'session/fork', transport.connection.unstable_forkSession(params));
+  }
+
+  async closeSession(sessionId: string): Promise<boolean> {
+    if (sessionId === '') throw new AntigravityRuntimeError('sessionId is required.');
+    if (this.initializeResponse?.agentCapabilities?.sessionCapabilities?.close == null) return false;
+    let transport: AntigravityAcpTransport;
+    try {
+      transport = this.live();
+    } catch {
+      return false;
+    }
+    await this.request(transport, 'session/close', transport.connection.closeSession({ sessionId }));
+    return true;
   }
 
   async dispatchPrompt(params: PromptRequest): Promise<{ response: Promise<PromptResponse> }> {

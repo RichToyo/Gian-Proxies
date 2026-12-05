@@ -14,15 +14,19 @@
   `localharness_external` sibling from the same archive. Another ACP agent
   reporting the same version is not the Antigravity Runtime.
 - Runtime shown as unverified: your own `agy` updated past the verified
-  1.5.22. It still runs; choose the managed Runtime for the verified version.
+  1.5.24. It still runs; choose the managed Runtime for the verified version.
 - Approval no longer pending: reopen the current request. Do not replay an
   option from an older turn or Inbox occurrence.
 - Interrupted or crashed turn: inspect native/session state before sending
   again. Cancellation and transport uncertainty do not authorize automatic
   resubmission.
-- Unsupported Fork, Side Chat, image input or native history replay: these
-  capabilities are not implemented by this Proxy; enabling a control or
-  changing Mode cannot make them available.
+- Fork or Side Chat unavailable: both need agy 1.5.23 or newer and an idle
+  session; Fork also needs at least one finished turn. Forking from an
+  earlier turn is not supported: Antigravity forks the whole conversation.
+- An opened Antigravity conversation shows only its latest turns: very long
+  histories keep the newest whole turns that fit.
+- Image attachment refused: the installed Runtime did not advertise image
+  input, or the image is larger than 20 MB or not PNG, JPEG, GIF or WebP.
 
 Report controlled error codes and the Proxy/Runtime versions without tokens,
 account files, raw OAuth diagnostics or unrelated conversations. Complete

@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
+
 import type { SessionNotification } from '@agentclientprotocol/sdk';
-import { MAX_ACTIVITY_JSON_BYTES, usageDataSchema } from '@gian/proxy-protocol';
+import { MAX_ACTIVITY_JSON_BYTES, MAX_DIFF_UTF8_BYTES, usageDataSchema } from '@gian/proxy-protocol';
 
 import type { JsonRecord, ProjectionContext, WireEventDraft } from '../contracts.js';
+import { renderUnifiedDiff } from './diff.js';
 import { toolPaths, workspaceTitle } from './paths.js';
 import { redactRuntimeData } from './mcp.js';
 
@@ -16,15 +19,24 @@ import { redactRuntimeData } from './mcp.js';
  * into usage, and a used count of zero is a real empty context.
  * Turn completion closes unresolved tool cards as cancelled or failed. It
  * does not mark them succeeded.
+ * A tool's ACP `diff` content becomes `diff.updated` only once that tool
+ * succeeds: agy also shows proposed edits on pending and approval-gated
+ * calls, and a denied or failed edit changed nothing.
  */
 
 type ContentKind = 'text' | 'reasoning';
 type ActivityStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
+type FileDiff = { path: string; diff: string; truncated: boolean; status: 'added' | 'modified' | 'deleted' };
+
 interface ProjectionBook {
   closed: Set<string>;
   kinds: Map<string, ContentKind>;
   turnClosed: boolean;
+  /** Latest diff per file for each tool that has not finished yet. */
+  pendingDiffs: Map<string, Map<string, FileDiff>>;
+  /** diffIds already emitted, so a repeated completion adds nothing. */
+  emittedDiffs: Set<string>;
 }
 
 const books = new WeakMap<ProjectionContext, ProjectionBook>();
@@ -44,7 +56,9 @@ const PATH_KEYS = [
 function bookFor(context: ProjectionContext): ProjectionBook {
   const existing = books.get(context);
   if (existing) return existing;
-  const created: ProjectionBook = { closed: new Set(), kinds: new Map(), turnClosed: false };
+  const created: ProjectionBook = {
+    closed: new Set(), kinds: new Map(), turnClosed: false, pendingDiffs: new Map(), emittedDiffs: new Set(),
+  };
   books.set(context, created);
   return created;
 }
@@ -92,6 +106,57 @@ function firstString(record: Record<string, unknown> | null, keys: readonly stri
 function redactedString(value: string): string {
   const redacted = redactRuntimeData(value);
   return typeof redacted === 'string' ? redacted : value;
+}
+
+/** One ACP `diff` content item (`path`, `oldText`, `newText`) as a patch. */
+function fileDiff(item: unknown): FileDiff | null {
+  if (!isRecord(item) || item.type !== 'diff' || !nonEmpty(item.path)) return null;
+  const oldText = typeof item.oldText === 'string' ? item.oldText : null;
+  const newText = typeof item.newText === 'string' ? item.newText : null;
+  if (newText === null && oldText === null) return null;
+  // ACP has no deletion shape: a missing oldText is a new file, and an
+  // emptied file (newText '') is still a modification.
+  const status = oldText === null ? 'added' : 'modified';
+  const patch = renderUnifiedDiff(item.path, oldText ?? '', newText ?? '');
+  if (!patch.diff) return null;
+  const diff = redactedString(patch.diff);
+  if (Buffer.byteLength(diff, 'utf8') > MAX_DIFF_UTF8_BYTES) {
+    return { path: item.path, diff: '', truncated: true, status };
+  }
+  return { path: item.path, diff, truncated: patch.truncated, status };
+}
+
+/** Remember a tool's diffs; emit them when it succeeds, drop them otherwise. */
+function projectToolDiffs(
+  context: ProjectionContext,
+  activityId: string,
+  content: unknown,
+  status: ActivityStatus,
+): WireEventDraft[] {
+  const book = bookFor(context);
+  if (Array.isArray(content)) {
+    for (const item of content) {
+      const rendered = fileDiff(item);
+      if (!rendered) continue;
+      const files = book.pendingDiffs.get(activityId) ?? new Map<string, FileDiff>();
+      files.set(rendered.path, rendered);
+      book.pendingDiffs.set(activityId, files);
+    }
+  }
+  if (status === 'pending' || status === 'running') return [];
+  const files = book.pendingDiffs.get(activityId);
+  book.pendingDiffs.delete(activityId);
+  if (status !== 'succeeded' || !files) return [];
+  const drafts: WireEventDraft[] = [];
+  for (const file of files.values()) {
+    const diffId = `diff-${createHash('sha256').update(JSON.stringify([activityId, file.path, file.diff])).digest('hex').slice(0, 20)}`;
+    if (book.emittedDiffs.has(diffId)) continue;
+    book.emittedDiffs.add(diffId);
+    drafts.push(draft('diff.updated', {
+      diffId, diff: file.diff, truncated: file.truncated, files: [{ path: file.path, status: file.status }],
+    }));
+  }
+  return drafts;
 }
 
 function locationPath(locations: unknown): string | null {
@@ -284,7 +349,7 @@ function projectTool(context: ProjectionContext, update: Record<string, unknown>
   if (summarySource) data.summary = redactedString(summarySource);
   if (bounded) data.details = bounded;
   context.activities.set(activityId, data);
-  return [draft('activity.updated', data)];
+  return [draft('activity.updated', data), ...projectToolDiffs(context, activityId, update.content, status)];
 }
 
 function previousLocations(previous: JsonRecord | undefined): unknown {

@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { execPath } from 'node:process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import type { InitializeResponse, ListSessionsRequest, ListSessionsResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
 import { HostProtocolValidator, proxyNotificationSchema, resultSchemas } from '@gian/proxy-protocol';
 
-import type { AntigravityService, CreateServiceSession, ServiceEvent, ServiceSession, StartServiceTurn } from '../src/contracts.js';
+import type { AntigravityService, CreateServiceSession, NativeHistory, ServiceEvent, ServiceSession, StartServiceTurn } from '../src/contracts.js';
 import {
   ANTIGRAVITY_COLD_CATALOG_TTL_MS,
   AntigravityProtocolV2Adapter,
@@ -44,8 +44,25 @@ class FakeService implements AntigravityService {
   listRequests: ListSessionsRequest[] = [];
   pendingStart: (() => Promise<void>) | null = null;
   setEventSink(sink: (event: ServiceEvent) => void) { this.sink = sink; }
+  /** agy's ACP promptCapabilities for this fake (none by default). */
+  promptCapabilities: { image?: boolean } | undefined = undefined;
+  lastPrompt: readonly unknown[] = [];
+  /** What `takeHistory` hands over next, once. */
+  history: NativeHistory | null = null;
+  loadSession = false;
+  /** agy 1.5.23+: advertises sessionCapabilities.fork. */
+  fork = false;
+  takeHistory(): NativeHistory | null {
+    const history = this.history;
+    this.history = null;
+    return history;
+  }
   async initialize(): Promise<InitializeResponse> {
-    return { protocolVersion: 1, authMethods: [], agentCapabilities: { mcpCapabilities: { http: true }, sessionCapabilities: { list: {} } } };
+    return { protocolVersion: 1, authMethods: [], agentCapabilities: {
+      mcpCapabilities: { http: true }, sessionCapabilities: { list: {}, ...(this.fork ? { fork: {} } : {}) },
+      ...(this.loadSession ? { loadSession: true } : {}),
+      ...(this.promptCapabilities ? { promptCapabilities: this.promptCapabilities } : {}),
+    } };
   }
   async createSession(input: CreateServiceSession): Promise<ServiceSession> {
     this.creates += 1;
@@ -68,6 +85,7 @@ class FakeService implements AntigravityService {
   }
   async startTurn(input: StartServiceTurn): Promise<{ turnId: string }> {
     this.starts += 1;
+    this.lastPrompt = input.prompt;
     this.lastConfig = input.config;
     if (this.failStart) throw new Error('dispatch failed');
     const session = this.getSession(input.sessionId);
@@ -126,8 +144,9 @@ function sealedCli(): AntigravityProtocolV2AdapterOptions {
   };
 }
 
-async function fixture(cli?: AntigravityProtocolV2AdapterOptions) {
+async function fixture(cli?: AntigravityProtocolV2AdapterOptions, configure?: (service: FakeService) => void) {
   const service = new FakeService();
+  configure?.(service);
   const events: Array<{ method: string; params: Record<string, unknown> }> = [];
   const adapter = new AntigravityProtocolV2Adapter(service, '0.0.1', (method, params) => {
     proxyNotificationSchema.parse({ jsonrpc: '2.0', method, params });
@@ -141,7 +160,7 @@ async function fixture(cli?: AntigravityProtocolV2AdapterOptions) {
     }));
     return resultSchemas['session.create'].parse(result).session;
   };
-  return { service, events, adapter, create };
+  return { service, events, adapter, create, init };
 }
 
 test('strict request parsing rejects missing fields and malformed JSON', () => {
@@ -528,7 +547,7 @@ test('malformed, relative or NUL workspace paths fail before service create', as
 test('unsupported history replay is still rejected with valid context roots', async () => {
   const f = await fixture();
   const create = { sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp', '/session/attachments'] }, config: {} };
-  await assert.rejects(f.adapter.handle(request('session.create', { ...create, nativeSession: { id: 'foreign', history: 'replay' } })), /history import/);
+  await assert.rejects(f.adapter.handle(request('session.create', { ...create, nativeSession: { id: 'foreign', history: 'replay' } })), /cannot load native history/);
   assert.equal(f.service.creates, 0);
 });
 
@@ -1438,4 +1457,233 @@ test('a live session created again without a close is stopped by the Proxy and i
   assert.deepEqual(h.order.filter(entry => entry.endsWith(`:${first.streamId}`)), [], 'nothing on the replaced stream');
   assert.notEqual(second.streamId, first.streamId);
   await h.send('turn.start', { sessionId: 'a', streamId: second.streamId, turnId: 't2', input: [{ type: 'text', text: 'go on' }], config: {} });
+});
+
+test('files always reach agy as links; images only when agy accepts them', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'agy-attach-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'notes.md'), 'hello');
+  await writeFile(join(dir, 'pic.png'), Buffer.from([7, 8, 9]));
+  const file = { type: 'localFile', path: join(dir, 'notes.md') };
+  const image = { type: 'localImage', path: join(dir, 'pic.png') };
+
+  const plain = await fixture();
+  const plainCaps = (plain.init as { capabilities: Record<string, number> }).capabilities;
+  assert.equal(plainCaps['input.localFile'], 1);
+  assert.equal(plainCaps['input.localImage'], undefined);
+  assert.equal(plainCaps['event.diff'], 1);
+  const a = await plain.create('a');
+  await plain.adapter.handle(request('turn.start', {
+    sessionId: 'a', streamId: a.streamId, turnId: 't1', input: [{ type: 'text', text: 'read this' }, file], config: {},
+  }));
+  assert.deepEqual(plain.service.lastPrompt, [
+    { type: 'text', text: 'read this' },
+    { type: 'resource_link', uri: pathToFileURL(join(dir, 'notes.md')).href, name: 'notes.md', size: 5 },
+  ]);
+  const before = plain.service.starts;
+  const c = await plain.create('c');
+  await assert.rejects(plain.adapter.handle(request('turn.start', {
+    sessionId: 'c', streamId: c.streamId, turnId: 't2', input: [{ type: 'text', text: 'look' }, image], config: {},
+  })), /does not accept images/);
+  assert.equal(plain.service.starts, before, 'a refused image starts no turn');
+
+  const visual = await fixture(undefined, service => { service.promptCapabilities = { image: true }; });
+  assert.equal((visual.init as { capabilities: Record<string, number> }).capabilities['input.localImage'], 1);
+  const b = await visual.create('b');
+  await visual.adapter.handle(request('turn.start', {
+    sessionId: 'b', streamId: b.streamId, turnId: 't1', input: [{ type: 'text', text: 'look' }, image], config: {},
+  }));
+  assert.deepEqual(visual.service.lastPrompt[1], { type: 'image', data: Buffer.from([7, 8, 9]).toString('base64'), mimeType: 'image/png' });
+  await visual.adapter.handle(request('turn.steer', {
+    sessionId: 'b', streamId: b.streamId, turnId: 't1', input: [{ type: 'text', text: 'also this' }, file],
+  }));
+  assert.deepEqual(visual.service.steers.at(-1)?.prompt[1],
+    { type: 'resource_link', uri: pathToFileURL(join(dir, 'notes.md')).href, name: 'notes.md', size: 5 });
+});
+
+test('a native session opened with history replays it page by page', async () => {
+  const workspace = { cwd: '/tmp', roots: ['/tmp'] };
+  const plain = await fixture();
+  assert.equal((plain.init as { capabilities: Record<string, number> }).capabilities['session.replay'], undefined);
+  await assert.rejects(plain.adapter.handle(request('session.create', {
+    sessionId: 'x', workspace, config: {}, nativeSession: { id: 'n-x', history: 'replay' },
+  })), /cannot load native history/);
+
+  const f = await fixture(undefined, service => { service.loadSession = true; });
+  assert.equal((f.init as { capabilities: Record<string, number> }).capabilities['session.replay'], 1);
+  const say = (sessionUpdate: string, text: string) => ({ sessionId: 'native-r', update: { sessionUpdate, content: { type: 'text', text } } as never });
+  f.service.history = {
+    notifications: [say('user_message_chunk', 'one'), say('agent_message_chunk', 'first'),
+      say('user_message_chunk', 'two'), say('agent_message_chunk', 'second')],
+    truncated: false,
+  };
+  const created = resultSchemas['session.create'].parse(await f.adapter.handle(request('session.create', {
+    sessionId: 'r', workspace, config: {}, nativeSession: { id: 'native-r', history: 'replay' },
+  }))).session;
+  assert.equal(f.service.lastCreate?.resumeMode, 'load');
+  assert.equal(f.service.lastCreate?.collectHistory, true);
+  const events: Array<{ method: string; sequence: number }> = [];
+  let cursor: string | null = null;
+  let streamId: string | null = null;
+  do {
+    const page = resultSchemas['session.replay'].parse(await f.adapter.handle(request('session.replay', {
+      sessionId: 'r', streamId: created.streamId, cursor, limit: 3,
+    })));
+    streamId ??= page.replayStreamId;
+    assert.equal(page.replayStreamId, streamId);
+    events.push(...page.events);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  assert.deepEqual(events.map(event => event.sequence), events.map((_, index) => index + 1));
+  assert.equal(events.filter(event => event.method === 'turn.started').length, 2);
+  assert.equal(events.filter(event => event.method === 'input.recorded').length, 2);
+  await assert.rejects(f.adapter.handle(request('session.replay', {
+    sessionId: 'r', streamId: created.streamId, cursor: '3', limit: 3,
+  })), /no active snapshot/);
+
+  // Reattaching without replay resumes and replays nothing.
+  const quiet = resultSchemas['session.create'].parse(await f.adapter.handle(request('session.create', {
+    sessionId: 'q', workspace, config: {}, nativeSession: { id: 'native-q' },
+  }))).session;
+  assert.equal(f.service.lastCreate?.resumeMode, 'resume');
+  const empty = resultSchemas['session.replay'].parse(await f.adapter.handle(request('session.replay', {
+    sessionId: 'q', streamId: quiet.streamId, cursor: null, limit: 10,
+  })));
+  assert.deepEqual(empty.events, []);
+  assert.equal(empty.nextCursor, null);
+});
+
+test('agy forks a whole conversation from its latest finished turn, with its history', async () => {
+  const workspace = { cwd: '/tmp', roots: ['/tmp'] };
+  const plain = await fixture(undefined, service => { service.loadSession = true; });
+  assert.equal((plain.init as { capabilities: Record<string, number> }).capabilities['session.fork'], undefined);
+
+  const f = await fixture(undefined, service => { service.loadSession = true; service.fork = true; });
+  const caps = (f.init as { capabilities: Record<string, number> }).capabilities;
+  assert.equal(caps['session.fork'], 1);
+  assert.equal(caps['session.fork.atTurn'], undefined);
+  const source = await f.create('src');
+  assert.equal(source.availableActions?.['session.fork']?.enabled, false, 'nothing to fork before a finished turn');
+  await assert.rejects(f.adapter.handle(request('session.fork', {
+    sourceSessionId: 'src', sourceStreamId: source.streamId, sessionId: 'early', anchor: { type: 'head' },
+  })), /needs a finished turn/);
+
+  await f.adapter.handle(request('turn.start', {
+    sessionId: 'src', streamId: source.streamId, turnId: 't1', input: [{ type: 'text', text: 'plan the work' }], config: {},
+  }));
+  await assert.rejects(f.adapter.handle(request('session.fork', {
+    sourceSessionId: 'src', sourceStreamId: source.streamId, sessionId: 'busy', anchor: { type: 'head' },
+  })), /idle session/);
+  f.service.getSession('src').state = 'idle';
+  f.service.getSession('src').activeTurnId = null;
+  f.service.sink({ kind: 'turn.completed', sessionId: 'src', turnId: 't1', response: { stopReason: 'end_turn' } });
+  f.service.sink({ kind: 'session.changed', session: f.service.getSession('src') });
+  const updated = f.events.filter(event => event.method === 'session.updated').at(-1);
+  assert.equal((updated?.params.data as { availableActions?: Record<string, { enabled: boolean }> }).availableActions?.['session.fork']?.enabled, true);
+
+  await assert.rejects(f.adapter.handle(request('session.fork', {
+    sourceSessionId: 'src', sourceStreamId: source.streamId, sessionId: 'at-turn',
+    anchor: { type: 'turn', turnId: 't1', sourceTurnId: 't1' },
+  })), /whole conversation/);
+  const forkParams = { sourceSessionId: 'src', sourceStreamId: source.streamId, sessionId: 'child', anchor: { type: 'head' } };
+  const forked = resultSchemas['session.fork'].parse(await f.adapter.handle(request('session.fork', forkParams)));
+  assert.deepEqual(forked.origin, { kind: 'fork', sessionId: 'src', turnId: 't1', sourceTurnId: 't1' });
+  assert.equal(f.service.lastCreate?.forkFromNativeSessionId, 'native-src');
+  assert.equal(forked.session.id, 'child');
+  const again = await f.adapter.handle(request('session.fork', forkParams));
+  assert.deepEqual(again, forked, 'a retried fork returns the same child without forking again');
+  assert.equal(f.service.creates, 2);
+
+  const history = resultSchemas['session.replay'].parse(await f.adapter.handle(request('session.replay', {
+    sessionId: 'child', streamId: forked.session.streamId, cursor: null, limit: 500,
+  })));
+  assert.deepEqual(history.events.map(event => event.method), ['turn.started', 'input.recorded', 'turn.completed']);
+  assert.ok(history.events.every(event => event.sessionId === 'child' && event.replayStreamId === history.replayStreamId));
+  assert.deepEqual(history.events.find(event => event.method === 'input.recorded')?.data,
+    { input: [{ type: 'text', text: 'plan the work' }] });
+});
+
+test('Side Chat forks an idle parent privately, stays out of its history, closes and resumes', async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'agy-sidechat-'));
+  const previousDataDir = process.env.GIAN_PLUGIN_DATA_DIR;
+  process.env.GIAN_PLUGIN_DATA_DIR = dataDir;
+  t.after(async () => {
+    if (previousDataDir === undefined) delete process.env.GIAN_PLUGIN_DATA_DIR;
+    else process.env.GIAN_PLUGIN_DATA_DIR = previousDataDir;
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const forkable = (service: FakeService) => { service.loadSession = true; service.fork = true; };
+  const plain = await fixture(undefined, service => { service.loadSession = true; });
+  assert.equal((plain.init as { capabilities: Record<string, number> }).capabilities.sidechat, undefined);
+
+  const f = await fixture(undefined, forkable);
+  assert.equal((f.init as { capabilities: Record<string, number> }).capabilities.sidechat, 1);
+  const empty = await f.create('empty');
+  assert.equal(empty.availableActions?.['sidechat.create']?.enabled, true, 'an empty conversation can open a Side Chat');
+  const fromEmpty = resultSchemas['sidechat.create'].parse(await f.adapter.handle(request('sidechat.create', {
+    parentSessionId: 'empty', parentStreamId: empty.streamId, sidechatId: 'side-empty',
+  }))).sidechat;
+  assert.deepEqual(fromEmpty.anchor, { type: 'empty' });
+
+  const parent = await f.create('parent');
+  await f.adapter.handle(request('turn.start', {
+    sessionId: 'parent', streamId: parent.streamId, turnId: 'p1', input: [{ type: 'text', text: 'main task' }], config: {},
+  }));
+  f.service.getSession('parent').state = 'idle';
+  f.service.getSession('parent').activeTurnId = null;
+  f.service.sink({ kind: 'turn.completed', sessionId: 'parent', turnId: 'p1', response: { stopReason: 'end_turn' } });
+  const createParams = { parentSessionId: 'parent', parentStreamId: parent.streamId, sidechatId: 'side-1' };
+  const side = resultSchemas['sidechat.create'].parse(await f.adapter.handle(request('sidechat.create', createParams))).sidechat;
+  assert.deepEqual(side.anchor, { type: 'turn', turnId: 'p1', sourceTurnId: 'p1' });
+  assert.equal(side.parentSessionId, 'parent');
+  assert.equal(f.service.lastCreate?.forkFromNativeSessionId, 'native-parent');
+  assert.deepEqual((await f.adapter.handle(request('sidechat.create', createParams)) as { sidechat: unknown }).sidechat, side,
+    'a retried create returns the same Side Chat');
+  await assert.rejects(f.adapter.handle(request('sidechat.create', { ...createParams, parentSessionId: 'empty', parentStreamId: empty.streamId })), /different parent/);
+
+  for (const method of ['session.get', 'session.replay', 'session.close']) {
+    await assert.rejects(f.adapter.handle(request(method, { sessionId: 'side-1', streamId: side.streamId, cursor: null, limit: 10 })),
+      /Session not found/, `${method} is not served for a Side Chat`);
+  }
+  await assert.rejects(f.adapter.handle(request('session.fork', {
+    sourceSessionId: 'side-1', sourceStreamId: side.streamId, sessionId: 'fork-of-side', anchor: { type: 'head' },
+  })), /Session not found/);
+
+  // A Side Chat turn runs on its own stream and never enters the parent's history.
+  await f.adapter.handle(request('turn.start', {
+    sessionId: 'side-1', streamId: side.streamId, turnId: 's1', input: [{ type: 'text', text: 'quick question' }], config: {},
+  }));
+  const parentHistory = resultSchemas['session.replay'].parse(await f.adapter.handle(request('session.replay', {
+    sessionId: 'parent', streamId: parent.streamId, cursor: null, limit: 500,
+  })));
+  assert.equal(parentHistory.events.some(event => event.sourceTurnId === 's1'), false);
+  f.service.getSession('side-1').state = 'idle';
+  f.service.getSession('side-1').activeTurnId = null;
+  f.service.sink({ kind: 'turn.completed', sessionId: 'side-1', turnId: 's1', response: { stopReason: 'end_turn' } });
+
+  // A restarted Proxy resumes the Side Chat from its sealed reference alone.
+  const restarted = await fixture(undefined, forkable);
+  await restarted.create('parent');
+  const resumed = resultSchemas['sidechat.resume'].parse(await restarted.adapter.handle(request('sidechat.resume', {
+    sidechatId: 'side-1', parentSessionId: 'parent', resumeRef: side.resumeRef,
+  }))).sidechat;
+  assert.equal(restarted.service.lastCreate?.resumeMode, 'resume');
+  assert.equal(restarted.service.lastCreate?.nativeSessionId, 'native-side-1');
+  assert.deepEqual(resumed.anchor, side.anchor);
+  await assert.rejects(restarted.adapter.handle(request('sidechat.resume', {
+    sidechatId: 'other', parentSessionId: 'parent', resumeRef: side.resumeRef,
+  })), /does not match/);
+
+  const closed = resultSchemas['sidechat.close'].parse(await f.adapter.handle(request('sidechat.close', {
+    sidechatId: 'side-1', streamId: side.streamId, resumeRef: side.resumeRef,
+  })));
+  assert.deepEqual(closed, { ok: true, sidechatId: 'side-1', providerDataDeleted: false });
+  assert.equal(f.service.getSession('side-1').state, 'closed');
+  assert.deepEqual(await f.adapter.handle(request('sidechat.close', { sidechatId: 'side-1', resumeRef: side.resumeRef })), closed,
+    'closing again is answered from the tombstone');
+  const afterClose = await fixture(undefined, forkable);
+  await afterClose.create('parent');
+  await assert.rejects(afterClose.adapter.handle(request('sidechat.resume', {
+    sidechatId: 'side-1', parentSessionId: 'parent', resumeRef: side.resumeRef,
+  })), /already closed/);
 });

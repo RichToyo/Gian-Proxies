@@ -151,12 +151,32 @@ Those checks establish executable/protocol readiness, not successful login.
   do not block each other.
 - Cancellation uses ACP `session/cancel`; uncertain interrupted/crashed turns
   are never blindly resubmitted.
-- Local session close detaches rather than claiming native history deletion.
-  The shared server can be stopped once no live session depends on it.
+- Local session close sends ACP `session/close` (bounded, best effort) so agy
+  stops that session's subagents and background work, then detaches. It does
+  not delete native history. The shared server can be stopped once no live
+  session depends on it.
 - Host HTTP MCP descriptors are passed per session. The official server also
   merges user-global MCP settings; this is not a host-only customization claim.
-- Initial input is text-only. Native advertised multimedia capabilities do
-  not by themselves enable Gian attachments, Fork, Side Chat or history replay.
+- Input: text, local files (sent as ACP `resource_link`, which agy reads) and,
+  when agy advertises `promptCapabilities.image`, local images inline (up to
+  20 MB each). Steering accepts the same input. Skills and other items are
+  refused, never dropped.
+- Fork: with agy 1.5.23+ (`sessionCapabilities.fork`) and `loadSession`, an
+  idle session with a finished turn can be forked from its head through ACP
+  `session/fork`; the child starts with the parent's history (replayed from
+  the Proxy's log) and the parent's native mode. Fork at an earlier turn is
+  refused: ACP forks have no turn boundary.
+- Side Chat: with the same support, an idle session opens a private Side Chat
+  as an agy fork (anchored at its latest finished turn, or empty). Its turns
+  never enter the parent's history. The native session id is sealed in the
+  opaque resumeRef (key kept in the plugin data directory), so a restarted
+  Proxy resumes it; closing it closes agy's session and keeps its history.
+- History: when agy advertises `loadSession`, opening a native session with
+  history loads it; agy streams the conversation back and it is served as
+  `session.replay` pages (newest whole turns, up to about 49,000 events).
+  Reattaching without history uses resume, which replays nothing.
+- File edits from a tool's ACP `diff` content become `diff.updated` once that
+  tool succeeds; proposed, denied or failed edits are not reported as changes.
 - Initial configuration exposes advertised string selects only; typed boolean
   ACP setters are not coerced into strings or offered as working controls.
 - ACP 1.3.0 reports context occupancy through `usage_update.used/size`;
@@ -168,10 +188,12 @@ Those checks establish executable/protocol readiness, not successful login.
   registry Runtime 1.5.0 pair.
   Proxy 0.1.0 with the official Antigravity CLI 1.5.14 as its managed Runtime
   is published (Catalog 73); Proxy 0.1.1 with agy 1.5.16 is published
-  (Catalog 75). Proxy 0.1.2 upgrades to agy 1.5.22 and adds steering, approval
-  cards without expiry, agy's own modes before the first turn and Force
-  recover; publication requires successful independent hosted
-  qualification and an exact signed Catalog combination.
+  (Catalog 75). Proxy 0.1.2 adds steering, approval cards without expiry,
+  agy's own modes before the first turn and Force recover (Catalog 78);
+  Proxy 0.1.3 upgrades to agy 1.5.22 (Catalog 79). Proxy 0.1.4 upgrades to
+  agy 1.5.24 and adds attachments, diffs, history, fork, Side Chat, native
+  session close and the quota label fix; publication requires successful
+  independent hosted qualification and an exact signed Catalog combination.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,
   SHA-256 and SHA-512, checks that it holds exactly the pinned `antigravity`
