@@ -7,7 +7,7 @@
   "overrides": {
     "@hono/node-ws@1>ws": "8.23.0",
     "ws": "8.23.0",
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.2",
     "ajv@8>fast-uri": "3.1.8",
     "@deepseek-ai/dsh-mcp-client>@modelcontextprotocol/client": "2.3.1",
     "cacheable-request>http-cache-semantics": "4.3.0",
@@ -8871,9 +8871,9 @@
         "integrity": "sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q=="
       }
     },
-    "cross-spawn@7.1.0": {
+    "cross-spawn@7.1.2": {
       "resolution": {
-        "integrity": "sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw=="
+        "integrity": "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg=="
       },
       "engines": {
         "node": ">= 8"
@@ -19233,7 +19233,7 @@
     },
     "@malept/cross-spawn-promise@2.0.0": {
       "dependencies": {
-        "cross-spawn": "7.1.0"
+        "cross-spawn": "7.1.2"
       }
     },
     "@malept/flatpak-bundler@0.4.0": {
@@ -19256,7 +19256,7 @@
     "@modelcontextprotocol/client@2.3.1": {
       "dependencies": {
         "@modelcontextprotocol/core": "2.3.1",
-        "cross-spawn": "7.1.0",
+        "cross-spawn": "7.1.2",
         "eventsource": "3.0.7",
         "eventsource-parser": "3.1.1",
         "jose": "6.2.3",
@@ -19276,7 +19276,7 @@
         "ajv-formats": "3.0.1(ajv@8.20.0)",
         "content-type": "1.0.5",
         "cors": "2.8.6",
-        "cross-spawn": "7.1.0",
+        "cross-spawn": "7.1.2",
         "eventsource": "3.0.7",
         "eventsource-parser": "3.1.1",
         "express": "5.2.1",
@@ -20105,7 +20105,7 @@
         "@types/debug": "4.1.13",
         "builder-util-runtime": "9.7.0",
         "chalk": "4.1.2",
-        "cross-spawn": "7.1.0",
+        "cross-spawn": "7.1.2",
         "debug": "4.4.3",
         "fs-extra": "10.1.0",
         "http-proxy-agent": "7.0.2",
@@ -20295,7 +20295,7 @@
     "cross-dirname@0.1.0": {
       "optional": true
     },
-    "cross-spawn@7.1.0": {
+    "cross-spawn@7.1.2": {
       "dependencies": {
         "path-key": "3.1.1",
         "shebang-command": "2.0.0",
