@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.1.3**, Runtime **1.5.22**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.1.4**, Runtime **1.5.24**. These are distribution targets, not this machine's installed state.
+
+## 0.1.4
+
+First published: 2026-12-05T08:07:00Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.4): 2026-12-05T08:07:00Z.
+- CLI: 1.5.24 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Attach files, and images when agy accepts them; report the diff of every edit agy completes; open native agy conversations with their history; fork a conversation and open Side Chats with agy's ACP session/fork; close agy's own session when Gian closes one; and show clear quota labels without a 1970 reset for unused limits. Upgrade the managed Runtime from agy 1.5.22 to the official Antigravity CLI 1.5.24, repacked byte-for-byte as agy from Google's pinned release archive. Use Proxy Protocol SDK 1.0.5. A real-account Proxy run against agy 1.5.24 passed 30 checks; exact artifacts pass hosted qualification; Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.4) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.4/packages/proxies/antigravity-proxy/README.md)
 
 ## 0.1.3
 

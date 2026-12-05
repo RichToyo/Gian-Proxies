@@ -1,6 +1,6 @@
 {
-  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.79.0",
-  "sequence": 79,
+  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.80.0",
+  "sequence": 80,
   "sourceId": "gian-official",
   "plugins": [
     {
@@ -17,16 +17,16 @@
         "companions": [],
         "generationId": "claude-0.4.4-runtime-2.1.334",
         "runtime": {
+          "asset": {
+            "sha256": "99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
+            "size": 401383040,
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.4/claude-2.1.334-darwin-arm64"
+          },
+          "entryRelativePath": "bin/claude",
+          "format": "raw",
           "kind": "native-binary",
           "runtimeId": "claude",
-          "version": "2.1.334",
-          "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.4/claude-2.1.334-darwin-arm64",
-            "sha256": "99400f510692e6ff7ce1a5b816c2e88ad5ac8f67e4aac6dfca57d3ac6f6a127d",
-            "size": 401383040
-          },
-          "format": "raw",
-          "entryRelativePath": "bin/claude"
+          "version": "2.1.334"
         }
       }
     },
@@ -44,16 +44,16 @@
         "companions": [],
         "generationId": "codex-0.4.2-runtime-0.173.0",
         "runtime": {
+          "asset": {
+            "sha256": "128aac3bc103ec9bceb98245b3354d3feb064291d80ee4895753b9174ef6e13c",
+            "size": 171353530,
+            "url": "https://github.com/openai/codex/releases/download/rust-v0.173.0/codex-package-aarch64-apple-darwin.tar.gz"
+          },
+          "entryRelativePath": "bin/codex",
+          "format": "tar.gz",
           "kind": "native-binary",
           "runtimeId": "codex",
-          "version": "0.173.0",
-          "asset": {
-            "url": "https://github.com/openai/codex/releases/download/rust-v0.173.0/codex-package-aarch64-apple-darwin.tar.gz",
-            "sha256": "128aac3bc103ec9bceb98245b3354d3feb064291d80ee4895753b9174ef6e13c",
-            "size": 171353530
-          },
-          "format": "tar.gz",
-          "entryRelativePath": "bin/codex"
+          "version": "0.173.0"
         }
       }
     },
@@ -71,16 +71,16 @@
         "companions": [],
         "generationId": "kimi-0.5.3-runtime-2.8.1",
         "runtime": {
+          "asset": {
+            "sha256": "39582deb22cb9c5a2127b3cfea28816b0f928b3b8e5506cc3c7db8bbcebfae63",
+            "size": 61367668,
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.3/kimi-2.8.1-darwin-arm64.tar.gz"
+          },
+          "entryRelativePath": "kimi",
+          "format": "tar.gz",
           "kind": "native-binary",
           "runtimeId": "kimi",
-          "version": "2.8.1",
-          "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.3/kimi-2.8.1-darwin-arm64.tar.gz",
-            "sha256": "39582deb22cb9c5a2127b3cfea28816b0f928b3b8e5506cc3c7db8bbcebfae63",
-            "size": 61367668
-          },
-          "format": "tar.gz",
-          "entryRelativePath": "kimi"
+          "version": "2.8.1"
         }
       }
     },
@@ -152,40 +152,40 @@
         "companions": [],
         "generationId": "grok-0.4.1-runtime-1.0.98",
         "runtime": {
+          "asset": {
+            "sha256": "24f2280ab78d679b0cee09d3714845ca466034f8a8ec95b061f33ba12b7c3351",
+            "size": 192034928,
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.4.1/grok-1.0.98-darwin-arm64"
+          },
+          "entryRelativePath": "bin/grok",
+          "format": "raw",
           "kind": "native-binary",
           "runtimeId": "grok",
-          "version": "1.0.98",
-          "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.4.1/grok-1.0.98-darwin-arm64",
-            "sha256": "24f2280ab78d679b0cee09d3714845ca466034f8a8ec95b061f33ba12b7c3351",
-            "size": 192034928
-          },
-          "format": "raw",
-          "entryRelativePath": "bin/grok"
+          "version": "1.0.98"
         }
       }
     },
     {
       "id": "io.gian.antigravity",
       "displayName": "Antigravity",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "protocolRange": ">=2.2 <3.0",
       "processScope": "shared",
       "combination": {
         "certificate": {
-          "id": "proxies-5ba7cd936bf7ba3226c66fc3dc4579632f02c8a4-46914820499-1",
-          "sha256": "355f108edc817d14bfba38a96dddca91226333a4d3997ec950a578d0b8271845"
+          "id": "proxies-2a18809ded853b5138e585fa1e4d77132edd626b-47496873599-1",
+          "sha256": "ede7c8138b5efea200fa059c29d584aa946954c0d85d5418040804a45768f1bd"
         },
         "companions": [],
-        "generationId": "antigravity-0.1.3-runtime-1.5.22",
+        "generationId": "antigravity-0.1.4-runtime-1.5.24",
         "runtime": {
           "kind": "native-binary",
           "runtimeId": "antigravity-acp",
-          "version": "1.5.22",
+          "version": "1.5.24",
           "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.3/gian-runtime-antigravity-1.5.22-darwin-arm64.tar.gz",
-            "sha256": "f7975f29a8860c9b98e12f2f89f650429dc4c732323706bd52176824224965ef",
-            "size": 87058065
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.4/gian-runtime-antigravity-1.5.24-darwin-arm64.tar.gz",
+            "sha256": "e93b2434156c4c21ed635b134e437bb339a1a2a573218b1bba0926dc33bc8e47",
+            "size": 88038849
           },
           "format": "tar.gz",
           "entryRelativePath": "agy"
