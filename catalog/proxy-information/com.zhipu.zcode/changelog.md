@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.5.0**, Runtime **0.17.1**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.5.1**, Runtime **0.17.1**. These are distribution targets, not this machine's installed state.
+
+## 0.5.1
+
+First published: 2026-12-07T05:18:53Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1): 2026-12-07T05:18:53Z.
+- CLI: 0.17.1 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Give bots and their Workers Gian tools: the Proxy now declares Host MCP and gives each session its own Gian tool server with its own headers. A new credential on re-attach restarts an idle session runtime so it applies; restored and forked sessions get their own Gian tools; a second fork or create no longer gets the first one's answer; and a missing native session reports NATIVE_SESSION_NOT_FOUND so Gian starts a fresh one. A session with Gian tools does not load MCP servers from ZCode config files. The Gian-built ZCode Runtime stays App-source v3.18.2 at commit fec9759 (CLI 0.17.1), built without altering original upstream source or notices. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-zcode-v0.5.1/packages/proxies/zcode-proxy/README.md)
 
 ## 0.5.0
 

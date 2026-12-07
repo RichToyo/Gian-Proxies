@@ -48,5 +48,10 @@
     "tag": "proxy-dsh-v0.3.2",
     "version": "0.1.4",
     "evidence": "bundled-package-source"
+  },
+  {
+    "tag": "proxy-dsh-v0.4.2",
+    "version": "0.1.13",
+    "evidence": "bundled-package-source"
   }
 ]

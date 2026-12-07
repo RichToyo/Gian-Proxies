@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "io.gian.antigravity",
-  "currentVersion": "0.1.4",
+  "currentVersion": "0.1.5",
   "entries": [
+    {
+      "version": "0.1.5",
+      "firstPublishedAt": "2026-12-07T05:18:59Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-antigravity-v0.1.5",
+          "publishedAt": "2026-12-07T05:18:59Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.5",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.5/gian-proxy-antigravity-0.1.5-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "5c667461abd948bf48c95d679caef5edb9835938644d4ff1a33c7c36c3fa1d42",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.5/gian-proxy-antigravity-0.1.5-darwin-arm64.tar.gz",
+            "sha256": "e9977158d61d9fb47e04babba359f20819daf4b207f81d5779687bca58a743b6",
+            "size": 215932
+          },
+          "runtimeDeclaration": {
+            "id": "antigravity-acp",
+            "versions": [
+              "1.5.24"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give bots and their Workers Gian tools on agy 1.5.24 through the Proxy's session-scoped relay, offered only on agy builds qualified with real sessions. A bot's or Worker's own Gian tool calls run without an approval card; every other request still asks. A conversation with Gian tools cannot be forked, because agy shares its live tool connections with forks; its Side Chats keep the tools. The managed Runtime stays agy 1.5.24. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.5",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.5/packages/proxies/antigravity-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.1.4",
       "firstPublishedAt": "2026-12-05T08:07:00Z",

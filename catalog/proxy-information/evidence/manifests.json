@@ -4018,5 +4018,130 @@
     "process": {
       "scope": "shared"
     }
+  },
+  {
+    "tag": "proxy-kimi-v0.5.4",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.4",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.4/gian-proxy-kimi-0.5.4-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:659710b38e57ee33c5af529f37e59f0f32d8b346904e4f33fb0700a197418167",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "kimi",
+    "pluginVersion": "0.5.4",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "kimi",
+      "displayName": "Kimi Code",
+      "verifiedVersions": [
+        "2.8.1"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-dsh-v0.4.2",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.4.2",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.4.2/gian-proxy-dsh-0.4.2-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:43f79b5ab7e44d9151eac06e89e06a16f1808b861df7eb03b5da861887c2720a",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "ai.deepseek.harness",
+    "pluginVersion": "0.4.2",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "deepseek-harness",
+      "displayName": "DeepSeek Harness",
+      "verifiedVersions": [
+        "0.2.2-rc.5"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-grok-v0.4.2",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.2",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.4.2/gian-proxy-grok-0.4.2-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:6bca5c45bf150801a7ad5976eca9508c0e4b2161f4e0c3ed0f4031866abd7aa2",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "grok",
+    "pluginVersion": "0.4.2",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "grok",
+      "displayName": "Grok CLI",
+      "verifiedVersions": [
+        "1.0.98"
+      ]
+    },
+    "process": {
+      "scope": "session"
+    }
+  },
+  {
+    "tag": "proxy-zcode-v0.5.1",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.1/gian-proxy-zcode-0.5.1-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:e8678e9b90fac368ab06b596b33fbbe8f533b3a26f25cddde19df8e00c5f9c36",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "com.zhipu.zcode",
+    "pluginVersion": "0.5.1",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "zcode",
+      "displayName": "ZCode Runtime",
+      "verifiedVersions": [
+        "0.17.1"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-antigravity-v0.1.5",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.5",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.5/gian-proxy-antigravity-0.1.5-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:5c667461abd948bf48c95d679caef5edb9835938644d4ff1a33c7c36c3fa1d42",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "io.gian.antigravity",
+    "pluginVersion": "0.1.5",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "antigravity-acp",
+      "displayName": "Antigravity ACP Server",
+      "verifiedVersions": [
+        "1.5.24"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
   }
 ]

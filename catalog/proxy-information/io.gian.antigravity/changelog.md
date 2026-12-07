@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.1.4**, Runtime **1.5.24**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.1.5**, Runtime **1.5.24**. These are distribution targets, not this machine's installed state.
+
+## 0.1.5
+
+First published: 2026-12-07T05:18:59Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.5): 2026-12-07T05:18:59Z.
+- CLI: 1.5.24 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Give bots and their Workers Gian tools on agy 1.5.24 through the Proxy's session-scoped relay, offered only on agy builds qualified with real sessions. A bot's or Worker's own Gian tool calls run without an approval card; every other request still asks. A conversation with Gian tools cannot be forked, because agy shares its live tool connections with forks; its Side Chats keep the tools. The managed Runtime stays agy 1.5.24. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.5) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.5/packages/proxies/antigravity-proxy/README.md)
 
 ## 0.1.4
 

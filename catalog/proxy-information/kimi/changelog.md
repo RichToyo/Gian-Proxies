@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.5.3**, Runtime **2.8.1**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.5.4**, Runtime **2.8.1**. These are distribution targets, not this machine's installed state.
+
+## 0.5.4
+
+First published: 2026-12-07T05:18:20Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.4): 2026-12-07T05:18:20Z.
+- CLI: 2.8.1 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Give bots and their Workers Gian tools: their conversations run on a per-session kimi acp lane that gives each conversation only its own Gian tool server, and a conversation whose tools do not connect fails to start instead of running without them. That lane has no rename, fork, Side Chat, history replay or skills, and a steered message is sent when Kimi's current reply ends. Conversations without Gian tools stay on kimi web, unchanged. The managed Runtime stays Kimi Code 2.8.1. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.4) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-kimi-v0.5.4/packages/proxies/kimi-proxy/README.md)
 
 ## 0.5.3
 

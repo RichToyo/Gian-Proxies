@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "com.zhipu.zcode",
-  "currentVersion": "0.5.0",
+  "currentVersion": "0.5.1",
   "entries": [
+    {
+      "version": "0.5.1",
+      "firstPublishedAt": "2026-12-07T05:18:53Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-zcode-v0.5.1",
+          "publishedAt": "2026-12-07T05:18:53Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.1/gian-proxy-zcode-0.5.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "e8678e9b90fac368ab06b596b33fbbe8f533b3a26f25cddde19df8e00c5f9c36",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.1/gian-proxy-zcode-0.5.1-darwin-arm64.tar.gz",
+            "sha256": "39777290a4726cf83b2037ba4c542f3a0f2340966a3c6d8b12d6549d662ca4bb",
+            "size": 193405
+          },
+          "runtimeDeclaration": {
+            "id": "zcode",
+            "versions": [
+              "0.17.1"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give bots and their Workers Gian tools: the Proxy now declares Host MCP and gives each session its own Gian tool server with its own headers. A new credential on re-attach restarts an idle session runtime so it applies; restored and forked sessions get their own Gian tools; a second fork or create no longer gets the first one's answer; and a missing native session reports NATIVE_SESSION_NOT_FOUND so Gian starts a fresh one. A session with Gian tools does not load MCP servers from ZCode config files. The Gian-built ZCode Runtime stays App-source v3.18.2 at commit fec9759 (CLI 0.17.1), built without altering original upstream source or notices. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-zcode-v0.5.1/packages/proxies/zcode-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.5.0",
       "firstPublishedAt": "2026-11-24T07:59:19Z",

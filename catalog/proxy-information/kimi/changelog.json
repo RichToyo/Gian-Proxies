@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "kimi",
-  "currentVersion": "0.5.3",
+  "currentVersion": "0.5.4",
   "entries": [
+    {
+      "version": "0.5.4",
+      "firstPublishedAt": "2026-12-07T05:18:20Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-kimi-v0.5.4",
+          "publishedAt": "2026-12-07T05:18:20Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.4",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.4/gian-proxy-kimi-0.5.4-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "659710b38e57ee33c5af529f37e59f0f32d8b346904e4f33fb0700a197418167",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.4/gian-proxy-kimi-0.5.4-darwin-arm64.tar.gz",
+            "sha256": "544f108ce325f1495b64643ce4fa66eeb3d899eb53c26ede9b67a162d493b50d",
+            "size": 238083
+          },
+          "runtimeDeclaration": {
+            "id": "kimi",
+            "versions": [
+              "2.8.1"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give bots and their Workers Gian tools: their conversations run on a per-session kimi acp lane that gives each conversation only its own Gian tool server, and a conversation whose tools do not connect fails to start instead of running without them. That lane has no rename, fork, Side Chat, history replay or skills, and a steered message is sent when Kimi's current reply ends. Conversations without Gian tools stay on kimi web, unchanged. The managed Runtime stays Kimi Code 2.8.1. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.4",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-kimi-v0.5.4/packages/proxies/kimi-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.5.3",
       "firstPublishedAt": "2026-12-02T15:41:17Z",

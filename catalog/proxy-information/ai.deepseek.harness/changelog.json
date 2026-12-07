@@ -1,8 +1,56 @@
 {
   "schemaVersion": 1,
   "pluginId": "ai.deepseek.harness",
-  "currentVersion": "0.4.1",
+  "currentVersion": "0.4.2",
   "entries": [
+    {
+      "version": "0.4.2",
+      "firstPublishedAt": "2026-12-07T05:18:31Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-dsh-v0.4.2",
+          "publishedAt": "2026-12-07T05:18:31Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.4.2",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.4.2/gian-proxy-dsh-0.4.2-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "43f79b5ab7e44d9151eac06e89e06a16f1808b861df7eb03b5da861887c2720a",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.4.2/gian-proxy-dsh-0.4.2-darwin-arm64.tar.gz",
+            "sha256": "49005b5fbaa8c7029ffd8a8a21dc416a254d63df2e753095b6614bacacaa09c7",
+            "size": 229794
+          },
+          "runtimeDeclaration": {
+            "id": "deepseek-harness",
+            "versions": [
+              "0.2.2-rc.5"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [
+            {
+              "id": "@gian/dsh-bridge",
+              "version": "0.1.13",
+              "basis": "bundled-package-source"
+            }
+          ],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give DeepSeek conversations, including bots and their Workers, Gian tools on DeepSeek Harness 0.2.2-rc.5: the bundled Bridge 0.1.13 mounts each conversation's own Gian tool server on that session's DSH Agent with DSH's own MCP client, so other sessions never see its tools or headers, and a server that cannot connect fails the request instead of being dropped. A conversation the Proxy closed earlier and that is opened again now starts fresh instead of failing with a conflict. The managed Runtime stays 0.2.2-rc.5. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.4.2",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-dsh-v0.4.2/packages/proxies/dsh-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.1",
       "firstPublishedAt": "2026-11-24T07:59:01Z",

@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.1**, Runtime **0.2.2-rc.5**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.4.2**, Runtime **0.2.2-rc.5**. These are distribution targets, not this machine's installed state.
+
+## 0.4.2
+
+First published: 2026-12-07T05:18:31Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.4.2): 2026-12-07T05:18:31Z.
+- CLI: 0.2.2-rc.5 (Manifest compatibility declaration, not local installation state). Bridge: 0.1.13 (source package corresponding to this archive).
+
+### Changed
+
+- Give DeepSeek conversations, including bots and their Workers, Gian tools on DeepSeek Harness 0.2.2-rc.5: the bundled Bridge 0.1.13 mounts each conversation's own Gian tool server on that session's DSH Agent with DSH's own MCP client, so other sessions never see its tools or headers, and a server that cannot connect fails the request instead of being dropped. A conversation the Proxy closed earlier and that is opened again now starts fresh instead of failing with a conflict. The managed Runtime stays 0.2.2-rc.5. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.4.2) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-dsh-v0.4.2/packages/proxies/dsh-proxy/README.md)
 
 ## 0.4.1
 
