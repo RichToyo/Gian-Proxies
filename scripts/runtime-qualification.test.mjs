@@ -71,4 +71,7 @@ test('hosted qualification and Catalog workflows execute the new regression surf
   assert.ok(product.includes('assertQualifiedRuntime(record, definition, certificate)'));
   assert.ok(product.includes('if (proof) assertSelectedCatalogPlan(previous, sequence, proof)'));
   assert.ok(product.includes('selectedCatalogRecords(inherited.previous, certificate.proxies)'));
+  // Full release lists outgrew the gh output buffer; read only the fields the sequence check uses.
+  assert.ok(!product.includes("'--slurp'"));
+  assert.ok(product.includes("'--jq', '.[] | {tag_name, draft, prerelease}'"));
 });

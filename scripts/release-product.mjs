@@ -307,14 +307,15 @@ async function publish(directory) {
 }
 
 function readPublishedCatalogSequences(repo) {
-  let payload;
+  // Read only the three fields used here, one release per line: full release
+  // objects carry every asset and outgrew the gh output buffer (8.4 MB at 123 releases).
+  let releases;
   try {
-    payload = JSON.parse(gh('api', '--paginate', '--slurp', `repos/${repo}/releases?per_page=100`));
+    const lines = gh('api', '--paginate', `repos/${repo}/releases?per_page=100`, '--jq', '.[] | {tag_name, draft, prerelease}');
+    releases = lines.split('\n').filter(line => line.trim()).map(line => JSON.parse(line));
   } catch {
     throw new Error(`Catalog publication metadata cannot be read: ${repo}`);
   }
-  const releases = Array.isArray(payload) ? payload.flat() : null;
-  if (!Array.isArray(releases)) throw new Error(`Catalog publication metadata cannot be read: ${repo}`);
   const sequences = [];
   for (const release of releases) {
     if (!release || typeof release !== 'object' || release.draft || release.prerelease) continue;

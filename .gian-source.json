@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "07db59de13fe5841ebc56382c2edc877b644a45d",
+  "sourceCommit": "3d6cb1e09f34e0856d5b0cd2e554dc0b6340ae1d",
   "workingTree": false,
   "externalPackages": [
     {
@@ -591,12 +591,12 @@
     {
       "source": "delivery/proxies/scripts/release-product.mjs",
       "path": "scripts/release-product.mjs",
-      "sha256": "24ec8a4e753a91eff34fdce2b8e8c9c601f1aaa45d8cd96435bb19eaad7f2326"
+      "sha256": "a90697decbbb4ebad365b6ebb6c38a96ed7d4bc18fc247ee2fecf767f655832f"
     },
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "bc465a8526622e67af16868004d13218d4f47bd1e504246f7286e985373cf4f2"
+      "sha256": "dbf93c2e04bd38eb0ac5856f20ec4e1f1c44b3012bfd4243f04ab8aed61a2d75"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -6923,7 +6923,7 @@
     {
       "path": "scripts/release-product.mjs",
       "mode": 420,
-      "sha256": "24ec8a4e753a91eff34fdce2b8e8c9c601f1aaa45d8cd96435bb19eaad7f2326"
+      "sha256": "a90697decbbb4ebad365b6ebb6c38a96ed7d4bc18fc247ee2fecf767f655832f"
     },
     {
       "path": "scripts/run-dsh-bridge-canary.mjs",
@@ -6938,7 +6938,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "bc465a8526622e67af16868004d13218d4f47bd1e504246f7286e985373cf4f2"
+      "sha256": "dbf93c2e04bd38eb0ac5856f20ec4e1f1c44b3012bfd4243f04ab8aed61a2d75"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",
