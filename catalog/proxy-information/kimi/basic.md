@@ -14,7 +14,7 @@ The name and icon stay in the title. Install and update actions and progress com
 
 ## Current release-target snapshot
 
-The candidate release target is Proxy **0.5.2**, Runtime **2.8.1**, pending exact-artifact qualification and publication. The Proxy accepts Kimi Code 2.7.1 and 2.8.1 only. The current signed coordinates remain in ../evidence/current-combinations.json. The version on a user's machine comes from the Host receipt.
+The candidate release target is Proxy **0.5.4**, Runtime **2.8.1**, pending exact-artifact qualification and publication. The Proxy accepts Kimi Code 2.7.1 and 2.8.1 only. The current signed coordinates remain in ../evidence/current-combinations.json. The version on a user's machine comes from the Host receipt.
 
 Example target location:
 

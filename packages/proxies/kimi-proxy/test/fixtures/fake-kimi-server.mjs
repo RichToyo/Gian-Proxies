@@ -34,6 +34,12 @@ if (process.argv.includes('--version')) {
   process.exit(0);
 }
 
+if (process.argv[2] === 'acp') {
+  // `kimi acp`: the ACP server the Gian tools lane drives.
+  await import('./fake-kimi-acp.mjs');
+  await new Promise(() => undefined);
+}
+
 log({ kind: 'start', argv: process.argv.slice(2), kimiCodeHome: process.env.KIMI_CODE_HOME ?? null,
   noAutoUpdate: process.env.KIMI_CODE_NO_AUTO_UPDATE ?? null });
 if (scenario.behavior?.failStartup) {

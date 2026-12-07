@@ -1,6 +1,6 @@
 # Grok Build: basic information review
 
-Basic information shows the Runtime path, the Runtime version, and the Proxy version. The candidate release target is Proxy **0.4.0** and Grok CLI **1.0.98**. That does not mean the user's machine has finished install or sign-in.
+Basic information shows the Runtime path, the Runtime version, and the Proxy version. The candidate release target is Proxy **0.4.2** and Grok CLI **1.0.98**. That does not mean the user's machine has finished install or sign-in.
 
 Target location:
 

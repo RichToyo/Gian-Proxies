@@ -1,6 +1,8 @@
 /**
  * KimiProxyService — orchestration over the Kimi Code 2.7 local server API
- * (`kimi web --json` REST + `/api/v1/ws` conversation feed).
+ * (`kimi web --json` REST + `/api/v1/ws` conversation feed). Sessions that
+ * carry Gian host services run on the `kimi acp` lane instead (acp-lane.ts):
+ * only Kimi's ACP server attaches MCP servers to one session.
  *
  * Semantics: exclusive attach per native session, stream-scoped turn ledger
  * at the adapter, detach-only close, opaque sidechat resume refs, and honest
@@ -26,6 +28,8 @@ import { KimiApiError, KimiTransportError } from '../runtime/rest-client.js';
 import { resolveKimiCodeHome } from '../runtime/home.js';
 import { reclaimOrphanedKimiServers } from '../runtime/orphan-servers.js';
 import { KimiProtocolError } from '../transport/protocol.js';
+import { ACP_LANE_UNAVAILABLE, KimiAcpLane } from '../acp/acp-lane.js';
+import type { AcpHttpMcpServer } from '../acp/host-services.js';
 
 export type OuterNotification = { method: string; params: Record<string, unknown> };
 
@@ -36,6 +40,11 @@ export interface KimiServiceOptions {
   endpoint?: { baseUrl: string; token: string };
   /** How long a Host re-attach waits for Kimi to settle an abandoned turn. */
   rebindIdleWaitMs?: number;
+  /** Reported to Kimi's ACP server as the client version. */
+  clientVersion?: string;
+  /** Test seams for the ACP lane. */
+  acpAttachTimeoutMs?: number;
+  acpSettleTimeoutMs?: number;
 }
 
 export interface SessionRecord {
@@ -105,6 +114,7 @@ function conversationPromptContent(built: ReturnType<typeof buildPromptInput>): 
 
 export class KimiProxyService {
   private readonly runtime: KimiRuntime;
+  private readonly acp: KimiAcpLane;
   private readonly records = new Map<string, SessionRecord>();
   private readonly byNative = new Map<string, string>();
   private readonly sequences = new Map<string, number>();
@@ -126,6 +136,37 @@ export class KimiProxyService {
     this.runtime.on('conversation-event', (frame) => this.handleConversationFrame(frame));
     this.runtime.on('resync', (sessionId) => this.handleResync(sessionId));
     this.runtime.on('down', () => this.handleRuntimeDown());
+    this.acp = new KimiAcpLane({
+      kimiBin: options.kimiBin,
+      clientVersion: options.clientVersion ?? '0.0.0',
+      emit: notification => this.emitSink(notification),
+      nextSequence: sessionId => this.nextSequence(sessionId),
+      resetSequence: sessionId => { this.sequences.set(sessionId, 0); },
+      claimNative: (nativeSessionId, sessionId) => {
+        const attached = this.byNative.get(nativeSessionId);
+        if (attached !== undefined && attached !== sessionId) {
+          throw new KimiProtocolError('CONFLICT', `Kimi session ${nativeSessionId} is already attached to session ${attached}.`);
+        }
+        this.byNative.set(nativeSessionId, sessionId);
+      },
+      releaseNative: (nativeSessionId, sessionId) => {
+        if (this.byNative.get(nativeSessionId) === sessionId) this.byNative.delete(nativeSessionId);
+        if (!this.records.has(sessionId)) this.sequences.delete(sessionId);
+      },
+      ...(options.acpAttachTimeoutMs !== undefined ? { attachTimeoutMs: options.acpAttachTimeoutMs } : {}),
+      ...(options.acpSettleTimeoutMs !== undefined ? { settleTimeoutMs: options.acpSettleTimeoutMs } : {}),
+    });
+  }
+
+  /** Whether the session runs on the ACP lane (it carries Gian tools). */
+  usesHostServices(sessionId: string): boolean {
+    return this.acp.has(sessionId);
+  }
+
+  private refuseOnAcpLane(sessionId: string, what: string): void {
+    if (this.acp.has(sessionId)) {
+      throw new KimiProtocolError('CAPABILITY_NOT_SUPPORTED', `${what}: ${ACP_LANE_UNAVAILABLE}`);
+    }
   }
 
   setEmitSink(sink: (notification: OuterNotification) => void): void {
@@ -349,7 +390,25 @@ export class KimiProxyService {
     cwd: string;
     nativeSessionId?: string;
     history?: 'none' | 'replay';
+    /** Gian host services: the session runs on the ACP lane. */
+    hostServices?: AcpHttpMcpServer[] | null;
   }): Promise<{ snapshot: Record<string, unknown> }> {
+    if (params.hostServices !== undefined && params.hostServices !== null) {
+      if (this.records.has(params.sessionId)) {
+        throw new KimiProtocolError('CONFLICT', 'The session is attached without Gian tools; close it before attaching it with them.');
+      }
+      if (params.history === 'replay') {
+        throw new KimiProtocolError('CAPABILITY_NOT_SUPPORTED', `History replay: ${ACP_LANE_UNAVAILABLE}`);
+      }
+      if (this.stopped) throw new KimiProtocolError('SESSION_CLOSED', 'The proxy service is shutting down.');
+      return { snapshot: await this.acp.createSession({
+        sessionId: params.sessionId, cwd: params.cwd, servers: params.hostServices,
+        ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
+      }) };
+    }
+    if (this.acp.has(params.sessionId)) {
+      throw new KimiProtocolError('CONFLICT', 'The session is attached with Gian tools; close it before attaching it without them.');
+    }
     await this.ensureStarted();
     const existing = this.records.get(params.sessionId);
     if (existing !== undefined) {
@@ -461,6 +520,7 @@ export class KimiProxyService {
   }
 
   describeSession(sessionId: string): Record<string, unknown> {
+    if (this.acp.has(sessionId)) return this.acp.describe(sessionId);
     return this.snapshot(this.requireSession(sessionId));
   }
 
@@ -506,6 +566,7 @@ export class KimiProxyService {
   }
 
   async closeSession(sessionId: string, streamId: string): Promise<void> {
+    if (this.acp.has(sessionId)) return this.acp.closeSession(sessionId, streamId);
     const record = this.requireStream(sessionId, streamId);
     if (record.activeTurn !== null) {
       throw new KimiProtocolError('SESSION_BUSY', 'Cannot close while a turn is active.');
@@ -567,6 +628,9 @@ export class KimiProxyService {
   }
 
   async renameSession(sessionId: string, streamId: string, name: string): Promise<void> {
+    // Kimi's ACP server has no rename, and writing the title through the
+    // local server API while ACP holds the session makes ACP's copy stale.
+    this.refuseOnAcpLane(sessionId, 'Rename');
     const record = this.requireStream(sessionId, streamId);
     await this.runtime.rest.request('POST', `/api/v1/sessions/${encodeURIComponent(record.nativeSessionId)}/profile`, {
       json: { title: name },
@@ -590,6 +654,7 @@ export class KimiProxyService {
     input: OuterInputItem[];
     config: TurnConfigMap;
   }): Promise<void> {
+    if (this.acp.has(params.sessionId)) return this.acp.startTurn(params);
     const record = this.requireStream(params.sessionId, params.streamId);
     // Validate the payload BEFORE the busy check: a malformed input must be
     // INVALID_PARAMS regardless of session state, and no prompt is submitted.
@@ -732,6 +797,7 @@ export class KimiProxyService {
     turnId: string;
     input: OuterInputItem[];
   }): Promise<void> {
+    if (this.acp.has(params.sessionId)) return this.acp.steerTurn(params);
     const record = this.requireStream(params.sessionId, params.streamId);
     const turn = record.activeTurn;
     if (turn === null || turn.gianTurnId !== params.turnId) {
@@ -784,6 +850,7 @@ export class KimiProxyService {
   }
 
   async interruptTurn(params: { sessionId: string; streamId: string; turnId: string }): Promise<void> {
+    if (this.acp.has(params.sessionId)) return this.acp.interruptTurn(params);
     const record = this.requireStream(params.sessionId, params.streamId);
     const turn = record.activeTurn;
     if (turn === null || turn.gianTurnId !== params.turnId || !record.conversationTurn) {
@@ -952,6 +1019,7 @@ export class KimiProxyService {
     actionId: string;
     values: Record<string, unknown>;
   }): Promise<void> {
+    if (this.acp.has(params.sessionId)) return this.acp.respondInteraction(params);
     const record = this.requireStream(params.sessionId, params.streamId);
     const turn = record.conversationTurn;
     if (!turn) throw new KimiProtocolError('INTERACTION_NOT_FOUND', `Interaction ${params.interactionId} is not pending.`);
@@ -1016,6 +1084,7 @@ export class KimiProxyService {
     sessionId: string;
     anchor: ForkAnchor;
   }): Promise<{ session: Record<string, unknown>; origin: Record<string, unknown> }> {
+    this.refuseOnAcpLane(params.sourceSessionId, 'Fork');
     const source = this.requireStream(params.sourceSessionId, params.sourceStreamId);
     if (source.activeTurn !== null) {
       throw new KimiProtocolError('SESSION_BUSY', 'Refusing to fork while a turn is active.');
@@ -1047,6 +1116,7 @@ export class KimiProxyService {
     parentStreamId: string;
     sidechatId: string;
   }): Promise<Record<string, unknown>> {
+    this.refuseOnAcpLane(params.parentSessionId, 'Side Chat');
     const parent = this.requireStream(params.parentSessionId, params.parentStreamId);
     if (parent.activeTurn !== null) {
       throw new KimiProtocolError('SESSION_BUSY', 'Refusing to open a Side Chat while a turn is active.');
@@ -1158,6 +1228,7 @@ export class KimiProxyService {
     sessionId: string;
     streamId: string;
   }): Promise<{ replayStreamId: string; events: Array<Record<string, unknown>> }> {
+    this.refuseOnAcpLane(params.sessionId, 'History replay');
     const record = this.requireStream(params.sessionId, params.streamId);
     const turns = await fetchConversationHistory((path, query) => this.runtime.rest.request('GET', path, { query }), record.nativeSessionId);
     const revision = sha32(turns);
@@ -1252,7 +1323,7 @@ export class KimiProxyService {
     this.interruptTimers.clear();
     for (const timer of this.reconnectTimers.values()) clearTimeout(timer);
     this.reconnectTimers.clear();
-    await this.runtime.stop();
+    await Promise.all([this.runtime.stop(), this.acp.shutdown()]);
   }
 }
 

@@ -134,8 +134,13 @@ export type ServiceEvent =
   }
   | { kind: 'runtime.stopped'; event: RuntimeStopped };
 
+/** True when the Proxy itself answers a permission request with allow once
+ *  and no card is shown. `sessionId` is the Gian session id. */
+export type AutoAllowPolicy = (sessionId: string, request: RequestPermissionRequest) => boolean;
+
 export interface AntigravityService {
   setEventSink(sink: (event: ServiceEvent) => void): void;
+  setAutoAllow?(policy: AutoAllowPolicy | null): void;
   initialize(): Promise<InitializeResponse>;
   createSession(params: CreateServiceSession): Promise<ServiceSession>;
   getSession(sessionId: string): ServiceSession;

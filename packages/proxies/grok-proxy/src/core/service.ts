@@ -32,10 +32,13 @@ import { firstText, normalizeInputItems, toInterjectPayload, toPromptBlocks } fr
 import {
   admitHostStreamableHttpServices,
   McpAdmissionError,
+  isTurnedOffMcpServer,
   mcpBoundaryProblem,
+  mcpNamesToTurnOff,
   mcpSpawnDenyRules,
   readMcpListPayload,
   scanDiskConfiguredMcpServers,
+  turnedOffMcpServers,
   type AdmittedHostMcp,
 } from './mcp-isolation.js';
 import {
@@ -314,6 +317,9 @@ export class GrokProxyService {
   private nativeForkSupported = false;
   /** Host-approved MCP servers admitted before the runtime spawns. */
   private admittedHostMcp: AdmittedHostMcp | null = null;
+  /** Configured MCP server names kept off for sessions of this runtime. */
+  private mcpTurnedOff: string[] = [];
+  private mcpDiskNames: readonly string[] = [];
   private readonly turnStopDeadlineMs: number;
   /**
    * Sessions whose turn is being cancelled or closed. While listed, new
@@ -515,8 +521,10 @@ export class GrokProxyService {
     return this.admittedHostMcp?.names ?? [];
   }
 
+  /** Client MCP servers for session/new, load and resume: the admitted Host
+   *  servers plus same-name entries that keep configured servers off. */
   get hostMcpServers(): Array<Record<string, unknown>> {
-    return this.admittedHostMcp?.servers ?? [];
+    return [...(this.admittedHostMcp?.servers ?? []), ...turnedOffMcpServers(this.mcpTurnedOff)];
   }
 
   async listNativeSessions(params: ListNativeSessionsParams) {
@@ -540,7 +548,7 @@ export class GrokProxyService {
       throw createAppError(409, 'NATIVE_SESSION_ATTACHED', 'This Grok Proxy already has an attached session.');
     }
     const cwd = resolve(nonEmptyString(input.cwd, 'cwd'));
-    if (input.mcpServers && input.mcpServers.length > 0 && !this.admittedHostMcp) {
+    if (input.mcpServers?.some(server => !isTurnedOffMcpServer(server)) && !this.admittedHostMcp) {
       throw createAppError(400, 'CAPABILITY_NOT_SUPPORTED', 'Only admitted Host Streamable HTTP MCP servers are supported.');
     }
     if (input.sandboxProfile) this.setSandboxProfile(input.sandboxProfile);
@@ -1540,6 +1548,9 @@ export class GrokProxyService {
       const initialized = await runtime.ensureStarted();
       if (session.attachedGeneration === runtimeGeneration(runtime) && !wasStale) return runtime;
       this.lastUnexpectedExit = null;
+      // A restarted child reads its configuration again: list what to keep off
+      // before the session is attached to it.
+      await this.refreshMcpTurnedOff(runtime);
       const row = this.permissionRow(session.id);
       const meta = { mode: 'agent', clientIdentifier: row.audience, ...grokPermissionSpec(row.draft).createMeta };
       const request = {
@@ -1770,10 +1781,11 @@ export class GrokProxyService {
       }
       return this.runtime;
     }
-    // Disk names only choose spawn-time denies. They are not the effective
-    // MCP set. With Host MCP, search_tool/use_tool stay closed until
-    // x.ai/mcp/list proves the admitted HTTP servers.
+    // Disk names choose spawn-time denies (defense in depth) and join the
+    // names Grok lists in the turned-off set. They are not the effective MCP
+    // set: with Host MCP, the session's x.ai/mcp/list decides.
     const diskScan = await scanDiskConfiguredMcpServers(cwd);
+    this.mcpDiskNames = diskScan.names;
     const denyRules = mcpSpawnDenyRules(this.admittedHostMcp, diskScan.names);
     const runtime = this.createRuntime(cwd, {
       spawnDenyRules: denyRules,
@@ -1823,6 +1835,7 @@ export class GrokProxyService {
     });
     try {
       const initialized = await runtime.ensureStarted();
+      await this.refreshMcpTurnedOff(runtime);
       this.runtime = runtime;
       this.runtimeCwd = cwd;
       this.lastUnexpectedExit = null;
@@ -1841,22 +1854,46 @@ export class GrokProxyService {
     this.runtime = null;
     this.runtimeCwd = null;
     this.mcpBlockedReason = null;
+    this.mcpTurnedOff = [];
     this.permissionBySession.clear();
     if (runtime) await runtime.stop();
   }
 
-  /** Retry while the catalog is unresolved. A miss fails the session. */
+  /**
+   * Every MCP server Grok lists before a session (configured, project,
+   * imported or plugin), plus the disk scan, is kept off unless the Host
+   * admitted that name. Without Host MCP this keeps the documented promise
+   * that user-configured MCP is not opened. A list that cannot be read
+   * leaves the disk scan; with Host MCP the post-session check still
+   * decides.
+   */
+  private async refreshMcpTurnedOff(runtime: GrokAcpClient): Promise<void> {
+    let listed: string[] = [];
+    if (typeof (runtime as { mcpList?: unknown }).mcpList === 'function') {
+      try {
+        listed = readMcpListPayload(await runtime.mcpList()).servers.map(server => server.name);
+      } catch {
+        listed = [];
+      }
+    }
+    this.mcpTurnedOff = mcpNamesToTurnOff([listed, this.mcpDiskNames], this.admittedHostMcp);
+  }
+
+  /** Retry while the catalog is unresolved (Grok connects session MCP
+   *  servers after session/new returns). A miss fails the session. */
   private async readVerifiedMcpList(nativeSessionId?: string) {
     const runtime = this.requireRuntime();
     let last = 'Host MCP catalog could not be verified.';
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    const waits = [20, 50, 100, 200, 250, 250, 500, 500, 1000, 1000, 2000, 2000, 2000, 2000];
+    for (let attempt = 0; attempt <= waits.length; attempt += 1) {
+      const wait = waits[attempt];
       try {
         const reading = readMcpListPayload(
           nativeSessionId ? await runtime.mcpList(nativeSessionId) : await runtime.mcpList(),
         );
         if (reading.resolved === false || reading.initializing) {
           last = 'Host MCP catalog is still initializing.';
-          if (attempt < 2) await delay(20);
+          if (wait !== undefined) await delay(wait);
           continue;
         }
         return reading;
@@ -1864,6 +1901,7 @@ export class GrokProxyService {
         if (error instanceof GrokProxyError) throw error;
         last = error instanceof Error ? error.message : String(error);
         if (attempt < 2) await delay(20);
+        else break;
       }
     }
     throw createAppError(409, 'CONFLICT', last);
@@ -1877,7 +1915,7 @@ export class GrokProxyService {
     const admitted = this.admittedHostMcp;
     if (!admitted) return;
     const reading = await this.readVerifiedMcpList(nativeSessionId);
-    const problem = mcpBoundaryProblem(reading.servers, admitted);
+    const problem = mcpBoundaryProblem(reading.servers, admitted, this.mcpTurnedOff);
     if (problem) throw createAppError(409, 'CONFLICT', problem);
   }
 
@@ -1898,7 +1936,7 @@ export class GrokProxyService {
       for (const session of sessions) {
         if (this.mcpBlockedReason) return;
         const reading = await this.readVerifiedMcpList(session.nativeSessionId);
-        const problem = mcpBoundaryProblem(reading.servers, this.admittedHostMcp);
+        const problem = mcpBoundaryProblem(reading.servers, this.admittedHostMcp, this.mcpTurnedOff);
         if (problem) {
           await this.blockMcp(problem);
           return;

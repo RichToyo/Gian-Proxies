@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, lstat, mkdir, open, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -49,6 +50,21 @@ function recipeFor(data, sourceMember = 'antigravity') {
     binarySha256: createHash('sha256').update(data).digest('hex'),
   };
 }
+
+test('the pinned agy is qualified for the Gian tool relay', () => {
+  // Without a qualified build, Antigravity bots fail closed: the Proxy does
+  // not offer Gian tools. Requalify a new pin with a real handshake first:
+  // node packages/proxies/antigravity-proxy/scripts/real-smoke.mjs <dist/src/cli/spawn.js> <agy> gianTools
+  // then add its archive version, ACP version and SHA-256 to the list.
+  const qualified = JSON.parse(readFileSync(new URL(
+    '../packages/proxies/antigravity-proxy/src/runtime/qualified-agy.json', import.meta.url), 'utf8'));
+  const pinned = qualified.relay.filter((build) => build.sha256 === antigravityRuntimeSource.binarySha256);
+  assert.equal(pinned.length, 1,
+    `agy ${antigravityRuntimeSource.version} (${antigravityRuntimeSource.binarySha256}) is not qualified for the Gian tool relay`);
+  assert.equal(pinned[0].archiveVersion, antigravityRuntimeSource.version);
+  assert.equal(pinned[0].platform, antigravityRuntimeSource.platform);
+  assert.match(pinned[0].acpVersion, /^\d+\.\d+\.\d+$/);
+});
 
 test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.24 archive', () => {
   assert.equal(antigravityRuntimeSource.schemaVersion, 1);

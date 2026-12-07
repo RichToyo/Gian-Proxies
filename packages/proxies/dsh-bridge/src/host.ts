@@ -16,6 +16,9 @@
  */
 
 import type { BridgeJsonValue } from './schema.js';
+import type { BridgeHostService } from './host-services.js';
+
+export type { BridgeHostService } from './host-services.js';
 
 export interface BridgeSessionCreateParams {
   sessionId: string;
@@ -26,6 +29,11 @@ export interface BridgeSessionCreateParams {
   nativeSessionId?: string;
   hostBindingProof?: string;
   restartNewStream?: boolean;
+  /**
+   * Gian host services for this session only, mounted on its own Agent scope
+   * (new and resumed alike). Never echoed in results or events.
+   */
+  hostServices?: BridgeHostService[];
   /** Epoch ms after which the Proxy stopped waiting; see BridgeRequest.deadlineAt. */
   deadlineAt?: number;
 }
@@ -52,6 +60,8 @@ export interface BridgeSessionForkParams {
   /** Gian id for the fork child, allocated by the proxy. */
   newSessionId: string;
   anchor: BridgeForkAnchor;
+  /** Host services for the fork child only; the parent's are not inherited. */
+  hostServices?: BridgeHostService[];
   deadlineAt?: number;
 }
 

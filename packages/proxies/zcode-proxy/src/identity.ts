@@ -25,12 +25,15 @@ export const VERIFIED_CLI_VERSIONS = ['0.17.0'] as const;
  *    conversation-only fork (fork-edit-retry.ts:6).
  *  - `event.plan` / `event.diff`: TodoWrite todos and Edit/Write
  *    structuredPatch results projected from the session/event stream.
+ *  - `integration.mcp.streamableHttp`: Host `hostServices` (the Gian tools)
+ *    become session-scoped HTTP `mcpServers`, with their headers, on the v4
+ *    createSession command and session/resume. The Host sends hostServices
+ *    only when this capability is declared.
  *  NOT declared: `sidechat` (upstream selection side chats inherit hidden
  *  parent context and restrict commands), `session.native.delete`
  *  (upstream soft deletion is not exposed by this Proxy),
  *  `session.create.forkBoundaries` (boundaries come from the live
- *  projection at fork time), `integration.mcp.streamableHttp` as a capability
- *  name (Host MCP is injected per-session via session/create mcpServers). */
+ *  projection at fork time). */
 export function capabilitiesFor(options: { interaction: boolean }): Record<string, number> {
   const capabilities: Record<string, number> = {
     'input.localFile': 1,
@@ -47,6 +50,7 @@ export function capabilitiesFor(options: { interaction: boolean }): Record<strin
     'event.plan': 1,
     'event.diff': 1,
     'event.usage': 1,
+    'integration.mcp.streamableHttp': 1,
   };
   if (options.interaction) capabilities['interaction'] = 1;
   return capabilities;

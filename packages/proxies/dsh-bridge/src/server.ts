@@ -15,6 +15,7 @@ import {
 } from './schema.js';
 import { BridgeProtocolError, BridgeWriter } from './jsonrpc.js';
 import { boundedSanitized } from './sanitize.js';
+import { parseHostServices } from './host-services.js';
 import type {
   BridgeHost,
   BridgeHostEvent,
@@ -130,13 +131,16 @@ export class BridgeServer {
       }
       case 'interaction.respond':
         return host.interactionRespond(this.interactionRespondParams(request.params));
-      case 'session.fork':
+      case 'session.fork': {
+        const hostServices = parseHostServices(request.params.hostServices);
         return host.sessionFork({
           sessionId: stringField(request.params, 'sessionId'),
           newSessionId: stringField(request.params, 'newSessionId'),
           anchor: forkAnchor(request.params.anchor),
+          ...(hostServices.length > 0 ? { hostServices } : {}),
           ...deadline,
         });
+      }
       case 'account.quota.read':
         if (!host.accountQuotaRead) throw new BridgeProtocolError(-32601, 'Account quota is unsupported.');
         if (Object.keys(request.params).some(key => !['provider', 'model', 'identityNonce'].includes(key))
@@ -179,6 +183,7 @@ export class BridgeServer {
     const hostBindingProof = native !== null && typeof native.hostBindingProof === 'string'
       ? native.hostBindingProof
       : undefined;
+    const hostServices = parseHostServices(params.hostServices);
     return {
       sessionId: stringField(params, 'sessionId'),
       cwd: stringField(workspace, 'cwd'),
@@ -189,6 +194,7 @@ export class BridgeServer {
       ...(nativeSessionId === undefined ? {} : { nativeSessionId }),
       ...(hostBindingProof === undefined ? {} : { hostBindingProof }),
       ...(history === 'replay' ? { restartNewStream: true } : {}),
+      ...(hostServices.length > 0 ? { hostServices } : {}),
     };
   }
 

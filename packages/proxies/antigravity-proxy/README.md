@@ -114,6 +114,83 @@ This command invokes the official OAuth flow and may open the system browser.
 It is never run by discovery, catalog inspection or the bootstrap probe.
 Those checks establish executable/protocol readiness, not successful login.
 
+## Session-scoped Gian tools
+
+A runtime that advertises native HTTP MCP receives the original ACP HTTP
+descriptor. agy does not (1.5.24 included), so Gian reaches it through a
+session-scoped ACP stdio relay instead, on qualified macOS arm64 builds only:
+`src/runtime/qualified-agy.json` lists each build by its archive version, the
+version its ACP handshake reports and the SHA-256 of the executable (1.5.20,
+which reports 1.5.21, and 1.5.24). The Proxy advertises
+`integration.mcp.streamableHttp`, which bots need, only when the running agy
+reports a listed ACP version and its executable has that build's digest.
+
+The fixed helper is part of the Proxy entrypoint, including the single-file
+distribution. The Proxy holds the Host bearer in memory and forwards bounded
+messages only to its numeric loopback `/internal/mcp` endpoint. The helper gets
+a private, revocable session channel, not a Host credential. New or reattached
+sessions get distinct channels; closing or losing the session retires the
+channel. This does not install global MCP configuration, grant standing
+Provider approvals (each Gian tool call is allowed once, see below), or enable
+arbitrary MCP commands. Unqualified runtimes without native HTTP support
+remain unsupported.
+
+How agy 1.5.24 handles those channels (checked with real sessions):
+
+- agy starts a session's helper when the session is created, resumed or loaded,
+  and offers its tools as `mcp_gian_<tool>` to that session only; other
+  sessions on the same agy, and forks of them, have none.
+- A fork shares its source's live MCP connections, whatever servers the fork
+  itself names. A session with Gian tools therefore cannot be forked (Fork is
+  disabled with the reason and `session.fork` is refused), and a fork is never
+  given relayed tools of its own.
+- A Side Chat is such a fork: it keeps the parent's tools, on the parent's
+  channel, until that channel closes. After a restart, a resumed Side Chat gets
+  a branch of the parent's channel (agy may then list the parent's tools twice,
+  both on the parent's endpoint); closing the parent closes the branch.
+- A session closed and attached again in the same agy keeps a stale entry for
+  its old helper, which has no channel behind it. A second server with the
+  same name would get a suffix (`mcp_gian_<hash>_<tool>`), so the Proxy
+  registers each later channel of that session under a numbered name
+  (`gian_2`, tools `mcp_gian_2_<tool>`).
+- agy does not offer a tool whose name has a dot, so a bot reaches
+  `pa.delegate` and the other dotted Gian tools only through `gian_call`,
+  without their parameter schemas. The relay does not rename them: Gemini
+  refuses a whole request when one tool schema does not suit it (the Host's
+  `session.send` has arrays without `items`).
+- agy has no Full access mode and asks before every MCP tool call, in every
+  mode. Gian runs a bot's conversation and its Workers without approval
+  prompts, so the Proxy answers allow once itself for one request only: in
+  the session the Host admitted Gian tools to, a call whose agy name is
+  exactly `mcp_<server>_<tool>` for the server name the Proxy registered for
+  that session's current channel and a tool that channel listed from the Host
+  (agy's title `Run <name>`, kind `other`). agy sends that name as a
+  non-standard `toolCall.name`, which the ACP SDK drops, so the transport
+  keeps it under the Proxy's own `_meta` key. A title alone never counts: a
+  shell command's title is the command itself. Side Chats, forks, a closed
+  channel's names and every other request (commands, edits, files, other MCP
+  servers) still ask.
+
+Qualify a new agy before adding it to the list (the Runtime recipe's test
+fails while the pinned agy is missing from it):
+
+```sh
+node scripts/real-smoke.mjs dist/src/cli/spawn.js /absolute/path/to/agy gianTools
+```
+
+It serves a one-tool MCP endpoint on loopback and checks, with real turns, that
+only admitted sessions reach it, with their own bearer, across load, resume
+after a Proxy restart and Side Chats; that the admitted sessions' calls need no
+card while a Side Chat's still ask; that forks are refused; that every
+request carries only an admitted bearer on the Host path; and that closing
+retires every channel.
+
+For a deliberately fenced local evaluation, `GIAN_AGY_SUBSCRIPTION_ONLY=1`
+requires the build audited for it (the `subscriptionOnly` entry, the 1.5.20
+archive) and launches ACP with its transient
+`useG1Credits: false` setting. Alternate API/Vertex credentials are rejected;
+the existing global billing setting is not changed.
+
 ## Approvals, modes and recovery
 
 - An approval card stays open until it is answered: there is no expiry (an
@@ -143,7 +220,8 @@ Those checks establish executable/protocol readiness, not successful login.
   fails with a retryable `SESSION_BUSY` instead of a lasting `CONFLICT`.
 - `scripts/real-smoke.mjs` drives the Proxy like the Host against a real agy
   with this account's agy sign-in (it creates real agy conversations) and
-  checks every frame with the Host's protocol validator.
+  checks every frame with the Host's protocol validator. Its `gianTools`
+  scenario is the relay qualification above.
 
 ## Boundaries
 
@@ -192,7 +270,10 @@ Those checks establish executable/protocol readiness, not successful login.
   agy's own modes before the first turn and Force recover (Catalog 78);
   Proxy 0.1.3 upgrades to agy 1.5.22 (Catalog 79). Proxy 0.1.4 upgrades to
   agy 1.5.24 and adds attachments, diffs, history, fork, Side Chat, native
-  session close and the quota label fix; publication requires successful
+  session close and the quota label fix (Catalog 80). Proxy 0.1.5 keeps agy
+  1.5.24 and gives bots and their Workers the Gian tools (agy 1.5.24 on the
+  relay qualification list, allow once for their own Gian tool calls, no
+  fork of a session with Gian tools); publication requires successful
   independent hosted qualification and an exact signed Catalog combination.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,

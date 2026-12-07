@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "relay": [
+    {
+      "archiveVersion": "1.5.20",
+      "acpVersion": "1.5.21",
+      "platform": "darwin-arm64",
+      "sha256": "fcfb9a1f8858539d5614be91dd7466becaeeb7df48ef046c6bfa13594478c905",
+      "qualifiedOn": "2026-12-01"
+    },
+    {
+      "archiveVersion": "1.5.24",
+      "acpVersion": "1.5.24",
+      "platform": "darwin-arm64",
+      "sha256": "2a55687111c4328a8bcc21357c89f830f4af594a7e69925024f2b0fe7538c0f9",
+      "qualifiedOn": "2026-12-06"
+    }
+  ],
+  "subscriptionOnly": {
+    "archiveVersion": "1.5.20",
+    "acpVersion": "1.5.21",
+    "platform": "darwin-arm64",
+    "sha256": "fcfb9a1f8858539d5614be91dd7466becaeeb7df48ef046c6bfa13594478c905"
+  }
+}

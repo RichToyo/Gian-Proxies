@@ -555,6 +555,38 @@ test('startTurn returns after dispatch and before the native prompt settles', as
   assert.equal(h.runtime.prompts.length, 1);
 });
 
+test('a permission the auto-allow policy accepts is answered allow once without a card', async () => {
+  const h = harness();
+  const session = await attach(h, 'gian-1');
+  await h.service.startTurn({ sessionId: 'gian-1', turnId: 'turn-1', prompt: prompt('hello') });
+  const seen: string[] = [];
+  h.service.setAutoAllow((sessionId, request) => {
+    seen.push(sessionId);
+    if (request.toolCall.title === 'Throw') throw new Error('policy failed');
+    return request.toolCall.title === 'Run mcp_gian_gian_call';
+  });
+  const tool = (title: string, onlyAlways = false): RequestPermissionRequest => {
+    const request = { ...permissionRequest(session.nativeSessionId), toolCall: { toolCallId: title, title } };
+    if (onlyAlways) request.options = [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, request.options[1]!];
+    return request;
+  };
+  const allowed = await h.runtime.requestPermission(tool('Run mcp_gian_gian_call'));
+  assert.deepEqual(allowed.outcome, { outcome: 'selected', optionId: 'allow' });
+  assert.deepEqual(seen, ['gian-1'], 'the policy sees the Gian session id');
+  assert.equal(countKind(h.events, 'permission.requested'), 0);
+  assert.equal(h.service.getSession('gian-1').state, 'running');
+
+  // Without an allow-once option, for another request, or when the policy fails: a card.
+  for (const [title, onlyAlways] of [['Run mcp_gian_gian_call', true], ['Run rm', false], ['Throw', false]] as const) {
+    const pending = h.runtime.requestPermission(tool(title, onlyAlways));
+    const requested = h.events.filter((event) => event.kind === 'permission.requested').at(-1);
+    assert.ok(requested && requested.kind === 'permission.requested', title);
+    h.service.respondPermission({ sessionId: 'gian-1', interactionId: requested.interactionId, cancelled: true });
+    assert.deepEqual((await pending).outcome, { outcome: 'cancelled' });
+  }
+  assert.equal(countKind(h.events, 'permission.requested'), 3);
+});
+
 test('unknown, mismatched, and expired permission requests fail closed', async () => {
   const h = harness({ approvalTimeoutMs: 20 });
   const session = await attach(h, 'gian-1');

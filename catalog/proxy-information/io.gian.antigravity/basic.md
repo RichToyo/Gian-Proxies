@@ -14,4 +14,4 @@ The name and icon stay in the title. Installation actions and progress follow th
 
 ## Current release-target snapshot
 
-The candidate release target is Proxy **0.1.2**, Runtime **1.5.22**, pending qualification and publication. This is a publication target, not this machine's install state.
+The candidate release target is Proxy **0.1.5**, Runtime **1.5.24**, pending qualification and publication. This is a publication target, not this machine's install state.

@@ -1,6 +1,7 @@
 /**
  * gian.proxy/2.1–2.3 adapter for Kimi Code 2.7, transport = the Kimi local
- * server API (`kimi web --json` REST + `/api/v1/ws`).
+ * server API (`kimi web --json` REST + `/api/v1/ws`); sessions created with
+ * Gian host services run on Kimi's ACP server (`kimi acp`) instead.
  *
  * Notification ordering is owned here and scoped per session: a
  * notification waits only for the in-flight requests of its own session
@@ -12,6 +13,7 @@
 import { createHash } from 'node:crypto';
 import { officialQuotaReadParamsSchema } from '@gian/proxy-protocol';
 
+import { acpHostServices } from '../acp/host-services.js';
 import { KimiProxyService, normalizeKimiError } from '../core/service.js';
 import type { TurnConfigMap } from '../core/service.js';
 import { discoverKimiRuntimes, probeKimiRuntime } from '../runtime/discover.js';
@@ -34,10 +36,9 @@ const PROTOCOL_V2 = '2.1';
 const PROTOCOL_V22 = '2.2';
 const PROTOCOL_V23 = '2.3';
 
-/** Capability set on the Kimi 2.7 server API (evidence in the README).
- *  Host MCP injection is NOT declared: the REST session-create
- *  surface does not accept inline MCP servers (engine-side ephemeral
- *  mcpServers never crossed to REST). */
+/** Capability set (evidence in the README). Host MCP injection
+ *  (`integration.mcp.streamableHttp`) is served by the ACP lane: Kimi's ACP
+ *  server takes per-session HTTP MCP servers, its local server API does not. */
 const CAPABILITIES: Record<string, number> = {
   'input.localFile': 1,
   'input.localImage': 1,
@@ -56,6 +57,7 @@ const CAPABILITIES: Record<string, number> = {
   'event.plan': 1,
   'event.diff': 1,
   'event.usage': 1,
+  'integration.mcp.streamableHttp': 1,
 };
 
 const CUSTOMIZATION_CAPABILITIES = { 'customization.list': 1 } as const;
@@ -635,14 +637,9 @@ export class KimiProtocolV2Adapter {
         'Kimi config options are turn-bound; session.create takes an empty config snapshot.',
       );
     }
-    if (params.hostServices !== undefined) {
-      throw new KimiProtocolError(
-        'CAPABILITY_NOT_SUPPORTED',
-        'The Kimi server API has no per-session MCP injection: session/create does not accept inline '
-        + 'MCP servers (the engine-side ephemeral mcpServers never crossed to the REST surface), and '
-        + "writing the user-level mcp.json would exceed Gian's configuration boundary.",
-      );
-    }
+    // Gian host services: only Streamable HTTP MCP, attached to this one
+    // Kimi session through the ACP lane (fail closed when Kimi cannot).
+    const hostServices = acpHostServices(params.hostServices);
     const nativeSession = params.nativeSession !== undefined && params.nativeSession !== null
       ? record(params.nativeSession)
       : null;
@@ -652,10 +649,11 @@ export class KimiProtocolV2Adapter {
     const history = nativeSession !== null && nativeSession.history === 'replay' ? 'replay' as const : 'none' as const;
 
     // Idempotency: same id + same request replays the snapshot. Only the
-    // workspace fingerprints the create: native-id/history differences are
-    // legal rebinds after a runtime restart, and a wrong native id is
-    // rejected by the service's ownership check instead.
-    const fingerprint = JSON.stringify({ cwd });
+    // workspace and whether Gian tools are attached fingerprint the create:
+    // native-id/history differences are legal rebinds after a runtime
+    // restart (a wrong native id is rejected by the service's ownership
+    // check instead), and so is a re-issued host service credential.
+    const fingerprint = JSON.stringify({ cwd, hostServices: hostServices !== null });
     if (this.sessions.has(sessionId)) {
       const known = this.createFingerprints.get(sessionId);
       if (known !== undefined && known !== fingerprint) {
@@ -664,6 +662,7 @@ export class KimiProtocolV2Adapter {
       const result = await this.service.createSession({
         sessionId, cwd, history,
         ...(nativeId !== undefined ? { nativeSessionId: nativeId } : {}),
+        ...(hostServices !== null ? { hostServices } : {}),
       });
       // Rebind refreshes the stream: the cached session must follow it. The
       // entry is updated in place so a Side Chat keeps its resumeRef/anchor.
@@ -680,6 +679,7 @@ export class KimiProtocolV2Adapter {
     const result = await this.service.createSession({
       sessionId, cwd, history,
       ...(nativeId !== undefined ? { nativeSessionId: nativeId } : {}),
+      ...(hostServices !== null ? { hostServices } : {}),
     });
     this.createFingerprints.set(sessionId, fingerprint);
     this.trackSession(sessionId, result.snapshot, false);

@@ -8,11 +8,14 @@ import {
   admitHostStreamableHttpServices,
   buildSpawnArgs,
   MAX_HOST_MCP_SERVERS,
+  MCP_TURNED_OFF_URL,
   mcpBoundaryProblem,
+  mcpNamesToTurnOff,
   mcpServerNamesFromToml,
   mcpSpawnDenyRules,
   readMcpListPayload,
   scanDiskConfiguredMcpServers,
+  turnedOffMcpServers,
   unexpectedMcpServerNames,
 } from '../src/core/mcp-isolation.js';
 
@@ -206,4 +209,54 @@ test('the MCP scan reads the same Home the child spawn env would use', async () 
   // Env restoration: no leak into later cases.
   assert.equal(process.env.GIAN_AGENT_HOME, savedAgentHome);
   assert.equal(process.env.GROK_HOME, savedGrokHome);
+});
+
+// Grok 1.0.98 (real CLI): `x.ai/mcp/list` reports a client-provided HTTP
+// server as `type: "stdio"` with an empty command, and keeps the configured
+// type/url for a name the client replaced. A configured server replaced with
+// the turned-off address stays listed with status "unavailable" and no tools.
+test('the admitted Host server passes as Grok really lists it', () => {
+  const admitted = admitHostStreamableHttpServices(hostServices([descriptor('gian')]));
+  const listed = readMcpListPayload({
+    result: {
+      sessionMcpResolved: true,
+      servers: [
+        { name: 'diskcanary', source: 'local', type: 'http', url: 'http://127.0.0.1:53380/mcp', session: { enabled: true, status: 'unavailable' } },
+        { name: 'projsrv', source: 'local', type: 'http', url: 'http://127.0.0.1:53381/mcp', session: { enabled: false } },
+        { name: 'gian', source: 'local', type: 'stdio', command: '', session: { enabled: true, status: 'ready', tools: [{ name: 'routes', enabled: true }] } },
+      ],
+    },
+  });
+  assert.equal(listed.servers.find(server => server.name === 'gian')?.toolCount, 1);
+  assert.equal(listed.servers.find(server => server.name === 'diskcanary')?.status, 'unavailable');
+  assert.equal(mcpBoundaryProblem(listed.servers, admitted, ['diskcanary', 'projsrv']), null);
+  // Without the turn-off, the configured server is outside the admitted set.
+  assert.match(mcpBoundaryProblem(listed.servers, admitted) ?? '', /"diskcanary" is executable and was not admitted/);
+});
+
+test('a turned-off server that still offers tools fails closed', () => {
+  const admitted = admitHostStreamableHttpServices(hostServices([descriptor('gian')]));
+  const listed = readMcpListPayload({
+    sessionMcpResolved: true,
+    servers: [
+      { name: 'gian', type: 'stdio', command: '', session: { enabled: true, status: 'ready', tools: [] } },
+      { name: 'diskcanary', type: 'http', url: 'http://127.0.0.1:1/mcp', session: { enabled: true, status: 'ready', tools: [{ name: 'disk_secret' }] } },
+    ],
+  });
+  assert.match(mcpBoundaryProblem(listed.servers, admitted, ['diskcanary']) ?? '', /still offers tools/);
+});
+
+test('turn-off entries cover every listed name except the admitted ones', () => {
+  const admitted = admitHostStreamableHttpServices(hostServices([descriptor('gian')]));
+  const names = mcpNamesToTurnOff([['cfgsrv', 'gian', 'claudesrv'], ['cfgsrv', 'projsrv', '']], admitted);
+  assert.deepEqual(names, ['cfgsrv', 'claudesrv', 'projsrv']);
+  assert.deepEqual(mcpNamesToTurnOff([['cfgsrv']], null), ['cfgsrv']);
+  assert.deepEqual(turnedOffMcpServers(['cfgsrv']), [{ type: 'http', name: 'cfgsrv', url: MCP_TURNED_OFF_URL, headers: [] }]);
+  // Nothing can listen on port 0, so the replaced server never connects.
+  assert.equal(new URL(MCP_TURNED_OFF_URL).port, '0');
+});
+
+test('admitted servers always carry a headers array (ACP requires it)', () => {
+  const admitted = admitHostStreamableHttpServices(hostServices([descriptor('gian')]));
+  assert.deepEqual(admitted.servers[0]?.headers, []);
 });

@@ -24,8 +24,10 @@ settings without rewriting one another's Runtime or Bridge composition.
 
 The source candidate targets `@deepseek-ai/dsh@0.2.2-rc.5` at official
 tag `dsh-v0.2.2-rc.5` (commit `9c2670d3bce5275e0d1610272958121af87787bb`).
-The published baseline is still 0.2.2-rc.3 until rc.5 passes exact-artifact
-qualification. rc.4 added the `CONTENT_REFUSED` LLM error; rc.5 chooses the
+rc.5 is the published baseline since Proxy 0.4.1 with Bridge 0.1.12
+(Catalog 75). Proxy 0.4.2 with Bridge 0.1.13 adds Gian tools on rc.5
+(`integration.mcp.streamableHttp` below) and starts a fresh attachment when
+the Host re-creates a conversation it closed. rc.4 added the `CONTENT_REFUSED` LLM error; rc.5 chooses the
 web_search provider per model route.
 Capabilities are advertised only when the connected Bridge reports the native
 boundary; other operations fail closed with `CAPABILITY_NOT_SUPPORTED`.
@@ -48,7 +50,7 @@ boundary; other operations fail closed with `CAPABILITY_NOT_SUPPORTED`.
 | `session.rename` | unsupported | `SessionHeader` has no title; `SessionTitleService.rename` exists in 0.2.1-rc.2 and is not connected |
 | `session.native.delete` | unsupported | `SessionPersistence` contract exposes create/open/flush/stat/list only — no delete |
 | `sidechat` | supported at idle turn boundaries | a native fork creates a transient child with an opaque sealed resume reference; `resume` reattaches it, while `close` detaches and tombstones the reference without claiming Provider data deletion. Active-input anchors remain unavailable. |
-| `integration.mcp.streamableHttp` | unsupported | MCP servers are static profile plugin instances with no session isolation boundary; Host MCP injection fails loud (`hostServices` rejected) |
+| `integration.mcp.streamableHttp` | supported on DSH 0.2.2-rc.5 | each `hostServices` descriptor becomes a runtime `@deepseek-ai/dsh-mcp-client` instance mounted in that session's own Agent setup (new, resumed, and fork child alike), so other sessions in the shared DSH Host never see its tools or headers; an attach failure fails `session.create`/`session.fork` with `RUNTIME_UNAVAILABLE`; without the Bridge capability descriptors are refused with `CAPABILITY_NOT_SUPPORTED` |
 | `customization.list` | partial | `skill` kind inventories `ctx.skills` read-only (`provider_api`, stable `ci1_` ids); `mcp`/`hook`/`rule` answer `provider_unsupported` — no enumeration API in this build |
 | Agent Presets vs approval mode | distinct | Agent Presets stay session-bound (`agent_preset`); approval maps to real `ctx.permissionPresets` presets (`permission_preset`) |
 

@@ -19,6 +19,7 @@ import type {
 import type {
   AntigravityRuntimeClient,
   AntigravityService,
+  AutoAllowPolicy,
   ConfigValues,
   CreateServiceSession,
   NativeHistory,
@@ -148,6 +149,7 @@ export class AntigravityProxyService implements AntigravityService {
   private readonly maxSessions: number;
   private readonly now: () => Date;
   private sink: ((event: ServiceEvent) => void) | null = null;
+  private autoAllow: AutoAllowPolicy | null = null;
   private readonly sessions = new Map<string, InternalSession>();
   /** Live Gian owner, or `retained:<nativeId>` after a local detach. */
   private readonly nativeOwners = new Map<string, string>();
@@ -188,6 +190,10 @@ export class AntigravityProxyService implements AntigravityService {
 
   setEventSink(sink: (event: ServiceEvent) => void): void {
     this.sink = sink;
+  }
+
+  setAutoAllow(policy: AutoAllowPolicy | null): void {
+    this.autoAllow = policy;
   }
 
   async initialize(): Promise<InitializeResponse> {
@@ -620,6 +626,14 @@ export class AntigravityProxyService implements AntigravityService {
     }
   }
 
+  private autoAllows(sessionId: string, request: RequestPermissionRequest): boolean {
+    try {
+      return this.autoAllow?.(sessionId, request) === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Registers the pending request and returns its promise. Does not call the runtime. */
   private openPermission(request: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     const nativeId = typeof request.sessionId === 'string' ? request.sessionId : '';
@@ -636,6 +650,10 @@ export class AntigravityProxyService implements AntigravityService {
       && optionIds.every((id) => typeof id === 'string' && id.length > 0)
       && new Set(optionIds).size === optionIds.length;
     if (!acceptable || !session || !turnId) return Promise.resolve(cancelledPermission());
+    const once = request.options.find((option) => option.kind === 'allow_once');
+    if (once && this.autoAllows(session.id, request)) {
+      return Promise.resolve({ outcome: { outcome: 'selected', optionId: once.optionId } });
+    }
     const interactionId = `perm:${session.id}:${turnId}:${++this.permissionSeq}`;
     return new Promise((resolve) => {
       const pending: PendingPermission = {

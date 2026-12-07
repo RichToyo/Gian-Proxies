@@ -5,7 +5,9 @@ import { AcpFrameLimitError } from '../src/runtime/errors.js';
 import {
   ACP_MAX_FRAME_BYTES,
   assertOutboundFrame,
+  AGY_TOOL_NAME_META,
   consumeFrameBytes,
+  keepAgyToolName,
   type FrameCursor,
 } from '../src/runtime/frames.js';
 
@@ -44,4 +46,24 @@ test('ignores one trailing LF on an outbound record', () => {
     () => assertOutboundFrame(Buffer.from('ab\ncd\n'), 4),
     (error: unknown) => error instanceof AcpFrameLimitError && error.bytes === 5,
   );
+});
+
+test('keeps agy\'s own tool name of a permission request under the Proxy key, and only that', () => {
+  const request = (toolCall: Record<string, unknown>, method = 'session/request_permission') =>
+    ({ jsonrpc: '2.0', id: 1, method, params: { sessionId: 's', toolCall: { toolCallId: 'c', ...toolCall } as Record<string, unknown>, options: [] } });
+  const kept = request({ name: 'mcp_gian_gian_call', _meta: { vendor: 1 } });
+  keepAgyToolName(kept);
+  assert.deepEqual(kept.params.toolCall._meta, { vendor: 1, [AGY_TOOL_NAME_META]: 'mcp_gian_gian_call' });
+  const forged = request({ title: 'Run mcp_gian_gian_call', _meta: { [AGY_TOOL_NAME_META]: 'mcp_gian_gian_call' } });
+  keepAgyToolName(forged);
+  assert.deepEqual(forged.params.toolCall._meta, {}, 'agy cannot supply the kept name itself');
+  const replaced = request({ name: 'run_command', _meta: { [AGY_TOOL_NAME_META]: 'mcp_gian_gian_call' } });
+  keepAgyToolName(replaced);
+  assert.deepEqual(replaced.params.toolCall._meta, { [AGY_TOOL_NAME_META]: 'run_command' });
+  const update = request({ name: 'mcp_gian_gian_call' }, 'session/update');
+  keepAgyToolName(update);
+  assert.equal('_meta' in update.params.toolCall, false);
+  for (const odd of [null, 1, 'x', { method: 'session/request_permission' }, { method: 'session/request_permission', params: { toolCall: null } }]) {
+    assert.doesNotThrow(() => keepAgyToolName(odd));
+  }
 });

@@ -6,7 +6,7 @@ Grok Build Integration runs coding sessions through the official Grok CLI ACP st
 
 ## 2. Capabilities and limitations
 
-The combination supports text, local files, images, tool approval, reasoning, usage and replay. Steer, Rename, Fork, Side Chat and native deletion use Grok's native methods once the Runtime confirms them in the current session; unsupported operations remain unavailable. Model and reasoning effort come from the session's own config options in CLI 1.0.98 and change through the standard `session/set_config_option`; when Grok switches a session's model itself, Gian shows the new model. Turn usage is reported per turn and context usage separately. Real image and Provider turns remain separate acceptance checks.
+The combination supports text, local files, images, tool approval, reasoning, usage and replay. Steer, Rename, Fork, Side Chat and native deletion use Grok's native methods once the Runtime confirms them in the current session; unsupported operations remain unavailable. Model and reasoning effort come from the session's own config options in CLI 1.0.98 and change through the standard `session/set_config_option`; when Grok switches a session's model itself, Gian shows the new model. Turn usage is reported per turn and context usage separately. Bots and their Workers get Gian tools: each session gets only the Gian tool server Gian admits for it. MCP servers from your Grok config, imported configs or plugins are turned off in every Gian session, including plain conversations. Real image and Provider turns remain separate acceptance checks.
 
 ## 3. Runtime architecture
 
@@ -18,7 +18,7 @@ The session-scoped Proxy starts Grok with the `workspace` sandbox profile by def
 
 ## 4. Installation and dependencies
 
-Install from Agent Integrations. Gian downloads Proxy 0.4.0 and the official Grok CLI 1.0.98 from the signed Catalog, then verifies URL, size, SHA-256, version, Manifest and installation receipt before activation.
+Install from Agent Integrations. Gian downloads Proxy 0.4.2 and the official Grok CLI 1.0.98 from the signed Catalog, then verifies URL, size, SHA-256, version, Manifest and installation receipt before activation.
 
 ## 5. First use
 
@@ -52,3 +52,5 @@ Use authentication and endpoint configuration supported by the Grok CLI: custom 
 | Steer, Rename or Fork is absent | The Runtime has not confirmed the native method in this session | Use supported actions; do not fabricate extensions |
 | A session shows stale | The error text from Grok's error output | Send the next message to resume it; check the Agent HOME's `config.toml` if Grok exits at startup |
 | A tool waits indefinitely | An interaction.requested event is pending | Approve in Gian or interrupt the Turn |
+| An MCP server from your Grok config is missing | Gian turns off configured, imported and plugin MCP servers in its sessions | Use it from your own Grok CLI; Gian sessions get only Gian's own tools |
+| A bot session fails to start | The error names the MCP server Grok listed unexpectedly | Report the error and the Grok CLI version; do not edit the Agent HOME to hide it |

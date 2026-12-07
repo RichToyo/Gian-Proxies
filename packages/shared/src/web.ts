@@ -337,7 +337,35 @@ export type ServerToClientMessage =
   | InboxInvalidatedMessage
   | RemoteEnvironmentsMessage
   | TranslationUpdatedMessage
+  | PaChangedMessage
+  | EventsSubscribedMessage
   | ErrorMessage;
+
+/**
+ * Answer to `events:subscribe_set`. Every live `event` of a conversation in
+ * `session_ids` (or `primary`) sent after this frame reaches the connection,
+ * in order per conversation. To resync a conversation in `added`, load its
+ * transcript after receiving this frame and merge later live events by
+ * `call_id`. `dropped`: ids over the cap, not followed.
+ */
+export interface EventsSubscribedMessage {
+  type: 'events:subscribed';
+  /** The whole set now followed (not including `primary`). */
+  session_ids: string[];
+  /** The `events:subscribe` conversation, if any. */
+  primary: string | null;
+  added: string[];
+  removed: string[];
+  dropped: string[];
+}
+
+/** Coarse invalidation for a bot (0.7 bots): its conversation state, events,
+ *  Workers, work items, questions or follow-ups changed. Carries only the
+ *  identity; clients re-fetch `GET /api/pa/bots/:id`. */
+export interface PaChangedMessage {
+  type: 'pa:changed';
+  bot_id: string;
+}
 
 /** One Inbox row changed. `item.generation` is the only generation a client may mark read. */
 export interface InboxChangedMessage {
@@ -439,6 +467,24 @@ export interface SessionCreateMessage {
 export interface EventSubscribeMessage {
   type: 'events:subscribe';
   session_id: string | null;
+}
+
+/** Most conversations one connection follows through `events:subscribe_set`
+ *  (besides its `events:subscribe` one). */
+export const EVENT_SUBSCRIPTION_SET_MAX = 16;
+
+/**
+ * Follow the live events of several conversations on one connection (for
+ * example a second pane), in addition to the one chosen with
+ * `events:subscribe`. `replace` sets the whole set; `add` and `remove` change
+ * it. At most `EVENT_SUBSCRIPTION_SET_MAX` ids; the Host answers with
+ * `events:subscribed`. The set belongs to the connection: send it again
+ * after a reconnect.
+ */
+export interface EventSubscribeSetMessage {
+  type: 'events:subscribe_set';
+  op: 'replace' | 'add' | 'remove';
+  session_ids: string[];
 }
 
 export interface MessageSendMessage {
@@ -660,6 +706,23 @@ export interface SessionSetUnreadMessage {
   request_id?: string;
 }
 
+/**
+ * Put a Done conversation in Later or take it out (0.7 Messages). `later:
+ * true` marks it read and sets `later_at` (kept when it is already in
+ * Later) and the reminder: `remind_at` is an ISO-8601 time, or null/absent
+ * for none. The Host refuses with `SESSION_NOT_DONE` unless the
+ * conversation is Done. `later: false` clears both. Never bumps
+ * `updated_at`.
+ */
+export interface SessionSetLaterMessage {
+  type: 'session:set_later';
+  session_id: string;
+  later: boolean;
+  remind_at?: string | null;
+  /** Correlation id — see `OperationResultMessage`. */
+  request_id?: string;
+}
+
 export interface SessionSetModeMessage {
   type: 'session:set_mode';
   session_id: string;
@@ -837,6 +900,7 @@ export type ClientToServerMessage =
   | AuthMessage
   | AttentionLookupMessage
   | EventSubscribeMessage
+  | EventSubscribeSetMessage
   | SessionCreateMessage
   | MessageSendMessage
   | MessageSteerMessage
@@ -852,6 +916,7 @@ export type ClientToServerMessage =
   | TaskUpdateMessage
   | TaskDeleteMessage
   | SessionSetUnreadMessage
+  | SessionSetLaterMessage
   | SessionSetModeMessage
   | SessionSetModelMessage
   | SessionSetEffortMessage

@@ -17,9 +17,11 @@ import {
   ACP_MAX_FRAME_BYTES,
   assertOutboundFrame,
   consumeFrameBytes,
+  keepAgyToolName,
   type FrameCursor,
 } from './frames.js';
 import { antigravityChildEnv, antigravityCliChildEnv } from './home.js';
+import { AGY_SUBSCRIPTION_ONLY_ARGS, isSubscriptionOnlyAgyBinary } from './qualified-agy.js';
 import {
   ANTIGRAVITY_CLI_ACP_ARGS,
   assertServerExecutable,
@@ -90,7 +92,15 @@ export async function spawnAntigravityProcess(
   if (harnessPath === null) delete childEnv.ANTIGRAVITY_HARNESS_PATH;
   else childEnv.ANTIGRAVITY_HARNESS_PATH = harnessPath;
 
-  const child = spawn(options.binaryPath, cli ? [...ANTIGRAVITY_CLI_ACP_ARGS] : [], {
+  let args: string[] = cli ? [...ANTIGRAVITY_CLI_ACP_ARGS] : [];
+  if (childEnv.GIAN_AGY_SUBSCRIPTION_ONLY === '1') {
+    if (!(await isSubscriptionOnlyAgyBinary(options.binaryPath))) throw new AntigravityRuntimeError('Unqualified subscription-only runtime.');
+    for (const key of ['GEMINI_API_KEY','GOOGLE_API_KEY','GOOGLE_APPLICATION_CREDENTIALS','GOOGLE_CLOUD_PROJECT','GOOGLE_GENAI_USE_VERTEXAI']) {
+      if (childEnv[key]) throw new AntigravityRuntimeError('Alternate billing credentials are not supported in subscription-only mode.');
+    }
+    args = [...AGY_SUBSCRIPTION_ONLY_ARGS];
+  }
+  const child = spawn(options.binaryPath, args, {
     cwd: options.cwd,
     env: childEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -159,7 +169,15 @@ export async function spawnAntigravityProcess(
     boundWritable(Writable.toWeb(stdin) as WritableStream<Uint8Array>, ACP_MAX_FRAME_BYTES, failFrame),
     Readable.toWeb(limitedStdout) as ReadableStream<Uint8Array>,
   );
-  const connection = new ClientSideConnection(() => client, stream);
+  const connection = new ClientSideConnection(() => client, {
+    writable: stream.writable,
+    readable: stream.readable.pipeThrough(new TransformStream({
+      transform(message, controller) {
+        keepAgyToolName(message);
+        controller.enqueue(message);
+      },
+    })),
+  });
   let stopping: Promise<void> | null = null;
 
   return {

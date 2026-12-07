@@ -21,6 +21,7 @@ import type {
   BridgeCustomizationListParams,
   BridgeHost,
   BridgeHostEvent,
+  BridgeHostService,
   BridgeInteractionRespondParams,
   BridgeInteractionRequest,
   BridgeSessionCreateParams,
@@ -41,6 +42,8 @@ export interface FakeSession {
   openTurn: number | null;
   /** Fork lineage for `session.fork` projections. */
   parentNativeId?: string;
+  /** Host services mounted on this session's Agent only (test inspection). */
+  hostServices: BridgeHostService[];
 }
 
 export interface FakeHostOptions {
@@ -200,6 +203,7 @@ export class FakeDshRuntime implements BridgeHost {
         'event.step': 1,
         'event.request': 1,
         'event.usage': 1,
+        'integration.mcp.streamableHttp': 1,
       },
     };
   }
@@ -270,6 +274,7 @@ export class FakeDshRuntime implements BridgeHost {
       events: [],
       closed: false,
       openTurn: null,
+      hostServices: [...(params.hostServices ?? [])],
     };
     this.sessions.set(params.sessionId, record);
     this.emit({
@@ -300,6 +305,7 @@ export class FakeDshRuntime implements BridgeHost {
       events: [],
       closed: false,
       openTurn: null,
+      hostServices: [],
     };
     this.sessions.set(params.sessionId, record);
     return {
@@ -401,6 +407,7 @@ export class FakeDshRuntime implements BridgeHost {
       closed: false,
       openTurn: null,
       parentNativeId: source.nativeId,
+      hostServices: [...(params.hostServices ?? [])],
     };
     this.sessions.set(params.newSessionId, child);
     this.emit({

@@ -9,28 +9,39 @@ import { unwrapExtMethodResult } from '../runtime/acp-wire.js';
  * Isolation boundary for session-level Host Streamable HTTP MCP injection.
  *
  * The stdio grok agent merges MCP servers from several sources
- * (config.toml `[mcp_servers]`, plugins, imported vendor configs, and the
- * client-provided `mcpServers` list), and its permission deny rules
- * short-circuit in order — an `Allow` rule can never exempt a matching `Deny`.
- * Replacing the Proxy's blanket `--deny MCPTool(*)` with an allowlist is
- * therefore impossible; instead the boundary is:
+ * (config.toml `[mcp_servers]`, project config, `.mcp.json`, imported vendor
+ * configs, plugins, and the client-provided `mcpServers` list). A
+ * client-provided server replaces a configured server with the same name for
+ * that session. Grok 1.0.98 `agent stdio` does not apply the top-level
+ * `--deny` and `--disallowed-tools` flags (checked against the real CLI: a
+ * configured server's tool still ran through `search_tool`/`use_tool`), so
+ * those flags are kept only as defense in depth. The boundary is:
  *
  *  1. Admission — only Host-approved Streamable HTTP descriptors are injected
- *     (`{ type: 'http', name, url }`). Stdio/SSE descriptors are rejected: the
- *     Host must not be able to execute local processes through MCP injection.
- *  2. Spawn-time deny enumeration — every disk-configured server name that
- *     the Host did not override is denied per name (`MCPTool(<name>__*)`), so
- *     disk-sourced MCP servers cannot execute tools even in always-approve
- *     mode. When no Host MCP is injected the original blanket
- *     `--deny MCPTool(*)` stays in force.
+ *     (`{ type: 'http', name, url, headers }`). Stdio/SSE descriptors are
+ *     rejected: the Host must not be able to execute local processes through
+ *     MCP injection.
+ *  2. Turn-off — every other server name Grok lists before the session (plus
+ *     the disk scan below) is sent as a same-name client server at an address
+ *     that cannot be connected (`MCP_TURNED_OFF_URL`). Grok then never
+ *     contacts the configured server for that session.
  *  3. Runtime verification — when Host MCP is admitted, `x.ai/mcp/list` must
- *     prove the executable set before any prompt. A miss, an unresolved
- *     catalog, or an executable server outside the admitted HTTP set fails
- *     the session. Logging the mismatch is not the boundary.
+ *     prove the executable set before any prompt: admitted servers are live,
+ *     turned-off servers offer no tools, and nothing else is executable. A
+ *     miss, an unresolved catalog, or anything else fails the session.
+ *     Logging the mismatch is not the boundary. Grok lists a client-provided
+ *     server as `type: "stdio"` with an empty command and keeps the
+ *     configured type/url for a replaced name, so type and url are not
+ *     compared.
  *
  * Scanning here only reads configuration files; it never connects to an MCP
  * server and never executes a hook.
  */
+
+/** A client-provided MCP address nothing can listen on (port 0). A server
+ *  sent with this URL replaces the configured server of the same name and
+ *  never connects. */
+export const MCP_TURNED_OFF_URL = 'http://127.0.0.1:0/gian-mcp-turned-off';
 
 export const MAX_HOST_MCP_SERVERS = 8;
 export const MAX_HOST_MCP_NAME_LENGTH = 64;
@@ -139,10 +150,36 @@ export function admitHostStreamableHttpServices(hostServices: unknown): Admitted
       }
       headers.push({ name, value });
     }
-    servers.push({ type: 'http', name: id, url, ...(headers.length > 0 ? { headers } : {}) });
+    servers.push({ type: 'http', name: id, url, headers });
     names.push(id);
   }
   return { servers, names };
+}
+
+/** Names Grok listed (or the disk scan found) that are not admitted, in
+ *  first-seen order, without duplicates. */
+export function mcpNamesToTurnOff(
+  sources: ReadonlyArray<readonly string[]>,
+  admitted: AdmittedHostMcp | null,
+): string[] {
+  const approved = new Set(admitted?.names ?? []);
+  const names: string[] = [];
+  for (const source of sources) {
+    for (const name of source) {
+      if (typeof name !== 'string' || name.length === 0 || approved.has(name) || names.includes(name)) continue;
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/** Same-name client servers that keep the configured servers off. */
+export function turnedOffMcpServers(names: readonly string[]): Array<Record<string, unknown>> {
+  return names.map((name) => ({ type: 'http', name, url: MCP_TURNED_OFF_URL, headers: [] }));
+}
+
+export function isTurnedOffMcpServer(server: unknown): boolean {
+  return record(server).url === MCP_TURNED_OFF_URL;
 }
 
 export function grokHome(): string {
@@ -251,12 +288,12 @@ export async function scanDiskConfiguredMcpServers(
 }
 
 /**
- * Spawn-time `--deny` rules for MCP tools.
+ * Spawn-time `--deny` rules for MCP tools (defense in depth only: Grok 1.0.98
+ * `agent stdio` does not apply them; see the module comment).
  *
- * Without admitted Host servers the blanket `MCPTool(*)` deny from the
- * previous isolation policy is kept. With Host servers, every
- * disk-configured name that the Host list does not override is denied
- * individually, so only Host-approved servers can ever execute tools.
+ * Without admitted Host servers the blanket `MCPTool(*)` deny is kept. With
+ * Host servers, every disk-configured name that the Host list does not
+ * override is denied individually.
  */
 export function mcpSpawnDenyRules(admitted: AdmittedHostMcp | null, diskNames: readonly string[]): string[] {
   if (!admitted || admitted.servers.length === 0) return ['MCPTool(*)'];
@@ -290,6 +327,10 @@ export interface ListedMcpServer {
   sourceLabel: string | null;
   executable: boolean;
   initializing: boolean;
+  /** `session.status` as Grok reports it, or null. */
+  status: string | null;
+  /** Tools Grok lists for the session, or null when it lists none. */
+  toolCount: number | null;
 }
 
 export interface McpListReading {
@@ -318,7 +359,8 @@ export function readMcpListPayload(raw: unknown): McpListReading {
     const enabled = session && Object.prototype.hasOwnProperty.call(session, 'enabled')
       ? session.enabled !== false
       : true;
-    const status = session && (typeof session.status === 'string' ? session.status : '');
+    const status = session && typeof session.status === 'string' ? session.status : null;
+    const tools = session && Array.isArray(session.tools) ? session.tools : null;
     const sourceLabel = typeof server.sourceLabel === 'string'
       ? server.sourceLabel
       : typeof server.source_label === 'string'
@@ -331,6 +373,8 @@ export function readMcpListPayload(raw: unknown): McpListReading {
       sourceLabel,
       executable: enabled && typeof server.name === 'string' && server.name.length > 0,
       initializing: status === 'initializing',
+      status,
+      toolCount: tools ? tools.length : null,
     };
   });
   return {
@@ -342,33 +386,31 @@ export function readMcpListPayload(raw: unknown): McpListReading {
 
 /**
  * Fail-closed comparison of the executable catalog to the admitted Host HTTP
- * set. Disabled entries are ignored. Messages do not include header values.
+ * set and the turned-off names. Disabled entries are ignored. Messages do not
+ * include header values.
  */
 export function mcpBoundaryProblem(
   servers: readonly ListedMcpServer[],
   admitted: AdmittedHostMcp,
+  turnedOff: readonly string[] = [],
 ): string | null {
-  const approved = new Map<string, string>();
-  for (const server of admitted.servers) {
-    const name = typeof server.name === 'string' ? server.name : '';
-    const url = typeof server.url === 'string' ? server.url : '';
-    if (name) approved.set(name, url);
-  }
+  const approved = new Set(admitted.names);
+  const off = new Set(turnedOff);
   for (const server of servers) {
     if (!server.executable || server.initializing) continue;
-    const expected = approved.get(server.name);
-    if (!expected) {
-      return `MCP server "${server.name}" is executable and was not admitted by the Host.`;
+    if (approved.has(server.name)) {
+      if (server.sourceLabel?.startsWith('plugin:')) {
+        return `MCP server "${server.name}" is provided by a plugin, not the admitted Host server.`;
+      }
+      continue;
     }
-    if (server.sourceLabel?.startsWith('plugin:')) {
-      return `MCP server "${server.name}" is provided by a plugin, not the admitted Host server.`;
+    if (off.has(server.name)) {
+      if ((server.toolCount ?? 0) > 0) {
+        return `MCP server "${server.name}" still offers tools after Gian turned it off for this session.`;
+      }
+      continue;
     }
-    if (server.type === 'stdio' || server.type === 'managedGateway') {
-      return `MCP server "${server.name}" uses ${server.type}, which Host admission does not allow.`;
-    }
-    if (server.type !== 'http' || server.url !== expected) {
-      return `MCP server "${server.name}" does not match the admitted Host HTTP server.`;
-    }
+    return `MCP server "${server.name}" is executable and was not admitted by the Host.`;
   }
   for (const name of admitted.names) {
     const live = servers.find((server) => server.name === name && server.executable && !server.initializing);

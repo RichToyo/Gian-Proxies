@@ -11,8 +11,9 @@ the base global tools, and preserves native preset activation diagnostics.
 
 The source candidate targets `@deepseek-ai/dsh@0.2.2-rc.5`, official tag
 `dsh-v0.2.2-rc.5`, commit `9c2670d3bce5275e0d1610272958121af87787bb`.
-The published baseline is still 0.2.2-rc.3 until rc.5 passes exact-artifact
-qualification. The Bridge retains the old peer range and adds the exact
+rc.5 is the published baseline since DSH Proxy 0.4.1 with Bridge 0.1.12
+(Catalog 75). Bridge 0.1.13 (DSH Proxy 0.4.2) adds per-session Gian host
+services on rc.5; see "Native capabilities". The Bridge retains the old peer range and adds the exact
 0.2.2-rc.5 prerelease (rc.4 was never qualified and stays outside the range). Model
 selection uses the native Agent API when present and the legacy waterfall on
 older runtimes. Handshake reads the Bridge version from package metadata.
@@ -75,6 +76,17 @@ announced only when that revision changes. The host patch disables
 - **Subagents** — `subagent/start` / `subagent/end` runtime events and
   attributed child tool activity are bridged with the parent Gian session and
   the native runId; unattributable children are dropped rather than guessed.
+- **Host services** — `session.create` and `session.fork` may carry
+  Streamable HTTP MCP descriptors for that session only. The bridge loads
+  `@deepseek-ai/dsh-mcp-client` from the running DSH install (exact version
+  match, qualified DSH releases only) and mounts one client per descriptor in
+  the Agent `setup` scope, the same way DSH's own ACP bridge mounts
+  per-session MCP servers. Tools appear as `mcp__<server>__<tool>`, headers
+  stay inside that Agent scope and are never echoed, and a resumed session
+  mounts only the descriptor sent with the resume. A descriptor that cannot
+  connect or list tools within 15 seconds fails the request with
+  `RUNTIME_UNAVAILABLE` and the Agent is rolled back. `initialize` advertises
+  `integration.mcp.streamableHttp` only when that client is available.
 - **Customization inventory** — read-only `customization.list` / `detail`
   over `ctx.skills` (`provider_api`); MCP servers are static profile plugin
   instances and hooks have no enumeration registry in this build, so those

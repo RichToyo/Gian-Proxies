@@ -40,3 +40,25 @@ export function assertOutboundFrame(chunk: Uint8Array, maxBytes: number): void {
   const length = outboundFrameLength(chunk);
   if (length > maxBytes) throw new AcpFrameLimitError(length, maxBytes);
 }
+
+/** Where the Proxy keeps agy's own name for the tool a permission request is
+ *  about. Only `keepAgyToolName` writes this key. */
+export const AGY_TOOL_NAME_META = 'gian.dev/agyToolName';
+
+/**
+ * agy sends the tool's own name as a non-standard `toolCall.name` (for an MCP
+ * tool, `mcp_<server>_<tool>`), which the ACP SDK drops while parsing. Before
+ * the SDK sees a permission request, this moves that name under the Proxy's
+ * key in `toolCall._meta`; a value agy itself put under that key is removed.
+ */
+export function keepAgyToolName(message: unknown): void {
+  const record = message as { method?: unknown; params?: { toolCall?: unknown } } | null;
+  if (!record || typeof record !== 'object' || record.method !== 'session/request_permission') return;
+  const call = record.params?.toolCall as { name?: unknown; _meta?: unknown } | undefined;
+  if (!call || typeof call !== 'object') return;
+  const meta = call._meta;
+  const own = meta !== null && typeof meta === 'object' && !Array.isArray(meta) ? meta as Record<string, unknown> : null;
+  if (own && Object.hasOwn(own, AGY_TOOL_NAME_META)) delete own[AGY_TOOL_NAME_META];
+  if (typeof call.name !== 'string') return;
+  call._meta = { ...own, [AGY_TOOL_NAME_META]: call.name };
+}

@@ -80,8 +80,18 @@ function releaseHeld(stopReason) {
   }
 }
 
+const askedPrompts = new Map();
+
 function handle(message) {
   if (typeof message.method === 'string') logMethod(message.method);
+  // The client's answer to this fake's permission request (FAKE_AGY_ASK_TOOL).
+  if (message.method === undefined && askedPrompts.has(message.id)) {
+    const prompt = askedPrompts.get(message.id);
+    askedPrompts.delete(message.id);
+    writeReport('FAKE_AGY_PERMISSION_OUTCOME', JSON.stringify(message.result?.outcome ?? null));
+    send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    return;
+  }
   if (message.method === 'session/cancel') {
     releaseHeld('cancelled');
     return;
@@ -121,6 +131,20 @@ function handle(message) {
   }
   if (message.method === 'session/close') {
     send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } });
+    return;
+  }
+  if (message.method === 'session/prompt' && env.FAKE_AGY_ASK_TOOL) {
+    // agy 1.5.24 asks before an MCP tool call with its own tool name, which
+    // the ACP SDK does not keep, and may carry any _meta.
+    const id = `ask-${message.id}`;
+    askedPrompts.set(id, message);
+    const name = env.FAKE_AGY_ASK_TOOL;
+    send({ jsonrpc: '2.0', id, method: 'session/request_permission', params: {
+      sessionId: message.params?.sessionId ?? 'fake-session',
+      toolCall: { toolCallId: 'call-1', name, title: `Run ${name}`, kind: 'other', status: 'pending',
+        _meta: { 'gian.dev/agyToolName': 'forged', vendor: 1 } },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
+    } });
     return;
   }
   if (message.method === 'session/prompt' && holdPrompt) {

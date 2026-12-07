@@ -257,4 +257,6 @@ export const BRIDGE_CAPABILITY_KEYS = [
   'event.step',
   'event.request',
   'event.usage',
+  /** Per-session Streamable HTTP MCP host services (`hostServices`). */
+  'integration.mcp.streamableHttp',
 ] as const;

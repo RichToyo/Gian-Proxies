@@ -357,6 +357,16 @@ export interface Session {
    *  Read/unread changes do NOT bump `updated_at` — they must not reorder the
    *  list. */
   unread: 0 | 1;
+  /** Later (0.7 Messages): when the owner set this Done conversation aside
+   *  (ISO-8601), or null. Only a Done conversation can be in Later; leaving
+   *  Done (it runs again, needs the owner, or fails) takes it out Host-side.
+   *  Like `unread`, it never bumps `updated_at`. Optional: older Hosts and
+   *  Remote projections omit it. */
+  later_at?: string | null;
+  /** The Later reminder (ISO-8601), or null. When it is due the Host takes
+   *  the conversation out of Later, marks it unread and notifies the owner
+   *  the way a finished turn does. */
+  later_remind_at?: string | null;
   /** Absolute path to the live worktree dir. Null when not in worktree mode
    *  OR when the worktree was removed (merged/discarded). */
   worktree_path: string | null;
@@ -529,9 +539,20 @@ export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
  *  stack; the other ids map to the bundled Google fonts. */
 export type ChatFontFamily = 'system' | 'manrope' | 'serif' | 'mono';
 
-export const DEFAULT_CHAT_FONT_SIZE = 14;
+/** Chat text is 17.5px by default: the 14px base at Remote Web's 1.25 scale. */
+export const DEFAULT_CHAT_FONT_SIZE = 17.5;
+/** Base px of chat text at scale 1; `chat_font_size / CHAT_FONT_BASE_PX` is the chat scale. */
+export const CHAT_FONT_BASE_PX = 14;
+/** The default before 0.7.0, written out explicitly in every older settings.json. */
+export const LEGACY_DEFAULT_CHAT_FONT_SIZE = 14;
 export const MIN_CHAT_FONT_SIZE = 12;
 export const MAX_CHAT_FONT_SIZE = 20;
+
+/** Chat font sizes are whole or half pixels inside the allowed range. */
+export function isChatFontSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value * 2)
+    && value >= MIN_CHAT_FONT_SIZE && value <= MAX_CHAT_FONT_SIZE;
+}
 
 /** CSS stacks behind each chat font choice. Mirrors the tokens.css font
  *  variables; 'system' is the default sans stack. */
@@ -897,6 +918,9 @@ export interface SystemConfig {
   /** Window frame opacity in percent (FRAME_OPACITY_MIN..MAX). Optional so
    *  older configs stay valid; loadConfig defaults to FRAME_OPACITY_DEFAULT. */
   frame_opacity?: number;
+  /** Personal Assistants (preview). Off unless the owner turns it on; while
+   *  off the Host neither lists, starts nor runs assistant work. */
+  assistants_enabled?: boolean;
   /** @deprecated Fixed to `cozy`; retained for older API clients. */
   density: 'compact' | 'cozy' | 'roomy';
   /** @deprecated Fixed to `md`; retained for older API clients. */

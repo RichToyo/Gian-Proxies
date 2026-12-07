@@ -58,7 +58,16 @@ const state = {
   answeredUserInputs: [],
   steerCommands: [],
   sendCommands: [],
+  // Loaded session runtimes and the MCP servers each was built with. Like
+  // ZCode 0.17.1, `mcpServers` is read only when a runtime is built: a
+  // resume of a loaded runtime keeps the servers it already has.
+  loaded: new Map(),
 };
+
+function buildRuntime(sessionId, mcpServers) {
+  state.loaded.set(sessionId, mcpServers ?? null);
+  log({ kind: 'runtime-built', sessionId, mcpServers: mcpServers ?? null });
+}
 
 function availableModels() {
   return scenario.availableModels ?? [
@@ -418,6 +427,7 @@ async function handle(request) {
         return;
       }
       if (state.sessions.includes(params.sessionId) === false) state.sessions.push(params.sessionId);
+      if (state.loaded.has(params.sessionId) === false) buildRuntime(params.sessionId, params.mcpServers);
       write({
         method: 'session/event',
         params: {
@@ -458,6 +468,7 @@ async function handle(request) {
         const sessionId = `sess_${Math.random().toString(36).slice(2, 12)}`;
         state.sessions.push(sessionId);
         persistSession(sessionId);
+        buildRuntime(sessionId, params.payload?.mcpServers);
         await reverseRequest('session/requestRuntimePreferences', { sessionId, scope: 'runtime-materialization' });
         if (scenario.behavior?.cipherRequest) {
           const answer = await reverseRequest('interaction/requestCredentialCipher', scenario.behavior.cipherRequest);
@@ -593,6 +604,8 @@ async function handle(request) {
         }
         const childId = scenario.forkChild?.sessionId ?? `sess_fork_${Math.random().toString(36).slice(2, 10)}`;
         if (state.sessions.includes(childId) === false) state.sessions.push(childId);
+        // The fork child runtime is built from ZCode's own MCP config.
+        if (state.loaded.has(childId) === false) buildRuntime(childId, null);
         reply(id, { ack: { ...ackBase, status: 'accepted', result: { type: 'forkAssistant', sessionId: childId } } });
         return;
       }
@@ -675,6 +688,28 @@ async function handle(request) {
     }
     case 'session/events': {
       reply(id, { events: scenario.events ?? [], eventSeq: scenario.eventSeq ?? 0, sessionId: params.sessionId });
+      return;
+    }
+    case 'session/lifecycle/getState': {
+      if (state.sessions.includes(params.sessionId) === false && scenario.knownSessions?.includes(params.sessionId) !== true) {
+        replyError(id, { code: -32004, message: `Session not found: ${params.sessionId}` });
+        return;
+      }
+      reply(id, {
+        sessionId: params.sessionId,
+        state: state.loaded.has(params.sessionId) ? 'ready' : 'unloaded',
+        generation: 1,
+        revision: 1,
+        lastError: null,
+      });
+      return;
+    }
+    case 'session/lifecycle/stop': {
+      state.loaded.delete(params.sessionId);
+      log({ kind: 'runtime-stopped', sessionId: params.sessionId });
+      // A draft that never got a turn is not persisted: unloading drops it.
+      if (scenario.behavior?.dropOnStop) state.sessions = state.sessions.filter((sid) => sid !== params.sessionId);
+      reply(id, { completed: true });
       return;
     }
     case 'session/close': {

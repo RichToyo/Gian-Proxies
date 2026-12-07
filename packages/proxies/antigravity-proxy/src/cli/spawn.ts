@@ -12,6 +12,7 @@ import { isRuntimeBootstrapOffer, serveRuntimeBootstrap } from '@gian/proxy-prot
 import { AntigravityProxyService } from '../core/service.js';
 import { AntigravityProtocolV2Adapter } from '../protocol/v2-adapter.js';
 import { AntigravityAcpClient } from '../runtime/acp-client.js';
+import { runGianStdioHelper } from '../core/stdio-relay.js';
 import { discoverAntigravityRuntimes, probeAntigravityRuntime } from '../runtime/discover.js';
 import { planRuntimeInstallation } from '../runtime/install.js';
 import { ProtocolError, standardError, validateRequest } from '../transport/protocol.js';
@@ -44,8 +45,10 @@ async function main(): Promise<void> {
       'antigravity-bin': { type: 'string' },
       'self-test': { type: 'boolean' },
       authenticate: { type: 'boolean' },
+      'gian-mcp-stdio': { type: 'boolean' },
     },
   });
+  if (values['gian-mcp-stdio']) { await runGianStdioHelper(); return; }
   const version = packageVersion();
   if (values['self-test']) {
     process.stdout.write(`${JSON.stringify({ schemaVersion: 4, id: PLUGIN_ID, pluginVersion: version, ok: true })}\n`);
@@ -98,6 +101,7 @@ async function main(): Promise<void> {
       const adapter = new AntigravityProtocolV2Adapter(service, version, emitImmediate, {
         // Models and quota come from the same `agy` binary as the sessions.
         cliModels: { runtimeBinaryPath: binaryPath },
+        ...(binaryPath ? { stdioRelay: { binaryPath, entry: fileURLToPath(import.meta.url) } } : {}),
       });
       return {
         async dispatch(request, respond) {

@@ -1,5 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
+import { once } from 'node:events';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createGianStdioRelay } from '../src/core/stdio-relay.js';
+import {
+  isSubscriptionOnlyAgyBinary, qualifiedAgyBuild, RELAY_QUALIFIED_AGY_BUILDS, SUBSCRIPTION_ONLY_AGY_BUILD,
+} from '../src/runtime/qualified-agy.js';
 
 import {
   McpDescriptorError,
@@ -8,6 +23,190 @@ import {
 } from '../src/core/mcp.js';
 
 const secret = 'super-secret-value';
+const runtimeEntry = process.env.GIAN_TEST_PACKAGED_AGY_ENTRY ||
+  fileURLToPath(new URL('../src/cli/spawn.js', import.meta.url));
+
+function localDescriptor(url: string) {
+  return {type:'http' as const, name:'gian',url,headers:[{name:'Authorization',
+    value:'Bearer gian_mcp_v1.'+randomUUID()+'.'+randomBytes(32).toString('base64url')}]};
+}
+
+test('fallback admits only one Host-scoped bearer on its literal loopback MCP path', async () => {
+  const good=localDescriptor('http://127.0.0.1:43210/internal/mcp');
+  for(const invalid of [
+    [],[good,good],[{...good,name:'other'}],[{...good,headers:[]}],
+    [{...good,headers:[...good.headers,{name:'X-Whatever',value:'forged'}]}],
+    [{...good,headers:[{name:'Authorization',value:'Bearer credential-to-another-service'}]}],
+    ...['http://127.0.0.1:9/mcp','https://example.org/internal/mcp','http://127.0.0.1:9/internal/mcp?forward=1',
+      'http://localhost:9/internal/mcp','http://127.0.0.1.evil:9/internal/mcp','http://user@127.0.0.1:9/internal/mcp']
+      .map(url=>[{...good,url}]),
+  ]) await assert.rejects(()=>createGianStdioRelay(invalid,runtimeEntry),McpDescriptorError);
+  for (const build of RELAY_QUALIFIED_AGY_BUILDS) assert.equal(await qualifiedAgyBuild(process.execPath, build.acpVersion), null);
+});
+
+test('shipped stdio helper forwards exact per-session MCP requests without bearer exposure or HTTP redirects',
+  {timeout:12000,skip:process.platform==='win32'}, async (t) => {
+    const received:{auth:string|undefined;path:string|undefined;msg:Record<string,unknown>}[]=[];
+    const host=createServer(async(req,res)=>{
+      const chunks=[];for await(const c of req)chunks.push(c);
+      const msg=JSON.parse(Buffer.concat(chunks).toString());
+      received.push({auth:req.headers.authorization,path:req.url,msg});
+      if(msg.method==='redirect'){res.writeHead(307,{Location:'/another-path'}).end();return;}
+      if(msg.id===undefined){res.writeHead(202).end();return;}
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({
+        jsonrpc:'2.0',id:msg.id,result:msg.method==='tools/list'?{tools:[{name:'pa_status'}]}:{ok:true}}));
+    });
+    host.listen(0,'127.0.0.1'); await once(host,'listening');
+    t.after(()=>{host.closeAllConnections();host.close();});
+    const addr=host.address();assert.ok(addr&&typeof addr==='object');
+    const servers=[localDescriptor('http://127.0.0.1:'+addr.port+'/internal/mcp'),
+      localDescriptor('http://127.0.0.1:'+addr.port+'/internal/mcp')];
+    for(const descriptor of servers){
+      const relay=await createGianStdioRelay([descriptor],runtimeEntry);
+      t.after(()=>relay.close());
+      const d=relay.server;assert.ok('command' in d);
+      assert.ok(!JSON.stringify(d).includes(descriptor.headers[0]!.value.slice(7)));
+      const env=Object.fromEntries(d.env.map(v=>[v.name,v.value]));
+      const localSpy=connect(env.GIAN_ACP_CHANNEL!);
+      await once(localSpy,'connect');
+      localSpy.end('invalid-nonce\n{"jsonrpc":"2.0","id":99,"method":"tools/list"}\n');
+      await once(localSpy,'close');
+      const proc=spawn(d.command,d.args,{env,stdio:['pipe','pipe','pipe']});
+      t.after(()=>proc.kill());
+      let diagnostics=''; proc.stderr.on('data',b=>{diagnostics+=b.toString();});
+      const replies=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
+      const id='query-2';
+      proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{}})+'\n');
+      assert.deepEqual(JSON.parse((await replies.next()).value!),{jsonrpc:'2.0',id:1,result:{ok:true}});
+      proc.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
+      proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method:'tools/list'})+'\n');
+      assert.deepEqual(JSON.parse((await replies.next()).value!),{jsonrpc:'2.0',id,result:{tools:[{name:'pa_status'}]}});
+      proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:3,method:'redirect'})+'\n');
+      assert.deepEqual(JSON.parse((await replies.next()).value!).error,{code:-32001,message:'Local Gian MCP request failed.'});
+      const end=once(proc,'exit');
+      await relay.close(); await end;
+      assert.equal(diagnostics,'');
+      assert.deepEqual(received.splice(0).map(r=>[r.auth===descriptor.headers[0]!.value,r.path,r.msg.method]),
+        ['initialize','notifications/initialized','tools/list','redirect'].map(m=>[true,'/internal/mcp',m]));
+    }
+  });
+
+test('a relay branch forwards to the same admitted endpoint on its own channel and closes with its root',
+  {timeout:12000,skip:process.platform==='win32'}, async (t) => {
+    const auths:(string|undefined)[]=[];
+    const host=createServer(async(req,res)=>{
+      const chunks=[];for await(const c of req)chunks.push(c);
+      const msg=JSON.parse(Buffer.concat(chunks).toString());
+      auths.push(req.headers.authorization);
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({jsonrpc:'2.0',id:msg.id,result:{ok:true}}));
+    });
+    host.listen(0,'127.0.0.1'); await once(host,'listening');
+    t.after(()=>{host.closeAllConnections();host.close();});
+    const addr=host.address();assert.ok(addr&&typeof addr==='object');
+    const descriptor=localDescriptor('http://127.0.0.1:'+addr.port+'/internal/mcp');
+    const root=await createGianStdioRelay([descriptor],runtimeEntry);
+    t.after(()=>root.close());
+    const branch=await root.branch();
+    const channel=(relay:typeof root)=>{assert.ok('command' in relay.server);
+      return Object.fromEntries(relay.server.env.map(v=>[v.name,v.value]));};
+    const [rootEnv,branchEnv]=[channel(root),channel(branch)];
+    assert.notEqual(rootEnv.GIAN_ACP_CHANNEL,branchEnv.GIAN_ACP_CHANNEL);
+    assert.notEqual(rootEnv.GIAN_ACP_CHANNEL_KEY,branchEnv.GIAN_ACP_CHANNEL_KEY);
+    assert.ok(!JSON.stringify(branch.server).includes(descriptor.headers[0]!.value.slice(7)));
+    const d=branch.server;assert.ok('command' in d);
+    const proc=spawn(d.command,d.args,{env:branchEnv,stdio:['pipe','pipe','pipe']});
+    t.after(()=>proc.kill());
+    const replies=createInterface({input:proc.stdout})[Symbol.asyncIterator]();
+    proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{}})+'\n');
+    assert.deepEqual(JSON.parse((await replies.next()).value!),{jsonrpc:'2.0',id:1,result:{ok:true}});
+    assert.deepEqual(auths,[descriptor.headers[0]!.value]);
+    const end=once(proc,'exit');
+    await root.close(); await end;
+    assert.equal(existsSync(rootEnv.GIAN_ACP_CHANNEL!),false);
+    assert.equal(existsSync(branchEnv.GIAN_ACP_CHANNEL!),false,'closing the root retires its branches');
+    await assert.rejects(root.branch(),/closed/);
+  });
+
+test('a relay knows exactly the agy names of the tools its own channel listed from the Host',
+  {timeout:12000,skip:process.platform==='win32'}, async (t) => {
+    const replies:string[]=[];
+    const host=createServer(async(req,res)=>{
+      const chunks=[];for await(const c of req)chunks.push(c);
+      const msg=JSON.parse(Buffer.concat(chunks).toString());
+      const reply=JSON.stringify({jsonrpc:'2.0',id:msg.id,
+        result:msg.method==='tools/list'?{tools:['gian_call','pa.delegate'].map(name=>({name,inputSchema:{type:'object'}}))}:{ok:true}});
+      replies.push(reply);
+      res.writeHead(200,{'content-type':'application/json'}).end(reply);
+    });
+    host.listen(0,'127.0.0.1'); await once(host,'listening');
+    t.after(()=>{host.closeAllConnections();host.close();});
+    const addr=host.address();assert.ok(addr&&typeof addr==='object');
+    const url='http://127.0.0.1:'+addr.port+'/internal/mcp';
+    const list=async(relay:Awaited<ReturnType<typeof createGianStdioRelay>>)=>{
+      assert.ok('env' in relay.server);
+      const env=Object.fromEntries(relay.server.env.map(v=>[v.name,v.value]));
+      const socket=connect(env.GIAN_ACP_CHANNEL!);
+      await once(socket,'connect');
+      socket.write(env.GIAN_ACP_CHANNEL_KEY+'\n'+JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})+'\n');
+      const [line]=await once(createInterface({input:socket}),'line');
+      socket.destroy();
+      return line as string;
+    };
+    const relay=await createGianStdioRelay([localDescriptor(url)],runtimeEntry);
+    t.after(()=>relay.close());
+    assert.equal(relay.server.name,'gian');
+    assert.equal(relay.listsTool('mcp_gian_gian_call'),false,'nothing before agy lists the tools');
+    assert.equal(await list(relay),replies.at(-1),'the Host\'s list reaches agy unchanged');
+    assert.equal(relay.listsTool('mcp_gian_gian_call'),true);
+    for(const name of ['gian_call','mcp_gian_','mcp_gian_0fe3b8d7_gian_call','mcp_gianx_gian_call','mcp_other_gian_call',
+      'mcp_gian_2_gian_call','MCP_GIAN_GIAN_CALL','mcp_gian_gian_call_2'])assert.equal(relay.listsTool(name),false,name);
+    const branch=await relay.branch();
+    assert.equal(branch.listsTool('mcp_gian_gian_call'),false,'a branch has its own listing');
+    await relay.close();
+    assert.equal(relay.listsTool('mcp_gian_gian_call'),false,'a closed relay lists nothing');
+
+    const numbered=await createGianStdioRelay([localDescriptor(url)],runtimeEntry,'gian_2');
+    t.after(()=>numbered.close());
+    assert.equal(numbered.server.name,'gian_2');
+    await list(numbered);
+    assert.equal(numbered.listsTool('mcp_gian_2_gian_call'),true);
+    assert.equal(numbered.listsTool('mcp_gian_gian_call'),false);
+    for(const name of ['other','gian_0','gian_x','gian_2_3','Gian'])
+      await assert.rejects(createGianStdioRelay([localDescriptor(url)],runtimeEntry,name),/server name/);
+  });
+
+test('a relay build qualifies by its exact bytes and the ACP version they report',
+  {skip:process.platform!=='darwin'||process.arch!=='arm64'}, async (t) => {
+    const folder=await mkdtemp(join(tmpdir(),'gian-agy-build-'));
+    t.after(()=>rm(folder,{recursive:true,force:true}));
+    const bytes=randomBytes(64);
+    const build={archiveVersion:'9.9.8',acpVersion:'9.9.9',platform:'darwin-arm64' as const,
+      sha256:createHash('sha256').update(bytes).digest('hex')};
+    const agy=join(folder,'agy'), renamed=join(folder,'agy-wrapper');
+    await writeFile(agy,bytes); await writeFile(renamed,bytes);
+    assert.deepEqual(await qualifiedAgyBuild(agy,'9.9.9',[build]),build);
+    assert.equal(await qualifiedAgyBuild(agy,'9.9.8',[build]),null,'the archive version is not the ACP identity');
+    assert.equal(await qualifiedAgyBuild(agy,undefined,[build]),null);
+    assert.equal(await qualifiedAgyBuild(renamed,'9.9.9',[build]),null,'only an agy executable qualifies');
+    await writeFile(agy,Buffer.concat([bytes,Buffer.from([0])]));
+    assert.equal(await qualifiedAgyBuild(agy,'9.9.9',[build]),null,'other bytes do not qualify');
+    assert.equal(await qualifiedAgyBuild(join(folder,'missing','agy'),'9.9.9',[build]),null);
+    assert.equal(await isSubscriptionOnlyAgyBinary(agy),false);
+  });
+
+test('every agy version the Proxy verifies is qualified for the Gian tool relay', () => {
+  const manifest=JSON.parse(readFileSync(new URL('../../manifest.json',import.meta.url),'utf8')) as
+    {runtime:{verifiedVersions:string[]}};
+  for(const version of manifest.runtime.verifiedVersions)
+    assert.ok(RELAY_QUALIFIED_AGY_BUILDS.some(build=>build.archiveVersion===version),
+      `agy ${version} needs a relay qualification run (scripts/real-smoke.mjs ... gianTools) before it ships`);
+  for(const build of [...RELAY_QUALIFIED_AGY_BUILDS,SUBSCRIPTION_ONLY_AGY_BUILD]){
+    assert.match(build.sha256,/^[a-f0-9]{64}$/);
+    assert.match(build.acpVersion,/^\d+\.\d+\.\d+$/);
+    assert.equal(build.platform,'darwin-arm64');
+  }
+  assert.equal(new Set(RELAY_QUALIFIED_AGY_BUILDS.map(build=>build.sha256)).size,RELAY_QUALIFIED_AGY_BUILDS.length);
+});
 
 function expectDescriptorError(value: unknown, index: number | null): McpDescriptorError {
   try {

@@ -285,6 +285,11 @@ export class DshProxyService {
     return this.sessions.has(sessionId);
   }
 
+  /** An attachment that has not been closed (a closed one is history). */
+  hasOpenSession(sessionId: string): boolean {
+    return this.sessions.get(sessionId)?.closed === false;
+  }
+
   discardAttachment(sessionId: string, createFingerprint: string): void {
     const session = this.sessions.get(sessionId);
     if (session?.createFingerprint === createFingerprint && session.activeTurn === null) {
@@ -310,7 +315,10 @@ export class DshProxyService {
     createFingerprint: string;
   }): AttachedSession {
     const existing = this.sessions.get(params.sessionId);
-    if (existing) {
+    // A closed attachment never answers a later create: the Host re-attaches
+    // a conversation it closed (unload, recovery, a rotated host-service
+    // lease) as a fresh generation with a new stream.
+    if (existing && !existing.closed) {
       if (existing.createFingerprint !== params.createFingerprint
         || (params.nativeSessionId !== null && params.nativeSessionId !== existing.nativeSessionId)) {
         throw new ServiceError('CONFLICT', `Session ${params.sessionId} was reused with different params.`);

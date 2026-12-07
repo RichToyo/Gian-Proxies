@@ -7,7 +7,10 @@ import { execPath } from 'node:process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
+
 import { AntigravityAcpClient } from '../src/runtime/acp-client.js';
+import { AGY_TOOL_NAME_META } from '../src/runtime/frames.js';
 import type { RuntimeStopped } from '../src/contracts.js';
 import { AntigravityCleanupError, AntigravityRuntimeError } from '../src/runtime/errors.js';
 import { harnessBasenames, serverBasenames } from '../src/runtime/layout.js';
@@ -199,6 +202,35 @@ test('a held prompt stays open until session/cancel and never sends session/clos
     assert.equal(methods.includes('session/close'), false);
     assert.equal(methods.includes('authenticate'), false);
     assert.equal(methods.includes('--version'), false);
+  } finally {
+    await client.stop().catch(() => undefined);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a permission request reaches the handler with agy\'s own tool name kept under the Proxy key', skipWindows, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agy-ask-'));
+  const outcomePath = join(root, 'outcome.json');
+  const { server } = await installedFake(root);
+  const client = new AntigravityAcpClient({
+    binaryPath: server,
+    cwd: dirname(server),
+    gracefulStopMs: 1_000,
+    env: { HOME: root, PATH: '', FAKE_AGY_ASK_TOOL: 'mcp_gian_gian_call', FAKE_AGY_PERMISSION_OUTCOME: outcomePath },
+  });
+  const seen: RequestPermissionRequest[] = [];
+  client.setPermissionHandler(async (request) => {
+    seen.push(request);
+    return { outcome: { outcome: 'selected', optionId: 'allow' } };
+  });
+  try {
+    await client.ensureStarted();
+    const turn = await client.dispatchPrompt({ sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] });
+    assert.equal((await turn.response).stopReason, 'end_turn');
+    assert.equal(seen.length, 1);
+    assert.equal('name' in seen[0]!.toolCall, false, 'the ACP SDK drops agy\'s name');
+    assert.deepEqual(seen[0]!.toolCall._meta, { vendor: 1, [AGY_TOOL_NAME_META]: 'mcp_gian_gian_call' });
+    assert.deepEqual(JSON.parse(await readFile(outcomePath, 'utf8')), { outcome: 'selected', optionId: 'allow' });
   } finally {
     await client.stop().catch(() => undefined);
     await rm(root, { recursive: true, force: true });

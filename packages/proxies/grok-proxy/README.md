@@ -1,10 +1,13 @@
 # @gian/grok-proxy
 
-Proxy 0.4.0 targets the managed Grok CLI **1.0.98** (stable on 2026-11-19),
+Proxy 0.4.2 targets the managed Grok CLI **1.0.98**,
 pinned to the official raw macOS arm64 bytes from
-`https://x.ai/cli/grok-1.0.98-macos-aarch64` (190640272 bytes, sha256
-`8b5f67b24f2cc9a4341d8e2eb7f67e3228d7d647ed04752a4f932f7133e5ab08`; xAI
+`https://x.ai/cli/grok-1.0.98-macos-aarch64` (192034928 bytes, sha256
+`24f2280ab78d679b0cee09d3714845ca466034f8a8ec95b061f33ba12b7c3351`; xAI
 publishes no digest, so it was computed and re-verified independently).
+Proxy 0.4.1 (Catalog 79) moved to 1.0.98; Proxy 0.4.2 gives bots their Gian
+tools on it and turns off user-configured MCP in every Gian session (see
+"Host Streamable HTTP MCP injection").
 Credential-free ACP `initialize` and `session/new` were checked against 1.0.98;
 real Provider turns remain a separate acceptance check.
 
@@ -21,8 +24,9 @@ The process bridges two newline-delimited JSON protocols:
 - a session-scoped child `grok [--deny <rules>...] [--disallowed-tools search_tool,use_tool] agent --no-leader stdio`:
   official ACP v1 via `@agentclientprotocol/sdk`. The Proxy process starts only
   after the Gian session cwd and sandbox profile are known. The default profile
-  is `workspace`. `search_tool` and `use_tool` stay disallowed unless Host MCP
-  was admitted and `x.ai/mcp/list` proves that set before the session is used.
+  is `workspace`. Grok 1.0.98 `agent stdio` does not apply the top-level
+  `--deny` and `--disallowed-tools` flags; they stay only as defense in depth.
+  MCP isolation comes from the session `mcpServers` list (see below).
 
 ## Native x.ai extension surface
 
@@ -120,19 +124,34 @@ a history changed by compact/rewind invalidates the old bindings.
 
 `session.create` accepts `hostServices` descriptors
 (`{ id, protocol: 'mcp', transport: { type: 'streamable-http', url, headers } }`).
-Only Streamable HTTP is admitted (stdio/SSE injection is rejected), and the
-spawn-time isolation boundary switches from a blanket `--deny MCPTool(*)` to
-per-name denies of every disk-configured MCP server the Host list does not
-override. With Host MCP, the session is inserted only after `x.ai/mcp/list`
-shows that executable set and no other. A later `x.ai/mcp/servers_updated`
-notification is the process-local and plugin catalog: it has no session id
-and does not include Host MCP injected into a session. The proxy ignores
-that body and reads `x.ai/mcp/list` again for each attached session. An
-empty local catalog does not by itself remove Host MCP. A real mismatch
-blocks later turns. The active turn is cancelled; if that cancel does not
-finish, the child process is terminated before the turn is failed. With no
-Host MCP, the blanket deny and the meta-tool disallow stay in place;
-user-configured MCP is not opened.
+Only Streamable HTTP is admitted (stdio/SSE injection is rejected). Admitted
+servers go to `session/new`, `session/load` and `session/resume` as
+`{ type: 'http', name, url, headers }`.
+
+Before each session the Proxy reads `x.ai/mcp/list` without a session id. It
+names every MCP server Grok would load: `config.toml`, project config,
+`.mcp.json`, imported Claude/Cursor/Codex config and plugins. The disk scan
+adds the names it finds. Every name the Host did not admit is sent as a
+same-name client server at `http://127.0.0.1:0/gian-mcp-turned-off`. A
+client server replaces the configured server of the same name for that
+session, and nothing can listen on port 0, so Grok never contacts the
+configured server. This applies with and without Host MCP, so a plain session
+does not open user-configured MCP either.
+
+With Host MCP, the session is inserted only after the session's
+`x.ai/mcp/list` is resolved and shows the admitted servers executable, the
+turned-off servers without tools, and nothing else executable. Grok 1.0.98
+lists a client server as `type: "stdio"` with an empty command and keeps the
+configured type and URL for a replaced name, so those fields are not
+compared. A later `x.ai/mcp/servers_updated` notification is the
+process-local and plugin catalog: it has no session id and does not include
+Host MCP injected into a session. The proxy ignores that body and reads
+`x.ai/mcp/list` again for each attached session. An empty local catalog does
+not by itself remove Host MCP. A real mismatch blocks later turns. The active
+turn is cancelled; if that cancel does not finish, the child process is
+terminated before the turn is failed. Host services are fixed for the
+process: the Grok Proxy is session-scoped, so a new credential comes with a
+new Proxy process.
 
 The child receives `GROK_DISABLE_AUTOUPDATER=1` and `GROK_SANDBOX` set to the
 requested profile (`workspace` by default, or `read-only`, `strict`, or an

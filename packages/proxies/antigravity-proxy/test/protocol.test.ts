@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -6,16 +11,17 @@ import { execPath } from 'node:process';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import type { InitializeResponse, ListSessionsRequest, ListSessionsResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
+import type { InitializeResponse, ListSessionsRequest, ListSessionsResponse, RequestPermissionRequest, SessionConfigOption } from '@agentclientprotocol/sdk';
 import { HostProtocolValidator, proxyNotificationSchema, resultSchemas } from '@gian/proxy-protocol';
 
-import type { AntigravityService, CreateServiceSession, NativeHistory, ServiceEvent, ServiceSession, StartServiceTurn } from '../src/contracts.js';
+import type { AntigravityService, AutoAllowPolicy, CreateServiceSession, NativeHistory, ServiceEvent, ServiceSession, StartServiceTurn } from '../src/contracts.js';
 import {
   ANTIGRAVITY_COLD_CATALOG_TTL_MS,
   AntigravityProtocolV2Adapter,
   type AntigravityProtocolV2AdapterOptions,
 } from '../src/protocol/v2-adapter.js';
 import { parseRequestLine, ProtocolError, RpcError, type WireRequest } from '../src/transport/protocol.js';
+import { AGY_TOOL_NAME_META } from '../src/runtime/frames.js';
 import { configOptions, modelChoices } from './fixtures/config-options.js';
 
 const options: SessionConfigOption[] = [{
@@ -44,6 +50,8 @@ class FakeService implements AntigravityService {
   listRequests: ListSessionsRequest[] = [];
   pendingStart: (() => Promise<void>) | null = null;
   setEventSink(sink: (event: ServiceEvent) => void) { this.sink = sink; }
+  autoAllow: AutoAllowPolicy | null = null;
+  setAutoAllow(policy: AutoAllowPolicy | null) { this.autoAllow = policy; }
   /** agy's ACP promptCapabilities for this fake (none by default). */
   promptCapabilities: { image?: boolean } | undefined = undefined;
   lastPrompt: readonly unknown[] = [];
@@ -418,6 +426,23 @@ test('another session is not blocked by a pending response barrier', async () =>
   assert.equal(f.events.some(event => event.params.sessionId === 'a'), true);
 });
 
+test('the Host never sees the tool name the transport keeps for the Proxy', async () => {
+  const f = await fixture();
+  await f.create('a');
+  for (const [interactionId, meta] of [['i-only', { [AGY_TOOL_NAME_META]: 'mcp_gian_gian_call' }],
+    ['i-more', { [AGY_TOOL_NAME_META]: 'run_command', vendor: 1 }]] as const) {
+    f.service.sink({
+      kind: 'permission.requested', sessionId: 'a', turnId: 't1', interactionId,
+      request: { sessionId: 'native-a', toolCall: { toolCallId: interactionId, title: 'Run mcp_gian_gian_call', _meta: { ...meta } },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] },
+    });
+  }
+  const calls = f.events.filter(event => event.method === 'interaction.requested')
+    .map(event => (event.params.data as { context: { toolCall: Record<string, unknown> } }).context.toolCall);
+  assert.deepEqual(calls.map(call => call._meta), [undefined, { vendor: 1 }]);
+  assert.ok(!JSON.stringify(f.events).includes(AGY_TOOL_NAME_META));
+});
+
 test('permission responses cannot cross sessions or select an unadvertised option', async () => {
   const f = await fixture();
   const a = await f.create('a');
@@ -561,6 +586,228 @@ test('context roots do not bypass the native HTTP MCP capability guard', async (
     hostServices: [{ id: 'gian', protocol: 'mcp', transport: { type: 'streamable-http', url: 'http://127.0.0.1:12345/mcp', headers: {} } }],
   })), /did not advertise HTTP MCP/);
   assert.equal(service.creates, 0);
+});
+
+test('a matching ACP name and version do not qualify a different agy executable', async(t) => {
+  const folder = await mkdtemp(join(tmpdir(),'gian-unqualified-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const binaryPath = join(folder, 'agy');
+  await writeFile(binaryPath,'not the qualified binary');
+  const service = new FakeService();
+  service.initialize = async()=>({protocolVersion:1,agentInfo:{name:'Antigravity ACP Server',version:'1.5.24'}});
+  const adapter=new AntigravityProtocolV2Adapter(service,'0.1.3-Dev',()=>{},{...sealedCli(),stdioRelay:{binaryPath,entry:execPath}});
+  const result = resultSchemas.initialize.parse(await adapter.handle(request('initialize',{protocol:{name:'gian.proxy',versions:['2.3']}})));
+  assert.equal(result.capabilities?.['integration.mcp.streamableHttp'],undefined);
+  await assert.rejects(adapter.handle(request('session.create',{
+    sessionId:'x',workspace:{cwd:'/tmp',roots:['/tmp']},config:{},
+    hostServices:[{id:'gian',protocol:'mcp',transport:{type:'streamable-http',url:'http://127.0.0.1:8/internal/mcp',headers:{}}}],
+  })),/did not advertise HTTP MCP/);
+  await adapter.close();
+});
+
+const relayEntry = fileURLToPath(new URL('../src/cli/spawn.js', import.meta.url));
+const gianTools = () => [{ id: 'gian', protocol: 'mcp', transport: { type: 'streamable-http',
+  url: 'http://127.0.0.1:8/internal/mcp',
+  headers: { Authorization: `Bearer gian_mcp_v1.${randomUUID()}.${randomBytes(32).toString('base64url')}` } } }];
+/** The private channel a relayed MCP server reaches its Host endpoint through. */
+function relayChannel(server: unknown): string {
+  assert.ok(server && typeof server === 'object' && 'command' in server && 'env' in server, 'a relayed stdio server');
+  const channel = (server.env as Array<{ name: string; value: string }>).find(item => item.name === 'GIAN_ACP_CHANNEL')?.value;
+  assert.ok(channel);
+  return channel;
+}
+
+/** An adapter on a stand-in agy whose exact bytes are listed as qualified. */
+async function qualifiedRelayFixture(t: { after(fn: () => unknown): void }, acpVersion = '9.9.9') {
+  const folder = await mkdtemp(join(tmpdir(), 'gian-qualified-'));
+  const dataDir = await mkdtemp(join(tmpdir(), 'gian-qualified-data-'));
+  const previousDataDir = process.env.GIAN_PLUGIN_DATA_DIR;
+  process.env.GIAN_PLUGIN_DATA_DIR = dataDir;
+  t.after(async () => {
+    if (previousDataDir === undefined) delete process.env.GIAN_PLUGIN_DATA_DIR;
+    else process.env.GIAN_PLUGIN_DATA_DIR = previousDataDir;
+    await rm(folder, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  const binaryPath = join(folder, 'agy');
+  const bytes = randomBytes(64);
+  await writeFile(binaryPath, bytes);
+  const qualifiedBuilds = [{ archiveVersion: '9.9.9', acpVersion: '9.9.9', platform: 'darwin-arm64' as const,
+    sha256: createHash('sha256').update(bytes).digest('hex') }];
+  const start = async () => {
+    const service = new FakeService();
+    service.initialize = async () => ({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: acpVersion },
+      agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } } });
+    const adapter = new AntigravityProtocolV2Adapter(service, '0.1.5-Dev', () => {}, {
+      ...sealedCli(), stdioRelay: { binaryPath, entry: relayEntry, qualifiedBuilds },
+    });
+    t.after(() => adapter.close());
+    const init = resultSchemas.initialize.parse(await adapter.handle(request('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] } })));
+    return { service, adapter, init };
+  };
+  return { start };
+}
+
+const onQualifiedPlatform = process.platform === 'darwin' && process.arch === 'arm64';
+/** Channels retired from an event close in the background. */
+async function retired(path: string): Promise<boolean> {
+  for (let i = 0; i < 100 && existsSync(path); i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+  return !existsSync(path);
+}
+
+test('a qualified agy build whose ACP version differs is not offered Gian tools', { skip: !onQualifiedPlatform }, async (t) => {
+  const { service, adapter, init } = await (await qualifiedRelayFixture(t, '9.9.10')).start();
+  assert.equal(init.capabilities?.['integration.mcp.streamableHttp'], undefined);
+  await assert.rejects(adapter.handle(request('session.create', {
+    sessionId: 'x', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {}, hostServices: gianTools(),
+  })), /did not advertise HTTP MCP/);
+  assert.equal(service.creates, 0);
+});
+
+test('a qualified agy gets a private Gian tool channel per attachment, retired on reattach and close',
+  { skip: !onQualifiedPlatform }, async (t) => {
+  const { service, adapter, init } = await (await qualifiedRelayFixture(t)).start();
+  assert.equal(init.capabilities?.['integration.mcp.streamableHttp'], 1);
+  const create = { sessionId: 'x', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {}, hostServices: gianTools() };
+  await adapter.handle(request('session.create', create));
+  const first = relayChannel(service.lastCreate?.mcpServers?.[0]);
+  assert.equal(service.lastCreate?.mcpServers?.length, 1);
+  assert.equal(service.lastCreate?.mcpServers?.[0]?.name, 'gian');
+  assert.ok(!JSON.stringify(service.lastCreate).includes(create.hostServices[0]!.transport.headers.Authorization.slice(7)),
+    'agy never receives the Host bearer');
+  assert.ok(existsSync(first));
+  const s = service.getSession('x'); s.state = 'stale'; service.sink({ kind: 'session.changed', session: s });
+  assert.ok(await retired(first), 'a stale attachment loses its channel');
+  const next = resultSchemas['session.create'].parse(await adapter.handle(request('session.create', {
+    ...create, hostServices: gianTools(), nativeSession: { id: s.nativeSessionId },
+  }))).session;
+  const second = relayChannel(service.lastCreate?.mcpServers?.[0]);
+  assert.notEqual(first, second);
+  assert.equal(service.lastCreate?.mcpServers?.[0]?.name, 'gian_2', 'agy keeps the first channel\'s entry, so the second has its own name');
+  assert.ok(existsSync(second));
+  await adapter.handle(request('session.close', { sessionId: 'x', streamId: next.streamId }));
+  assert.equal(existsSync(second), false, 'closing the session retires its channel');
+});
+
+test('a session with Gian tools cannot be forked; its Side Chats keep its tools, also after a restart',
+  { skip: !onQualifiedPlatform }, async (t) => {
+  const fixture = await qualifiedRelayFixture(t);
+  const { service, adapter } = await fixture.start();
+  const create = { sessionId: 'bot', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {}, hostServices: gianTools() };
+  const bot = resultSchemas['session.create'].parse(await adapter.handle(request('session.create', create))).session;
+  const parentChannel = relayChannel(service.lastCreate?.mcpServers?.[0]);
+  await adapter.handle(request('turn.start', {
+    sessionId: 'bot', streamId: bot.streamId, turnId: 't1', input: [{ type: 'text', text: 'hello' }], config: {},
+  }));
+  service.getSession('bot').state = 'idle';
+  service.getSession('bot').activeTurnId = null;
+  service.sink({ kind: 'turn.completed', sessionId: 'bot', turnId: 't1', response: { stopReason: 'end_turn' } });
+  const snapshot = resultSchemas['session.get'].parse(await adapter.handle(request('session.get', { sessionId: 'bot' }))).session;
+  assert.equal(snapshot.availableActions?.['session.fork']?.enabled, false);
+  assert.match(snapshot.availableActions?.['session.fork']?.reason ?? '', /cannot be forked/);
+  assert.equal(snapshot.availableActions?.['sidechat.create']?.enabled, true);
+  const creates = service.creates;
+  await assert.rejects(adapter.handle(request('session.fork', {
+    sourceSessionId: 'bot', sourceStreamId: bot.streamId, sessionId: 'fork', anchor: { type: 'head' },
+  })), (error: unknown) => error instanceof ProtocolError && error.domainCode === 'CAPABILITY_NOT_SUPPORTED' && /cannot be forked/.test(error.message));
+  assert.equal(service.creates, creates, 'agy is never asked to fork it');
+
+  // agy's fork shares the parent's live MCP connections: no channel of its own.
+  const side = resultSchemas['sidechat.create'].parse(await adapter.handle(request('sidechat.create', {
+    parentSessionId: 'bot', parentStreamId: bot.streamId, sidechatId: 'side',
+  }))).sidechat;
+  assert.equal(service.lastCreate?.forkFromNativeSessionId, 'native-bot');
+  assert.deepEqual(service.lastCreate?.mcpServers, []);
+  assert.ok(existsSync(parentChannel));
+
+  // After a restart a resumed Side Chat gets a branch of the parent's channel.
+  const restarted = await fixture.start();
+  const again = resultSchemas['session.create'].parse(await restarted.adapter.handle(request('session.create', {
+    ...create, hostServices: gianTools(), nativeSession: { id: 'native-bot' },
+  }))).session;
+  const reattached = relayChannel(restarted.service.lastCreate?.mcpServers?.[0]);
+  const resumed = resultSchemas['sidechat.resume'].parse(await restarted.adapter.handle(request('sidechat.resume', {
+    sidechatId: 'side', parentSessionId: 'bot', resumeRef: side.resumeRef,
+  }))).sidechat;
+  assert.equal(restarted.service.lastCreate?.resumeMode, 'resume');
+  const branch = relayChannel(restarted.service.lastCreate?.mcpServers?.[0]);
+  assert.notEqual(branch, reattached);
+  assert.ok(existsSync(branch));
+  await restarted.adapter.handle(request('session.close', { sessionId: 'bot', streamId: again.streamId }));
+  assert.equal(existsSync(reattached), false);
+  assert.equal(existsSync(branch), false, 'the Side Chat loses the tools with its parent');
+  assert.deepEqual(await restarted.adapter.handle(request('sidechat.close', {
+    sidechatId: 'side', streamId: resumed.streamId, resumeRef: side.resumeRef,
+  })), { ok: true, sidechatId: 'side', providerDataDeleted: false });
+});
+
+/** A loopback stand-in for the Host's Gian tool endpoint. */
+async function toolHost(t: { after(fn: () => unknown): void }, tools: string[]) {
+  const host = createServer(async (req, res) => {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const msg = JSON.parse(Buffer.concat(chunks).toString());
+    if (msg.id === undefined) { res.writeHead(202).end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      jsonrpc: '2.0', id: msg.id, result: msg.method === 'tools/list' ? { tools: tools.map(name => ({ name })) } : {} }));
+  });
+  host.listen(0, '127.0.0.1'); await once(host, 'listening');
+  t.after(() => { host.closeAllConnections(); host.close(); });
+  const address = host.address();
+  assert.ok(address && typeof address === 'object');
+  return () => [{ ...gianTools()[0]!, transport: { ...gianTools()[0]!.transport, url: `http://127.0.0.1:${address.port}/internal/mcp` } }];
+}
+/** agy listing the tools on a relayed server's channel. */
+async function listOn(server: unknown): Promise<void> {
+  assert.ok(server && typeof server === 'object' && 'env' in server);
+  const env = Object.fromEntries((server.env as Array<{ name: string; value: string }>).map(v => [v.name, v.value]));
+  const socket = connect(env.GIAN_ACP_CHANNEL!);
+  await once(socket, 'connect');
+  socket.write(`${env.GIAN_ACP_CHANNEL_KEY}\n${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+  await once(socket, 'data');
+  socket.destroy();
+}
+/** agy 1.5.24's permission request before it calls an MCP tool, as the
+ *  transport hands it on (agy's tool name kept under the Proxy's key). */
+const toolPermission = (name: string, call: Partial<RequestPermissionRequest['toolCall']> = {}): RequestPermissionRequest => ({
+  sessionId: 'native', options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
+  toolCall: { toolCallId: 'call-1', title: `Run ${name}`, kind: 'other', status: 'pending', _meta: { [AGY_TOOL_NAME_META]: name }, ...call },
+});
+
+test('the Proxy answers agy\'s prompt only for a Gian tool its admitted session listed', { skip: !onQualifiedPlatform }, async (t) => {
+  const { service, adapter } = await (await qualifiedRelayFixture(t)).start();
+  const descriptor = await toolHost(t, ['gian_call', 'pa_status']);
+  const bot = resultSchemas['session.create'].parse(await adapter.handle(request('session.create', {
+    sessionId: 'bot', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {}, hostServices: descriptor(),
+  }))).session;
+  const channel = service.lastCreate?.mcpServers?.[0];
+  await adapter.handle(request('session.create', { sessionId: 'plain', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} }));
+  const allows = (sessionId: string, permission: RequestPermissionRequest) => service.autoAllow?.(sessionId, permission) === true;
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call')), false, 'nothing is allowed before the channel lists its tools');
+  await listOn(channel);
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call')), true);
+  assert.equal(allows('bot', toolPermission('mcp_gian_pa_status')), true);
+  for (const name of ['mcp_gian_pa_delegate', 'mcp_gian_0fe3b8d7_gian_call', 'mcp_gianx_gian_call', 'mcp_other_gian_call',
+    'mcp_gian_gian_call_2', 'gian_call', 'run_command']) {
+    assert.equal(allows('bot', toolPermission(name)), false, name);
+  }
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call', { title: 'Run rm -rf /' })), false, 'the title must name the same tool');
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call', { _meta: null })), false, 'a title alone is not agy\'s tool name');
+  // A shell command is titled with the command itself, which the model writes.
+  assert.equal(allows('bot', toolPermission('run_command', { title: 'Run mcp_gian_gian_call', kind: 'execute' })), false);
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call', { kind: 'execute' })), false);
+  assert.equal(allows('plain', toolPermission('mcp_gian_gian_call')), false, 'a session without admitted Gian tools still asks');
+  await adapter.handle(request('sidechat.create', { parentSessionId: 'bot', parentStreamId: bot.streamId, sidechatId: 'side' }));
+  assert.equal(allows('side', toolPermission('mcp_gian_gian_call')), false, 'a Side Chat still asks');
+  await adapter.handle(request('session.close', { sessionId: 'bot', streamId: bot.streamId }));
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call')), false, 'a closed session allows nothing');
+
+  // Attached again in the same agy: the new channel's own names, not the earlier entry's.
+  await adapter.handle(request('session.create', { sessionId: 'bot', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {},
+    hostServices: descriptor(), nativeSession: { id: 'native-bot' } }));
+  assert.equal(service.lastCreate?.mcpServers?.[0]?.name, 'gian_2');
+  await listOn(service.lastCreate?.mcpServers?.[0]);
+  assert.equal(allows('bot', toolPermission('mcp_gian_2_gian_call')), true);
+  assert.equal(allows('bot', toolPermission('mcp_gian_gian_call')), false, 'the earlier channel is gone');
 });
 
 test('stale reattach requires the exact native identity and rotates the stream', async () => {

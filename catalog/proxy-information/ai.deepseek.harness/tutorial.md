@@ -16,8 +16,9 @@ You choose a workspace and task settings in Gian; DSH executes through its own A
 - Failures show DSH's own error text. A missing or rejected credential is reported as sign-in/credential required with the file to edit; rate limits and transient server errors are marked retryable; quota exhaustion and content refusals are not.
 - Usage counts cached prompt tokens inside input tokens and reports context occupancy against the model's advertised window.
 - Customization inventory distinguishes readable, partially visible and upstream-unsupported data. Unsupported does not mean absent.
+- Bots and their Workers get Gian tools on DeepSeek Harness 0.2.2-rc.5. The bundled Bridge mounts each conversation's own Gian tool server on that session's DSH Agent with DSH's own MCP client, so other sessions in the shared DSH process never see its tools or headers. New, resumed and forked conversations get only their own server. If the server cannot connect within 15 seconds, the request fails instead of running without the tools.
 
-Do not treat all tool activity as successful or claim complete question/MCP integration without Bridge evidence.
+Do not treat all tool activity as successful. Gian tools work only when the connected Bridge declares them; question support also depends on the Bridge.
 
 ## 3. Runtime architecture
 
@@ -130,6 +131,7 @@ Verify DSH can read the Provider configuration before diagnosing the Bridge/Prox
 | Credential required / empty models | `<HOME>/.credentials.yaml` and `<HOME>/cordis.patch.yml` of the Agent's HOME | Add the key (and route) there; settings saved in DSH Web's `web` profile do not reach Gian's profile |
 | Native restoration rejected | Active owner and Gian binding proof | End the old owner normally; do not bypass binding proof |
 | Attachments, forks or Side Chat unavailable | Capabilities the connected Bridge declared; image input also needs an image-capable model | Update to the certified Proxy/Runtime combination; do not silently discard attachments |
+| A bot conversation fails to start | Whether the error says the Gian tool server could not connect, or that the Runtime lacks the MCP client | Retry; use the certified Proxy/Runtime combination, which includes the MCP client |
 | DSH fails to start | The error text, which ends with DSH's own stderr | Fix the reported profile/Runtime problem, then retry |
 | Permission interaction missing | Bridge declaration and native round trip | Report redacted protocol/version evidence, not invented permission labels |
 | Node/program startup fails | Gian Node, DSH and Bridge integrity | Restore the certified combination for the failed stage, not the machine-wide Node installation |

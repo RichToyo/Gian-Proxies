@@ -3334,3 +3334,85 @@ test('turn totals stay conversation deltas and only usage_update sets the contex
   ]);
   await service.close();
 });
+
+// The real Grok 1.0.98 shape: before a session, `x.ai/mcp/list` names every
+// configured server; in the session, the client-provided Host server is
+// listed as stdio with no command and replaced names are unavailable.
+function realGrokMcpRuntime(options: { stillOffersTools?: boolean } = {}) {
+  const sessionCalls: Array<Record<string, unknown>> = [];
+  const runtime = fakeRuntime({
+    async newSession(params: Record<string, unknown>) {
+      runtime.calls.push('session/new');
+      sessionCalls.push(params);
+      return { sessionId: 'native-1' };
+    },
+    async mcpList(sessionId?: string) {
+      runtime.calls.push(sessionId ? 'x.ai/mcp/list(session)' : 'x.ai/mcp/list');
+      if (!sessionId) {
+        return { result: { servers: [
+          { name: 'cfgsrv', source: 'local', type: 'http', url: 'http://127.0.0.1:7001/mcp' },
+          { name: 'claudesrv', source: 'local', type: 'http', url: 'http://127.0.0.1:7002/mcp' },
+        ] } };
+      }
+      return { result: { sessionMcpResolved: true, servers: [
+        { name: 'cfgsrv', source: 'local', type: 'http', url: 'http://127.0.0.1:7001/mcp',
+          session: options.stillOffersTools
+            ? { enabled: true, status: 'ready', tools: [{ name: 'cfg_secret', enabled: true }] }
+            : { enabled: true, status: 'unavailable' } },
+        { name: 'claudesrv', source: 'local', type: 'http', url: 'http://127.0.0.1:7002/mcp', session: { enabled: true, status: 'unavailable' } },
+        { name: 'gian', source: 'local', type: 'stdio', command: '', session: { enabled: true, status: 'ready', tools: [{ name: 'routes', enabled: true }] } },
+      ] } };
+    },
+  });
+  return { runtime, sessionCalls };
+}
+
+const GIAN_DESCRIPTOR = {
+  id: 'gian',
+  protocol: 'mcp',
+  transport: { type: 'streamable-http', url: 'http://127.0.0.1:9/gian/mcp', headers: { Authorization: 'Bearer t1' } },
+};
+
+test('Host MCP session: configured servers are turned off and the Gian server is admitted as Grok lists it', async () => {
+  const { runtime, sessionCalls } = realGrokMcpRuntime();
+  const service = new GrokProxyService({ binaryPath: '/managed/grok', createRuntime: () => runtime });
+  service.setHostMcpServices([GIAN_DESCRIPTOR]);
+  const created = await service.createSession({ cwd: '/workspace' });
+  assert.equal(created.session.status, 'idle');
+  const sent = sessionCalls[0]?.mcpServers as Array<Record<string, unknown>>;
+  assert.deepEqual(sent[0], {
+    type: 'http', name: 'gian', url: 'http://127.0.0.1:9/gian/mcp',
+    headers: [{ name: 'Authorization', value: 'Bearer t1' }],
+  });
+  for (const name of ['cfgsrv', 'claudesrv']) {
+    const entry = sent.find(server => server.name === name);
+    assert.ok(entry, `${name} is sent as a turned-off client server`);
+    assert.equal(new URL(String(entry.url)).port, '0');
+  }
+  assert.ok(runtime.calls.indexOf('x.ai/mcp/list') < runtime.calls.indexOf('session/new'));
+  assert.ok(runtime.calls.includes('x.ai/mcp/list(session)'));
+  await service.closeSession({ sessionId: created.session.id });
+});
+
+test('Host MCP session: a turned-off server that still offers tools fails closed', async () => {
+  const { runtime } = realGrokMcpRuntime({ stillOffersTools: true });
+  const service = new GrokProxyService({ binaryPath: '/managed/grok', createRuntime: () => runtime });
+  service.setHostMcpServices([GIAN_DESCRIPTOR]);
+  await assert.rejects(
+    service.createSession({ cwd: '/workspace' }),
+    (error: unknown) => (error as { code?: string }).code === 'CONFLICT'
+      && /still offers tools/.test((error as Error).message),
+  );
+  assert.ok(runtime.calls.includes('stop'));
+});
+
+test('plain session: configured MCP servers are turned off too, without a Host MCP check', async () => {
+  const { runtime, sessionCalls } = realGrokMcpRuntime();
+  const service = new GrokProxyService({ binaryPath: '/managed/grok', createRuntime: () => runtime });
+  const created = await service.createSession({ cwd: '/workspace' });
+  const sent = sessionCalls[0]?.mcpServers as Array<Record<string, unknown>>;
+  assert.deepEqual(sent.filter(server => server.name === 'cfgsrv' || server.name === 'claudesrv').map(server => server.name), ['cfgsrv', 'claudesrv']);
+  assert.ok(sent.every(server => new URL(String(server.url)).port === '0'));
+  assert.ok(!runtime.calls.includes('x.ai/mcp/list(session)'));
+  await service.closeSession({ sessionId: created.session.id });
+});

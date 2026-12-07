@@ -62,6 +62,12 @@ import { BridgeServer } from './server.js';
 import { DSH_SESSION_FORMAT_VERSION, type BridgeJsonValue } from './schema.js';
 import { BRIDGE_PACKAGE_VERSION } from './package-version.js';
 import { verifyHostBinding } from './host-binding.js';
+import {
+  loadRuntimeMcpClient,
+  mountHostServices,
+  type BridgeHostService,
+  type DshMcpClientModule,
+} from './host-services.js';
 import type {
   BridgeCustomizationDetailParams,
   BridgeCustomizationListParams,
@@ -335,6 +341,16 @@ type AnyContext = {
   agent?: CordisAgent;
 };
 
+/** Test seams for the real Cordis host. */
+export interface CordisDshHostOptions {
+  /**
+   * Resolves the runtime's `@deepseek-ai/dsh-mcp-client`, or null when host
+   * services are not qualified. Defaults to the DSH install behind
+   * `process.argv[1]`.
+   */
+  loadMcpClient?: () => Promise<DshMcpClientModule | null>;
+}
+
 interface CordisHostOptions {
   ctx: AnyContext;
   bridgeVersion?: string;
@@ -593,15 +609,20 @@ export class CordisDshHost implements BridgeHost {
   private catalogTimer: NodeJS.Timeout | null = null;
   private firstCatalog = true;
   private disposed = false;
+  private readonly loadMcpClient: () => Promise<DshMcpClientModule | null>;
+  private mcpClientModule: Promise<DshMcpClientModule | null> | null = null;
 
   constructor(
     ctx: AnyContext,
     bridgeVersion: string,
     private readonly hostBindingKey: string | undefined = undefined,
+    options: CordisDshHostOptions = {},
   ) {
     this.ctx = ctx;
     this.bridgeVersion = bridgeVersion;
     this.dshVersion = this.readDshVersion();
+    this.loadMcpClient = options.loadMcpClient
+      ?? (() => loadRuntimeMcpClient(process.argv[1], dshVersionFromEntrypoint(process.argv[1])));
     this.offSessionEvent = typeof ctx.on === 'function'
       ? ctx.on('session/event', (session, event) => {
           this.handleSessionEvent(session, event);
@@ -637,6 +658,31 @@ export class CordisDshHost implements BridgeHost {
       // its version from the actual CLI entry instead.
       return dshVersionFromEntrypoint(process.argv[1]) ?? 'unknown';
     }
+  }
+
+  /** The runtime MCP client used for host services; null when unqualified. */
+  private mcpClient(): Promise<DshMcpClientModule | null> {
+    this.mcpClientModule ??= this.loadMcpClient().catch(() => null);
+    return this.mcpClientModule;
+  }
+
+  /**
+   * The client that will mount `services` on a new Agent. Checked before any
+   * Agent exists, so an unsupported request never creates a session.
+   */
+  private async hostServiceClient(
+    services: readonly BridgeHostService[] | undefined,
+  ): Promise<DshMcpClientModule | null> {
+    if (services === undefined || services.length === 0) return null;
+    const client = await this.mcpClient();
+    if (client === null) {
+      throw new BridgeProtocolError(
+        -32000,
+        'This DSH runtime cannot attach host services (Streamable HTTP MCP) to a session.',
+        'CAPABILITY_NOT_SUPPORTED',
+      );
+    }
+    return client;
   }
 
   private agentRegistry(): CordisAgentRegistry {
@@ -1260,6 +1306,7 @@ export class CordisDshHost implements BridgeHost {
 
   async initialize(): Promise<Record<string, unknown>> {
     const skills = this.skillsRuntime() !== null;
+    const hostServices = await this.mcpClient() !== null;
     return {
       protocol: { name: 'gian.dsh.bridge', version: '1.0' },
       plugin: { id: 'ai.deepseek.harness', bundle: '@gian/dsh-bridge', version: this.bridgeVersion },
@@ -1285,6 +1332,7 @@ export class CordisDshHost implements BridgeHost {
         'event.step': 1,
         'event.request': 1,
         'event.usage': 1,
+        ...(hostServices ? { 'integration.mcp.streamableHttp': 1 } : {}),
       },
     };
   }
@@ -1461,6 +1509,7 @@ export class CordisDshHost implements BridgeHost {
       throw new Error(`SESSION_BUSY: DSH bridge session ${params.sessionId} already exists`);
     }
 
+    const hostServiceClient = await this.hostServiceClient(params.hostServices);
     const nativeId = params.nativeSessionId ?? `session-${randomUUID()}`;
     const models = await this.catalogModels();
     const defaults = this.defaultSelection(models);
@@ -1508,6 +1557,9 @@ export class CordisDshHost implements BridgeHost {
       installModelSelection(agentCtx, selection);
       this.installApprovalInteraction(agentCtx, params.sessionId);
       this.installUserQuestions(agentCtx, params.sessionId);
+      if (hostServiceClient !== null) {
+        await mountHostServices(agentCtx, hostServiceClient, params.hostServices ?? []);
+      }
     };
     let handle: CordisAgentHandle;
     try {
@@ -1938,6 +1990,7 @@ export class CordisDshHost implements BridgeHost {
     }
 
     const seed = boundary >= 0 ? events.slice(0, boundary + 1) : [];
+    const hostServiceClient = await this.hostServiceClient(params.hostServices);
     const childNativeId = `session-${randomUUID()}`;
     const models = await this.catalogModels();
     const selection: DshModelSelectionRef = { current: { ...record.selection.current } };
@@ -1948,6 +2001,9 @@ export class CordisDshHost implements BridgeHost {
       installModelSelection(agentCtx, selection);
       this.installApprovalInteraction(agentCtx, params.newSessionId);
       this.installUserQuestions(agentCtx, params.newSessionId);
+      if (hostServiceClient !== null) {
+        await mountHostServices(agentCtx, hostServiceClient, params.hostServices ?? []);
+      }
     };
     let handle: CordisAgentHandle;
     try {

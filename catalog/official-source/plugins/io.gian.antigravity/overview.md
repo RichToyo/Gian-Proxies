@@ -1,6 +1,6 @@
 # Antigravity
 
-Antigravity Proxy 0.1.2 connects Gian to the ACP server built into Google's
+Antigravity Proxy 0.1.5 connects Gian to the ACP server built into Google's
 official Antigravity CLI (`agy acp`). The managed Runtime is agy 1.5.24,
 Google's release binary installed as `agy`. The Proxy version and the
 Runtime version are independent.
@@ -16,7 +16,9 @@ Turns with text, files and (when the Runtime accepts them) images, native
 tool approvals, steering, file-change diffs, cancellation, context occupancy,
 session close/resume, and opening native conversations with their history
 use the ACP connection, as do forking a conversation from its latest turn
-and Side Chat. Forking from an earlier turn and billing-token totals are not
+and Side Chat. Bots and their Workers get Gian tools through a session-scoped
+relay on qualified agy builds; a conversation with Gian tools cannot be
+forked. Forking from an earlier turn and billing-token totals are not
 advertised. Native global MCP configuration can supplement Gian's
 per-session MCP descriptors; this is not an isolation guarantee.
 

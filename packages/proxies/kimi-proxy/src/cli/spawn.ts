@@ -65,7 +65,7 @@ async function main(): Promise<void> {
     async createHandler(_emit, emitImmediate) {
       // The Kimi local server (`kimi web`) is spawned lazily on the first
       // request that needs it, supervised, and stopped on shutdown.
-      const service = new KimiProxyService({ kimiBin, ...(dataDir !== null ? { dataDir } : {}) });
+      const service = new KimiProxyService({ kimiBin, clientVersion: PLUGIN_VERSION, ...(dataDir !== null ? { dataDir } : {}) });
       // The adapter orders its own notifications behind the Responses it
       // writes, per session, so it emits directly.
       const adapter = new KimiProtocolV2Adapter(service, PLUGIN_VERSION, emitImmediate);

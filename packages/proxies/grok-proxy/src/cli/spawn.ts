@@ -23,7 +23,7 @@ import { discoverGrokRuntimes, probeGrokRuntime } from '../runtime/discover.js';
 import { planRuntimeInstallation } from '../runtime/install.js';
 import { GrokFrameLimitError, jsonRpcError } from '../transport/protocol.js';
 
-const PLUGIN_VERSION = readPluginVersion(import.meta.url, '0.4.0');
+const PLUGIN_VERSION = readPluginVersion(import.meta.url, '0.4.2');
 
 /**
  * Requests that answer a runtime blocked inside a session request, so they

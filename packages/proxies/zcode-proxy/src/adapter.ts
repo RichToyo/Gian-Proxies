@@ -81,6 +81,7 @@ import {
   type SessionRecord,
 } from './ownership.js';
 
+
 export class ServiceError extends Error {
   readonly domainCode: string;
   readonly retryable: boolean;
@@ -197,6 +198,73 @@ const INTERRUPT_DEADLINE_MS = 10_000;
 const ADOPTABLE_SESSION_KINDS = new Set(['interactive', 'fork']);
 const LISTABLE_SESSION_STATUSES = new Set(['idle', 'completed', 'error']);
 
+/** Host MCP servers a session may carry (the Host sends one, `gian`). */
+const MAX_HOST_MCP_SERVERS = 8;
+const HOST_MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Map outer hostServices (Streamable HTTP MCP descriptors) to ZCode
+ *  session-scoped remote MCP entries. ZCode 0.17.1 accepts `mcpServers` on
+ *  the v4 createSession command, session/resume and mcp/list; an HTTP entry
+ *  needs `headers` (an array, even when empty). The list replaces the MCP
+ *  servers of ZCode's own config file for that session runtime (plugin and
+ *  built-in servers stay); the user's config files are never modified.
+ *  Anything else is refused: the Host never gets to start a local process. */
+export function hostServicesToMcpServers(hostServices: unknown): Array<Record<string, unknown>> | undefined {
+  if (hostServices === undefined || hostServices === null) return undefined;
+  if (Array.isArray(hostServices) === false) {
+    throw new ServiceError('INVALID_PARAMS', 'hostServices must be an array.');
+  }
+  if (hostServices.length === 0) return undefined;
+  if (hostServices.length > MAX_HOST_MCP_SERVERS) {
+    throw new ServiceError('INVALID_PARAMS', `At most ${MAX_HOST_MCP_SERVERS} hostServices are supported.`);
+  }
+  const servers: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  for (const raw of hostServices) {
+    const service = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const id = typeof service.id === 'string' ? service.id : '';
+    const transport = (service.transport !== null && typeof service.transport === 'object'
+      ? service.transport : {}) as Record<string, unknown>;
+    const url = typeof transport.url === 'string' ? transport.url : '';
+    if (HOST_MCP_NAME.test(id) === false) {
+      throw new ServiceError('INVALID_PARAMS', 'Each hostService needs an id of letters, digits, "_" or "-".');
+    }
+    if (seen.has(id)) throw new ServiceError('INVALID_PARAMS', `hostService ${id} was sent twice.`);
+    seen.add(id);
+    if (service.protocol !== 'mcp') {
+      throw new ServiceError('CAPABILITY_NOT_SUPPORTED', `hostService ${id}: only protocol "mcp" is supported.`);
+    }
+    if (transport.type !== 'streamable-http') {
+      throw new ServiceError('CAPABILITY_NOT_SUPPORTED', `hostService ${id}: only Streamable HTTP is supported.`);
+    }
+    let parsed: URL | null = null;
+    try { parsed = new URL(url); } catch { parsed = null; }
+    if (parsed === null || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      throw new ServiceError('INVALID_PARAMS', `hostService ${id}: transport.url must be an http(s) URL.`);
+    }
+    const rawHeaders = transport.headers ?? {};
+    if (rawHeaders === null || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
+      throw new ServiceError('INVALID_PARAMS', `hostService ${id}: transport.headers must be an object.`);
+    }
+    const headers: Array<{ name: string; value: string }> = [];
+    for (const [name, value] of Object.entries(rawHeaders as Record<string, unknown>)) {
+      if (name === '' || typeof value !== 'string') {
+        throw new ServiceError('INVALID_PARAMS', `hostService ${id}: transport headers must be named strings.`);
+      }
+      headers.push({ name, value });
+    }
+    servers.push({ name: id, type: 'http', url, headers, isolation: 'session' });
+  }
+  return servers;
+}
+
+/** Stable identity of a Host MCP set, credentials included ('' = none). It
+ *  stays in memory; nothing derived from it is logged or persisted. */
+export function hostMcpFingerprint(servers: Array<Record<string, unknown>> | undefined): string {
+  if (servers === undefined || servers.length === 0) return '';
+  return createHash('sha256').update(JSON.stringify(servers)).digest('hex');
+}
+
 export class ZcodeV2Adapter {
   private initialized = false;
   private protocolVersion: '2.1' | '2.2' | '2.3' = '2.1';
@@ -225,6 +293,12 @@ export class ZcodeV2Adapter {
    *  tracked from their lifecycle events: stopping the app-server would
    *  kill them. */
   private readonly backgroundTasks = new Set<string>();
+  /** The Host MCP set each native session runtime was built with in the
+   *  current app-server, keyed by native session id ('' = no Host MCP).
+   *  ZCode reads `mcpServers` only when it builds a session runtime: a
+   *  resume of a runtime that is already loaded keeps the old servers and
+   *  their old credentials. Absent = not built by this adapter. */
+  private readonly runtimeHostMcp = new Map<string, string>();
 
   constructor(
     private readonly transport: ZCodeTransport,
@@ -294,6 +368,7 @@ export class ZcodeV2Adapter {
 
   private handleInnerRuntimeExit(code: number | null, signal: string | null): void {
     this.backgroundTasks.clear();
+    this.runtimeHostMcp.clear();
     const tail = this.transport.stderrTail();
     const failure = {
       domainCode: 'RUNTIME_ERROR',
@@ -445,6 +520,7 @@ export class ZcodeV2Adapter {
     if (this.parked || this.stopping) return this.parking ?? Promise.resolve();
     this.parked = true;
     this.backgroundTasks.clear();
+    this.runtimeHostMcp.clear();
     this.parking = this.transport.stop().finally(() => { this.parking = null; });
     return this.parking;
   }
@@ -466,6 +542,7 @@ export class ZcodeV2Adapter {
             sessionId: record.nativeSessionId,
             ...(record.hostMcpServers !== undefined ? { mcpServers: record.hostMcpServers } : {}),
           }, 30_000);
+          this.runtimeHostMcp.set(record.nativeSessionId, hostMcpFingerprint(record.hostMcpServers));
           await this.transport.request('session/subscribe', {
             sessionId: record.nativeSessionId,
             deliveryKind: 'desktop-continuous',
@@ -724,43 +801,6 @@ export class ZcodeV2Adapter {
 
   // ---- session lifecycle ----
 
-  /** Map outer hostServices (streamable-http MCP descriptors) to ZCode
-   *  session-scoped remote MCP entries. 0.16.9 accepts `mcpServers` on
-   *  session/create AND session/resume (shared/zp/index.ts:1559-1599); the
-   *  entry is a full session-runtime override (protocol-mcp-config.ts:4-42),
-   *  so no user global config is ever touched. */
-  private hostServicesToMcpServers(hostServices: unknown): Array<Record<string, unknown>> | undefined {
-    if (Array.isArray(hostServices) === false || hostServices.length === 0) return undefined;
-    const servers: Array<Record<string, unknown>> = [];
-    for (const raw of hostServices) {
-      const service = raw as Record<string, unknown>;
-      const id = typeof service.id === 'string' ? service.id : '';
-      const transport = (service.transport ?? {}) as Record<string, unknown>;
-      const url = typeof transport.url === 'string' ? transport.url : '';
-      if (id === '' || url === '') {
-        throw new ServiceError('INVALID_PARAMS', 'hostServices entries need id and transport.url.');
-      }
-      if (service.protocol !== undefined && service.protocol !== 'mcp') {
-        throw new ServiceError('INVALID_PARAMS', `Unsupported hostService protocol: ${String(service.protocol)}.`);
-      }
-      const headers = transport.headers;
-      servers.push({
-        name: id,
-        type: 'http',
-        url,
-        ...(headers !== undefined && typeof headers === 'object' && Array.isArray(headers) === false
-          ? {
-              headers: Object.entries(headers as Record<string, string>)
-                .filter(([name]) => typeof name === 'string' && name !== '')
-                .map(([name, value]) => ({ name, value: String(value) })),
-            }
-          : {}),
-        isolation: 'session',
-      });
-    }
-    return servers;
-  }
-
   private async sessionCreate(params: Record<string, unknown>): Promise<unknown> {
     const sessionId = stringField(params, 'sessionId');
     const workspace = (params.workspace ?? {}) as Record<string, unknown>;
@@ -768,7 +808,7 @@ export class ZcodeV2Adapter {
     const config = (params.config ?? {}) as Record<string, ConfigValue>;
     const native = (params.nativeSession ?? null) as Record<string, unknown> | null;
     const nativeHistory = native && native.history === 'replay' ? 'replay' : 'none';
-    const mcpServers = this.hostServicesToMcpServers(params.hostServices);
+    const mcpServers = hostServicesToMcpServers(params.hostServices);
 
     if (config && Object.keys(config).length > 0) {
       // v1 declares no session-bound options; an explicit snapshot must be {}.
@@ -776,8 +816,11 @@ export class ZcodeV2Adapter {
     }
 
     // Idempotency (contract §10.1): same id + same request -> snapshot;
-    // same id + different workspace/native -> CONFLICT.
-    const fingerprint = TurnLedger.fingerprint({ cwd, native: native?.id ?? null }, config);
+    // same id + different workspace/native/Host MCP -> CONFLICT.
+    const fingerprint = TurnLedger.fingerprint(
+      { cwd, native: native?.id ?? null, hostMcp: hostMcpFingerprint(mcpServers) },
+      config,
+    );
     const existing = this.registry.get(sessionId);
     if (existing !== undefined) {
       const knownFingerprint = this.createFingerprints.get(sessionId);
@@ -793,6 +836,10 @@ export class ZcodeV2Adapter {
           throw new ServiceError('CONFLICT', 'Restored session id names a different native session.');
         }
         existing.runtimeKey = this.runtimeKey();
+        // Host MCP credentials are never persisted: the restored session
+        // carries exactly what this create sends.
+        if (mcpServers !== undefined) existing.hostMcpServers = mcpServers;
+        else delete existing.hostMcpServers;
         this.registry.newStreamId(existing);
         try {
           await this.adoptNativeSession(existing, existing.nativeSessionId, nativeHistory === 'replay');
@@ -826,7 +873,9 @@ export class ZcodeV2Adapter {
       // produces a session the v4 store does not know, and every v4 turn dies
       // on the FK constraint (live-verified 0.16.9).
       const ack = await this.v4Command({
-        commandId: commandIdFor(['createSession', sessionId]),
+        // A Host continuing on a new native session reuses its session id;
+        // ZCode answers a repeated commandId with the old (gone) session.
+        commandId: commandIdFor(['createSession', sessionId, randomId()]),
         clientId: `gian:${sessionId}`,
         sessionId: null,
         type: 'createSession',
@@ -839,6 +888,8 @@ export class ZcodeV2Adapter {
       if (nativeSessionId === '') {
         throw new ServiceError('RUNTIME_ERROR', 'ZCode v4 createSession returned no native session id.');
       }
+      // createSession built the draft's runtime with these MCP servers.
+      this.runtimeHostMcp.set(nativeSessionId, hostMcpFingerprint(mcpServers));
       record = this.registry.beginAttach(sessionId, nativeSessionId, runtimeKey);
       if (mcpServers !== undefined) record.hostMcpServers = mcpServers;
       try {
@@ -883,10 +934,28 @@ export class ZcodeV2Adapter {
     // loads them. Both errors fail the attach WITHOUT mutating ZCode state.
     // resume returns the FULL model catalog (snapshot() default); the
     // follow-up read narrows to the current model, so facts merge from both.
-    const resumed = await this.transport.request('session/resume', {
-      sessionId: nativeId,
-      ...(record.hostMcpServers !== undefined ? { mcpServers: record.hostMcpServers } : {}),
-    }, 30_000) as Record<string, unknown> | null;
+    const unverified = await this.prepareRuntimeHostMcp(record, nativeId);
+    let resumed: Record<string, unknown> | null;
+    try {
+      resumed = await this.transport.request('session/resume', {
+        sessionId: nativeId,
+        ...(record.hostMcpServers !== undefined ? { mcpServers: record.hostMcpServers } : {}),
+      }, 30_000) as Record<string, unknown> | null;
+    } catch (error) {
+      // sessionUnavailable: ZCode has no such session (deleted, or a draft
+      // that never got a turn). The Host then continues on a new one.
+      if (error instanceof InnerError && error.code === -32004) {
+        throw new ServiceError('NATIVE_SESSION_NOT_FOUND', 'ZCode no longer has this native session.');
+      }
+      throw error;
+    }
+    if (unverified) {
+      // The session exists, yet ZCode would not say whether its runtime was
+      // already loaded with other MCP servers: do not attach Gian tools that
+      // may carry another credential.
+      throw new ServiceError('RUNTIME_ERROR', 'ZCode could not confirm the Gian tools for this session.');
+    }
+    this.runtimeHostMcp.set(nativeId, hostMcpFingerprint(record.hostMcpServers));
     this.options.modelFacts?.update((resumed?.settings ?? undefined) as InnerReadState['settings']);
     const read = await this.transport.request('session/read', {
       sessionId: nativeId,
@@ -909,6 +978,46 @@ export class ZcodeV2Adapter {
       // it as replay-identity events on the fresh stream.
       await this.replayHistoryOnAttach(record);
     }
+  }
+
+  /** Make the runtime that session/resume returns carry exactly the Host
+   *  MCP servers of this record. ZCode reads `mcpServers` only when it
+   *  builds a session runtime; resuming a runtime that is already loaded
+   *  keeps its old servers and credentials (a closed Gian session stays
+   *  loaded). When this adapter cannot vouch for the loaded runtime, an idle
+   *  one is unloaded so the resume rebuilds it; a busy one is refused.
+   *  Returns true when the runtime state could not be read (the caller
+   *  fails closed once resume shows the session exists). */
+  private async prepareRuntimeHostMcp(record: SessionRecord, nativeId: string): Promise<boolean> {
+    const wanted = hostMcpFingerprint(record.hostMcpServers);
+    const built = this.runtimeHostMcp.get(nativeId);
+    if (built === wanted || (built === undefined && wanted === '')) return false;
+    let state: string | undefined;
+    try {
+      const lifecycle = await this.transport.request('session/lifecycle/getState', { sessionId: nativeId }, 20_000) as
+        { state?: unknown } | null;
+      state = typeof lifecycle?.state === 'string' ? lifecycle.state : undefined;
+    } catch {
+      // A missing native session: the resume below reports it.
+      return true;
+    }
+    if (state === 'unloaded') {
+      this.runtimeHostMcp.delete(nativeId);
+      return false;
+    }
+    if (state !== 'ready') {
+      throw new ServiceError('SESSION_BUSY', 'The ZCode session is starting or stopping; try again.');
+    }
+    const read = await this.transport.request('session/read', { sessionId: nativeId }, 20_000) as InnerReadState | null;
+    const status = read?.session?.status;
+    if (status !== undefined && status !== 'idle') {
+      throw new ServiceError('SESSION_BUSY', 'Native session is not idle; refusing to attach.');
+    }
+    this.projectors.get(nativeId)?.dispose();
+    this.projectors.delete(nativeId);
+    await this.transport.request('session/lifecycle/stop', { sessionId: nativeId }, 30_000);
+    this.runtimeHostMcp.delete(nativeId);
+    return false;
   }
 
   /** Project persisted history onto the freshly attached stream: complete
@@ -1773,12 +1882,18 @@ export class ZcodeV2Adapter {
     const anchor = anchorType === 'head'
       ? { type: 'head' } as const
       : { type: 'turn' as const, sourceTurnId: stringField(anchorRaw, 'sourceTurnId') };
+    // A fork never inherits the parent's Host MCP credential: it carries
+    // only the servers this request names (none when the Host sends none).
+    const mcpServers = hostServicesToMcpServers(params.hostServices);
 
     let attempt = 0;
     for (;;) {
       const target = await this.findForkRow(source.nativeSessionId, anchor);
       const ackEnvelope = await this.transport.request('v4/command', {
-        commandId: commandIdFor(['forkAssistant', sourceSessionId, anchorType === 'head' ? 'head' : anchor.sourceTurnId]),
+        // One command per fork request: ZCode answers a repeated commandId
+        // with the first fork's child, so a second fork of the same parent
+        // would get a child another Gian session already owns.
+        commandId: commandIdFor(['forkAssistant', sourceSessionId, newSessionId, anchorType === 'head' ? 'head' : anchor.sourceTurnId]),
         clientId: `gian:${sourceSessionId}`,
         sessionId: source.nativeSessionId,
         baseRevision: target.atRevision,
@@ -1810,7 +1925,10 @@ export class ZcodeV2Adapter {
       if (childNativeId === '') {
         throw new ServiceError('RUNTIME_ERROR', 'ZCode fork command returned no child session id.');
       }
+      // forkAssistant loads the child runtime from ZCode's own MCP config.
+      if (this.runtimeHostMcp.has(childNativeId) === false) this.runtimeHostMcp.set(childNativeId, '');
       const record = this.registry.beginAttach(newSessionId, childNativeId, this.runtimeKey());
+      if (mcpServers !== undefined) record.hostMcpServers = mcpServers;
       try {
         await this.adoptNativeSession(record, childNativeId, false);
       } catch (error) {

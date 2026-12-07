@@ -7,14 +7,18 @@ API**: a supervised `kimi web --json` child, its REST routes and the
 - Host side: newline-delimited JSON-RPC `gian.proxy/2.1–2.3`, served by
   `@gian/proxy-kit`.
 - Runtime side: HTTP + WebSocket to the proxy's own loopback `kimi web`.
+  Conversations that carry Gian tools (`hostServices`) run on the Proxy's
+  own `kimi acp` child instead (see "Gian tools" below).
 
 ```sh
 node dist/src/cli/spawn.js --kimi-bin /absolute/path/to/kimi
 ```
 
-Proxy **0.5.2**, targeting the
+Proxy **0.5.4**, targeting the
 official Kimi Code Runtime **2.8.1** (`@moonshot-ai/kimi-code@2.8.1`,
-darwin-arm64). Hosted qualification and publication are still required.
+darwin-arm64). Proxy 0.5.3 (Catalog 79) moved to 2.8.1; 0.5.4 adds the
+Gian tools lane below. Hosted qualification and publication are still
+required.
 
 ## Supported Runtime versions
 
@@ -74,6 +78,11 @@ src/runtime/orphan-servers.ts    leftover servers of killed Proxies
 src/runtime/conversation-*.ts    channel, binding, settlement, turn projection,
                                  replay, usage, errors
 src/runtime/home.ts, versions.ts home mapping and supported versions
+src/acp/host-services.ts         hostServices → per-session ACP mcpServers
+src/acp/acp-connection.ts        `kimi acp` child: spawn, ACP handshake, watchdog
+src/acp/acp-lane.ts              Gian-tools sessions: open + attach check,
+                                 turns, steer, interrupt, re-attach, restart
+src/acp/acp-turn.ts              ACP session/update → gian.proxy turn events
 ```
 
 ## Capability map
@@ -94,10 +103,65 @@ src/runtime/home.ts, versions.ts home mapping and supported versions
 | Retries and notices | Native `turn.updated` retry state is a `kimi:retry` activity until the step succeeds or the turn ends; `notice` frames become `kimi:notice` activities. |
 | `account.quota.read` | Managed Kimi provider only (`excluded` for others). |
 | `customization.list/detail` | Read-only filesystem inventory. |
+| `integration.mcp.streamableHttp` | `kimi acp` `session/new` / `session/resume` with this conversation's own `mcpServers` (HTTP + headers); see "Gian tools". |
 
-Unsupported: Host MCP injection (`POST /sessions` accepts no inline MCP
-servers; writing the user's `mcp.json` would exceed Gian's boundary) and MCP
-elicitation (no server route).
+Unsupported: MCP elicitation (no server route).
+
+## Gian tools (host services)
+
+Bots and their Workers need the Gian tools, which the Host serves as a
+Streamable HTTP MCP server with a per-conversation bearer credential
+(`hostServices` in `session.create`).
+
+- **Why a second child.** Kimi Code's engine keeps MCP servers per session
+  (agent-core `ISessionEphemeralMcpServers`: one MCP connection manager per
+  session), but only its ACP server lets a client pass them: ACP
+  `session/new`, `session/load` and `session/resume` take `mcpServers`
+  (`mcpCapabilities.http`). The local server API has no such field (kap-server
+  `sessionCreateSchema`: `cwd`, `title`, `additional_dirs`, `metadata`), and
+  Kimi's other MCP sources (`<KIMI_CODE_HOME>/mcp.json`, plugins, project
+  files) are shared by every session of the home or workspace. So a session
+  created with `hostServices` runs on the Proxy's own `kimi acp` child, started
+  on first use with the same home, `KIMI_CODE_NO_AUTO_UPDATE=1` and the same
+  watchdog as `kimi web`. Conversations without `hostServices` stay on
+  `kimi web`, unchanged.
+- **Isolation.** Each native session is opened with exactly its own
+  descriptor, so its credential lives only in that session's MCP connection;
+  other conversations on the same child never see the server. Descriptors
+  must be `streamable-http` with an http(s) URL without credentials and valid
+  header values (no CR/LF); anything else is refused. Credentials are kept in
+  memory only: Kimi does not persist ACP `mcpServers`, and the Proxy never
+  logs them.
+- **Fail closed.** After `session/new` or `session/resume` the Proxy asks
+  Kimi's ACP `/mcp` built-in (runs without the model, not recorded in
+  history) for the session's MCP status and waits up to 15 s for every server
+  to be `connected` with at least one tool. A `failed`/`needs-auth` server or
+  a timeout closes the native session again (a new one is also deleted) and
+  `session.create` fails with a retryable `RUNTIME_ERROR` naming Kimi's
+  reason. A Kimi build whose ACP server lacks HTTP MCP or resumable sessions
+  is `CAPABILITY_NOT_SUPPORTED`.
+- **Resume and reload.** The descriptor is passed again on every reopen: a
+  Host re-attach (a new credential closes and resumes the session with it), a
+  restarted Proxy (`nativeSession.id` → `session/resume`), and a crashed ACP
+  child (the session turns `stale`; the next request starts a new child and
+  resumes). Unknown native ids are `NATIVE_SESSION_NOT_FOUND`.
+- **Turns.** `session/prompt` streams `agent_message_chunk`,
+  `agent_thought_chunk`, `tool_call`/`tool_call_update`, `plan` and
+  `usage_update`; the result's stop reason ends the turn.
+  `session/request_permission` becomes a Gian card with Kimi's own options,
+  answered only by an explicit Host action. Interrupt sends `session/cancel`
+  (15 s watchdog, then the native session is closed and reopened). ACP has no
+  steer: steered input is sent as the next native prompt of the same Gian
+  turn when Kimi's current reply ends. Text starting with `/` is sent with one
+  leading space, because Kimi's ACP server would run it as a command, which
+  the local server API never does. Approval modes map to ACP modes (`manual`
+  → `default`, `auto`, `yolo`); model and thinking use
+  `session/set_config_option`.
+- **Not available** in these conversations (refused with
+  `CAPABILITY_NOT_SUPPORTED`, actions disabled with a reason): fork, Side
+  Chat, history replay, rename (ACP has no title method, and writing it
+  through the local server API while ACP holds the session would make ACP's
+  copy stale) and skill input items.
 
 ## Errors
 

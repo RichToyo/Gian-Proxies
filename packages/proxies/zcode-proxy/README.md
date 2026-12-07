@@ -6,12 +6,12 @@ Protocol v1 / v4 commands** (the NDJSON protocol of the open-source ZCode CLI
 ZCode-specific vocabulary: no ZCode method names, permission words, or bundle
 types leak into Host/Web.
 
-## Runtime baseline: open-source ZCode CLI 0.18.0 (App-source v4.0.0)
+## Runtime baseline: open-source ZCode CLI 0.17.1 (App-source v3.18.2)
 
-- Upstream repository `https://github.com/zai-org/ZCode`, tag `v4.0.0`,
-  commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`, CLI `0.18.0`
-  (`runtime.verifiedVersions`). Every build from 3.17.1 through 4.0.0
-  reports CLI 0.18.0, so the commit, lock and entrypoint digests in
+- Upstream repository `https://github.com/zai-org/ZCode`, tag `v3.18.2`,
+  commit `fec975905a2abd4c07e35c40d51fa097a2258ec9`, CLI `0.17.1`
+  (`runtime.verifiedVersions`). Every build from 3.17.1 through 3.18.2
+  reports CLI 0.17.1, so the commit, lock and entrypoint digests in
   `src/runtime/source.json` are the identity, not the version number. All capability claims
   below retain their original baseline references where noted; the current
   upgrade review covers the protocol, standalone authentication, model selection,
@@ -112,7 +112,7 @@ With the idle stop, no refresh runs while no Runtime is up.
 | Subagent activity | `subagent_spawned` / `subagent_stopped` internal events (default-arm `session.updated`, `core/src/subagent/runner.ts:231,351`) → `activity.updated` with `presentation.type: "agent"`, stable identity = `childSessionId`, state running/completed/failed/interrupted, `parentToolCallId` in the presentation data. `session/subagents` remains available as the runtime's query surface. |
 | `session.close` | Detach only: drop adapter state, release ownership. The inner close/delete is never called. |
 | `customization.list` / `customization.detail` (2.3) | `skill`: `skills/referenceCatalog` (`skill-reference-catalog.ts:16-36`, fresh workspace scan, never executes anything) → `ci1_`-id items with scope/origin/discovery. `mcp`: `mcp/list` with `mode:"status"` — the read-only surface that never connects (`mcp.ts:78-87`) — with transport, toolCount, and status→activation mapping. `hook` / `rule`: `proxy_unsupported` (see below). No credentials exist on these result shapes; inbound Host header values are redacted from logs. |
-| Host MCP injection | Outer `hostServices` (streamable-http) → `session/create` / `session/resume` `mcpServers` entries `{name, type:"http", url, headers, isolation:"session"}` — a per-session runtime override (`protocol-mcp-config.ts:4-42`); the user's global config is never modified. Re-injected on resume from the persisted ownership record. |
+| Host MCP injection | Declared as `integration.mcp.streamableHttp`. Outer `hostServices` (streamable-http only) become `session/create` / `session/resume` `mcpServers` entries `{name, type:"http", url, headers, isolation:"session"}` — a per-session runtime override (`protocol-mcp-config.ts:4-42`); the user's global config is never modified. ZCode reads the list only when it builds a session runtime and the list replaces the config-file MCP servers for that runtime (plugin and builtin servers stay). When a re-attach brings a new credential, an idle loaded runtime is stopped and resumed so the new headers apply; a busy one is refused. Re-injected on resume from the persisted ownership record. |
 
 ### Unsupported (with upstream evidence)
 
@@ -126,9 +126,29 @@ With the idle stop, no refresh runs while no Runtime is up.
 | `session.create.forkBoundaries` (capability) | Fork boundaries are resolved live from the conversation projection at fork time; the create-time boundary list has no upstream source. |
 | Model marketplace beyond observed snapshots | 0.16.9 deliberately keeps the provider registry out of read/setModel snapshots (`session-mapper.ts:215` comment); `catalog.list` before any session therefore shows only the presentation-backed approval mode, and model choices grow from real runtime snapshots. The proxy does not parse `~/.zcode/cli/config.json` to invent a marketplace. |
 
+## Changes in Proxy 0.5.1
+
+- Declare `integration.mcp.streamableHttp`, so bots and their Workers get
+  the Gian tools. Only streamable-http descriptors with an http(s) URL, a
+  safe unique id and string headers are accepted; headers are always an
+  array.
+- A re-attach with a new credential stops an idle loaded runtime and resumes
+  it so the new headers apply; a busy runtime is refused. A restored session
+  resumes with the new `hostServices`, and forks take their own.
+- `forkAssistant` command ids include the new session id, and
+  `createSession` command ids are unique per attempt, so a second fork at
+  the same anchor or a fallback create is never answered with the first
+  one's session. A missing native session maps to
+  `NATIVE_SESSION_NOT_FOUND`; a replayed create with another credential is
+  a CONFLICT.
+- Behavior change: a session with Gian tools does not load config-file MCP
+  servers (plugin and built-in servers stay).
+- Runtime unchanged: App-source v3.18.2 (`fec9759`, CLI 0.17.1). The v4.0.0
+  upgrade stays deferred.
+
 ## Changes in Proxy 0.5.0
 
-- Pin App-source v4.0.0 (`fec9759`, CLI 0.18.0): new lock and entrypoint
+- Pin App-source v3.18.2 (`fec9759`, CLI 0.17.1): new lock and entrypoint
   digests; the three existing integration anchors still match once each, a
   fourth keeps the MCP OAuth credential store on the standalone cipher, and
   `gian/modelCatalog` errors carry the Registry's own (masked) reason.

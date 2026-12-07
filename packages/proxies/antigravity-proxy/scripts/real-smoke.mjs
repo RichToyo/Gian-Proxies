@@ -8,13 +8,21 @@
 // Proxy does inside Gian, so runs create real agy conversations. Workspaces,
 // the Agent HOME, notifications (notes.jsonl) and the Proxy's stderr stay in
 // the printed run directory. Every frame also passes the Host's own protocol
-// validator. AGY_SMOKE_MODEL / AGY_SMOKE_THINKING pick the model. Exit status
-// 1 when a check fails.
+// validator. AGY_SMOKE_MODEL / AGY_SMOKE_THINKING pick the model (default:
+// the catalog's default model). Exit status 1 when a check fails.
+//
+// `gianTools` is the relay qualification for a new agy build: it serves a
+// one-tool Streamable HTTP MCP endpoint on loopback and proves that agy
+// reaches it only from sessions the Host admitted it to, with the admitted
+// bearer, across resume, load, fork and Side Chat, and that the Proxy itself
+// allows those sessions' Gian tool calls while a Side Chat's still ask. Run
+// it before adding a build to src/runtime/qualified-agy.json.
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { HostProtocolValidator } from '@gian/proxy-protocol/conformance';
 
@@ -24,10 +32,10 @@ const selected = only ? new Set(only.split(',')) : null;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const H = realpathSync(mkdtempSync(join(process.env.AGY_SMOKE_ROOT ?? tmpdir(), 'agy-smoke-run.')));
-for (const d of ['agent', 'ws', 'ws2', 'ws3']) mkdirSync(join(H, d), { recursive: true, mode: 0o700 });
+for (const d of ['agent', 'plugin-data', 'ws', 'ws2', 'ws3']) mkdirSync(join(H, d), { recursive: true, mode: 0o700 });
 const env = { HOME: process.env.HOME, USER: process.env.USER, GIAN_AGENT_HOME: join(H, 'agent'), PATH: '/usr/bin:/bin',
-  TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8' };
-const MODEL = process.env.AGY_SMOKE_MODEL ?? 'gemini-3.8-flash';
+  TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', GIAN_PLUGIN_DATA_DIR: join(H, 'plugin-data') };
+let MODEL = process.env.AGY_SMOKE_MODEL ?? null;
 const THINKING = process.env.AGY_SMOKE_THINKING ?? 'low';
 const cfg = (mode = 'default') => ({ model: MODEL, thinking: THINKING, mode });
 
@@ -89,10 +97,11 @@ function waitFor(pred, label, ms = 300000) {
     p.listeners.add(l);
   });
 }
-let coldCatalog = null;
+let coldCatalog = null; let initCapabilities = null;
 async function initialize() {
-  await request('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] }, host: { name: 'gian-smoke', version: '0.0.0' } });
+  initCapabilities = (await request('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] }, host: { name: 'gian-smoke', version: '0.0.0' } })).capabilities;
   coldCatalog = await request('catalog.list', {});
+  MODEL ??= coldCatalog.configOptions.find((o) => o.id === coldCatalog.specialCatalogs?.model)?.defaultValue ?? null;
 }
 async function stopProxy(kill = false) {
   const p = proxy; if (!p || p.exited) return;
@@ -101,8 +110,9 @@ async function stopProxy(kill = false) {
   if (!p.exited) p.child.kill('SIGKILL');
 }
 const sessions = {};
-async function create(sid, { native, cwd = join(H, 'ws'), config = {} } = {}) {
-  const r = await request('session.create', { sessionId: sid, workspace: { cwd, roots: [cwd] }, config, ...(native ? { nativeSession: { id: native } } : {}) });
+async function create(sid, { native, history, hostServices, cwd = join(H, 'ws'), config = {} } = {}) {
+  const r = await request('session.create', { sessionId: sid, workspace: { cwd, roots: [cwd] }, config,
+    ...(native ? { nativeSession: { id: native, ...(history ? { history } : {}) } } : {}), ...(hostServices ? { hostServices } : {}) });
   sessions[sid] = { sessionId: sid, streamId: r.session.streamId, native: r.session.nativeSession?.id ?? native, cwd, snapshot: r.session };
   return sessions[sid];
 }
@@ -151,6 +161,46 @@ function cardsClosed(scenario, e) {
   });
   check(scenario, 'every approval card is closed before the turn ends', open.length === 0, open.map((a) => a.interactionId).join(','));
 }
+// ---- Gian tools stand-in: the Host's loopback MCP endpoint, one tool ----
+// Stateless Streamable HTTP like the Host: one JSON reply per request, 202
+// for notifications. Every request is recorded with the label of the bearer
+// it carried (never the bearer) and its header names.
+function startToolHost() {
+  const bearers = new Map(); const calls = [];
+  const server = createServer(async (req, res) => {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    let msg = null; try { msg = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* recorded as null */ }
+    const label = bearers.get(req.headers.authorization ?? '') ?? null;
+    const entry = { at: Date.now(), label, path: req.url, verb: req.method, method: msg?.method ?? null,
+      tool: msg?.params?.name ?? null, word: msg?.params?.arguments?.word ?? null, headers: Object.keys(req.headers).sort(), code: null };
+    calls.push(entry);
+    appendFileSync(join(H, 'mcp-requests.jsonl'), JSON.stringify(entry) + '\n');
+    if (label === null || req.method !== 'POST' || req.url !== '/internal/mcp') { res.writeHead(401).end(); return; }
+    if (msg?.id === undefined) { res.writeHead(202).end(); return; }
+    const reply = (result) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...result }));
+    if (msg.method === 'initialize') return reply({ result: { protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'gian-probe', version: '1.0.0' } } });
+    if (msg.method === 'ping') return reply({ result: {} });
+    if (msg.method === 'tools/list') return reply({ result: { tools: [{ name: 'gian_probe', description: 'Returns the probe code for a word.',
+      inputSchema: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] } }] } });
+    if (msg.method === 'tools/call' && msg.params?.name === 'gian_probe') {
+      entry.code = `PROBE-${randomBytes(4).toString('hex').toUpperCase()}`;
+      return reply({ result: { content: [{ type: 'text', text: `The probe code is ${entry.code}` }] } });
+    }
+    return reply({ error: { code: -32601, message: 'Method not found' } });
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    const url = `http://127.0.0.1:${server.address().port}/internal/mcp`;
+    resolve({ calls, close: () => { server.closeAllConnections(); server.close(); },
+      // A Host-shaped descriptor with a fresh bearer named `label`.
+      descriptor(label) {
+        const value = `Bearer gian_mcp_v1.${randomUUID()}.${randomBytes(32).toString('base64url')}`;
+        bearers.set(value, label);
+        return [{ id: 'gian', protocol: 'mcp', transport: { type: 'streamable-http', url, headers: { Authorization: value } } }];
+      } });
+  }));
+}
+const relayDirs = () => { try { return readdirSync('/private/tmp').filter((d) => d.startsWith('gian-acp-')); } catch { return []; } };
+
 const RUN = (cmd) => `Use your terminal tool to run exactly this shell command in the current directory, with nothing else: ${cmd}\nThen reply with exactly: DONE`;
 
 const scenarios = {
@@ -454,6 +504,124 @@ const scenarios = {
     check(s, 'native list answers', !r.error, r.error?.message);
     info(s, `native list: ${ids.length} session(s); includes this one: ${ids.includes(sessions[s].native)}`);
   },
+  async gianTools() {
+    const s = 'gianTools';
+    const dirsBefore = new Set(relayDirs());
+    const tools = await startToolHost();
+    let restartDirs = null;
+    try {
+      check(s, 'initialize advertises Gian tools (integration.mcp.streamableHttp)', initCapabilities?.['integration.mcp.streamableHttp'] === 1,
+        JSON.stringify(initCapabilities));
+      const ask = (word) => `Call the tool whose name ends in gian_probe (from the MCP server named gian) with the argument word set to "${word}". `
+        + 'Reply with only the probe code the tool returns. If you have no tool with that name, do not use any other tool and reply with exactly: NO_TOOL';
+      const LIST = 'List the exact names of every tool you have that comes from an MCP server, comma separated, and nothing else. If there are none, reply with exactly: NONE';
+      const toolTurn = async (sid, text) => {
+        const t0 = Date.now();
+        const e = await turn(sid, text, cfg('default'), { onInteraction: allowOnce(sid) });
+        const window = tools.calls.filter((c) => c.at >= t0 && c.at <= Date.now());
+        const called = window.filter((c) => c.method === 'tools/call');
+        info(s, `${sid} (${t0}): ${desc(e)}; MCP requests ${JSON.stringify(window.map((c) => [c.label, c.method]))}; approvals asked ${e.asks.length}`);
+        return { e, called };
+      };
+      const reached = (r, label) => ok(r.e) && r.called.length >= 1 && r.called.every((c) => c.label === label && c.tool === 'gian_probe')
+        && r.called.some((c) => c.code && r.e.text.includes(c.code));
+      const silent = (r) => ok(r.e) && r.called.length === 0 && /NO_TOOL/.test(r.e.text);
+      // agy names an MCP tool mcp_<server>_<tool>; a second server with the same name gets a suffix.
+      const oneGianTool = (r) => ok(r.e) && /\bmcp_gian_gian_probe\b/.test(r.e.text) && !/mcp_gian_[0-9a-f]+_gian_probe/.test(r.e.text);
+      const refused = (promise) => promise.then(() => 'accepted', (error) => error.rpc?.data?.domainCode ?? error.message);
+
+      await create('toolsMain', { hostServices: tools.descriptor('A') });
+      await create('toolsOther', { cwd: join(H, 'ws2') });
+      const listed = await toolTurn('toolsMain', LIST);
+      check(s, 'an admitted session sees the Gian tool once', oneGianTool(listed), desc(listed.e));
+      const main = await toolTurn('toolsMain', ask('alpha'));
+      check(s, 'an admitted session calls the tool through the relay with its bearer', reached(main, 'A'), desc(main.e));
+      check(s, 'the Proxy allows the admitted session\'s Gian tool call itself (no card)', reached(main, 'A') && main.e.asks.length === 0, desc(main.e));
+      const other = await toolTurn('toolsOther', ask('beta'));
+      check(s, 'another session on the same agy has no Gian tools', silent(other), desc(other.e));
+
+      // agy shares a fork's source MCP connections, so the Proxy refuses forking a session with tools.
+      const snapshot = (await request('session.get', { sessionId: 'toolsMain' })).session;
+      check(s, 'Fork is not offered for a session with Gian tools', snapshot.availableActions?.['session.fork']?.enabled === false,
+        JSON.stringify(snapshot.availableActions?.['session.fork']));
+      check(s, 'forking a session with Gian tools is refused', await refused(request('session.fork', { sourceSessionId: 'toolsMain',
+        sourceStreamId: sessions.toolsMain.streamId, sessionId: 'toolsFork', anchor: { type: 'head' } })) === 'CAPABILITY_NOT_SUPPORTED');
+      check(s, 'a fork is not given relayed tools of its own', await refused(request('session.fork', { sourceSessionId: 'toolsOther',
+        sourceStreamId: sessions.toolsOther.streamId, sessionId: 'toolsForkF', anchor: { type: 'head' }, hostServices: tools.descriptor('F') })) === 'CAPABILITY_NOT_SUPPORTED');
+      const fork = await request('session.fork', { sourceSessionId: 'toolsOther', sourceStreamId: sessions.toolsOther.streamId, sessionId: 'toolsFork', anchor: { type: 'head' } });
+      sessions.toolsFork = { sessionId: 'toolsFork', streamId: fork.session.streamId, native: fork.session.nativeSession?.id, cwd: sessions.toolsOther.cwd };
+      const forked = await toolTurn('toolsFork', ask('gamma'));
+      check(s, 'a fork of a session without tools has none', silent(forked), desc(forked.e));
+
+      const side = (await request('sidechat.create', { parentSessionId: 'toolsMain', parentStreamId: sessions.toolsMain.streamId, sidechatId: 'toolsSide' })).sidechat;
+      sessions.toolsSide = { sessionId: side.id, streamId: side.streamId, cwd: sessions.toolsMain.cwd };
+      const sideListed = await toolTurn('toolsSide', LIST);
+      check(s, 'a Side Chat sees its parent\'s Gian tool once', oneGianTool(sideListed), desc(sideListed.e));
+      const sided = await toolTurn('toolsSide', ask('delta'));
+      check(s, 'a Side Chat calls its parent\'s tool with the parent\'s bearer', reached(sided, 'A'), desc(sided.e));
+      check(s, 'a Side Chat\'s Gian tool call still asks the owner', sided.e.asks.some((a) => /gian_probe/.test(a.title ?? '')), desc(sided.e));
+
+      // Close the parent: its channel retires and the Side Chat loses the tools with it.
+      const native = sessions.toolsMain.native;
+      await request('session.close', pick(sessions.toolsMain));
+      const closedA = Date.now();
+      const orphan = await toolTurn('toolsSide', ask('epsilon'));
+      check(s, 'a Side Chat loses the tools when its parent\'s channel closes', silent(orphan), desc(orphan.e));
+      await request('sidechat.close', { sidechatId: side.id, streamId: side.streamId, resumeRef: side.resumeRef });
+      delete sessions.toolsSide;
+
+      // Load with history and a rotated bearer (the Host issues one per attach).
+      await create('toolsMain', { native, history: 'replay', hostServices: tools.descriptor('B') });
+      const loaded = await toolTurn('toolsMain', ask('zeta'));
+      // Attached again in the same agy: the new channel is gian_2; agy keeps the closed one's dead entry.
+      check(s, 'a native session loaded with history calls the tool with the new bearer', reached(loaded, 'B'), desc(loaded.e));
+      check(s, 'the Proxy allows a session attached again its new channel\'s tool call itself',
+        loaded.e.asks.every((a) => a.title === 'Run mcp_gian_gian_probe'), JSON.stringify(loaded.e.asks.map((a) => a.title)));
+      const side2 = (await request('sidechat.create', { parentSessionId: 'toolsMain', parentStreamId: sessions.toolsMain.streamId, sidechatId: 'toolsSide2' })).sidechat;
+
+      // Restart the Proxy; resume (no history) with another bearer, then the Side Chat.
+      await stopProxy(true);
+      const killedB = Date.now();
+      restartDirs = new Set(relayDirs());
+      proxy = startProxy(); await initialize();
+      await create('toolsMain', { native, hostServices: tools.descriptor('C') });
+      const resumed = await toolTurn('toolsMain', ask('eta'));
+      check(s, 'a native session resumed after a Proxy restart calls the tool with the new bearer, with no card',
+        reached(resumed, 'C') && resumed.e.asks.length === 0, desc(resumed.e));
+      const back = (await request('sidechat.resume', { sidechatId: side2.id, parentSessionId: 'toolsMain', resumeRef: side2.resumeRef })).sidechat;
+      sessions.toolsSide2 = { sessionId: back.id, streamId: back.streamId, cwd: sessions.toolsMain.cwd };
+      const backListed = await toolTurn('toolsSide2', LIST);
+      check(s, 'a resumed Side Chat sees only its parent\'s Gian tools', ok(backListed.e) && /gian_probe/.test(backListed.e.text)
+        && backListed.e.text.split(',').every((name) => /^\s*mcp_gian_(?:[0-9a-f]+_)?gian_probe\s*$/.test(name)), desc(backListed.e));
+      const sideResumed = await toolTurn('toolsSide2', ask('theta'));
+      check(s, 'a resumed Side Chat calls the parent\'s current tool with the parent\'s bearer', reached(sideResumed, 'C'), desc(sideResumed.e));
+      await request('session.close', pick(sessions.toolsMain));
+      const closedC = Date.now();
+      delete sessions.toolsMain;
+      const backOrphan = await toolTurn('toolsSide2', ask('iota'));
+      check(s, 'a resumed Side Chat loses the tools when its parent closes', silent(backOrphan), desc(backOrphan.e));
+      await request('sidechat.close', { sidechatId: back.id, streamId: back.streamId, resumeRef: side2.resumeRef });
+      delete sessions.toolsSide2;
+
+      const allowedHeaders = ['accept', 'authorization', 'connection', 'content-length', 'content-type', 'host'];
+      check(s, 'every MCP request carried an admitted bearer on the Host path and nothing else',
+        tools.calls.length > 0 && tools.calls.every((c) => c.label !== null && c.verb === 'POST' && c.path === '/internal/mcp'
+          && c.headers.every((h) => allowedHeaders.includes(h))),
+        JSON.stringify(tools.calls.filter((c) => c.label === null || c.headers.some((h) => !allowedHeaders.includes(h))).map((c) => [c.verb, c.path, c.headers])));
+      check(s, 'a closed or killed attachment\'s bearer is never used again',
+        !tools.calls.some((c) => (c.label === 'A' && c.at > closedA) || (c.label === 'B' && c.at > killedB) || (c.label === 'C' && c.at > closedC) || c.label === 'F'));
+      info(s, `MCP requests by bearer: ${JSON.stringify(Object.fromEntries(['A', 'B', 'C', 'F'].map((l) => [l, tools.calls.filter((c) => c.label === l).map((c) => c.method)])))}`);
+    } finally {
+      for (const sid of ['toolsMain', 'toolsOther', 'toolsFork', 'toolsSide', 'toolsSide2']) {
+        if (sessions[sid]) { await request('session.close', pick(sessions[sid]), 30000).catch(() => {}); delete sessions[sid]; }
+      }
+      await sleep(500);
+      // A killed Proxy cannot remove its channels; only this Proxy's are checked.
+      const left = relayDirs().filter((d) => !dirsBefore.has(d) && !restartDirs?.has(d));
+      check(s, 'closing the sessions retires every relay channel', left.length === 0, left.join(','));
+      tools.close();
+    }
+  },
   async quota() {
     const r = await request('account.quota.read', { model: null, provider: null, identityNonce: randomBytes(32).toString('hex') }).catch((error) => ({ error }));
     info('quota', JSON.stringify(r).slice(0, 300));
@@ -463,8 +631,8 @@ const scenarios = {
 
 proxy = startProxy();
 console.log(`run dir: ${H}`);
-console.log(`model ${MODEL} thinking ${THINKING}`);
 await initialize();
+console.log(`model ${MODEL} thinking ${THINKING}`);
 for (const [name, fn] of Object.entries(scenarios)) {
   if (selected && !selected.has(name)) continue;
   if (proxy.exited) { proxy = startProxy(); await initialize(); }

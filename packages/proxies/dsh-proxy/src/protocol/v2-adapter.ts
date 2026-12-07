@@ -11,9 +11,11 @@ import { createHash } from 'node:crypto';
 import {
   DOMAIN_CODES,
   OpaqueSidechatResumeStore,
+  hostServiceDescriptorSchema,
   officialQuotaReadParamsSchema,
   officialQuotaReadResultSchema,
   verifyNativeSessionHostBinding,
+  type HostServiceDescriptor,
   type SidechatAnchor,
 } from '@gian/proxy-protocol';
 import {
@@ -111,7 +113,34 @@ const BRIDGE_CAPABILITY_MAP: Record<string, string[]> = {
   'input.skill': ['input.skill'],
   'session.fork': ['session.fork', 'session.fork.atTurn', 'sidechat'],
   'session.native.list': ['session.native.list'],
+  // The Bridge advertises this only on a DSH whose native MCP client it
+  // verified; each session's descriptor is mounted on its own Agent scope.
+  'integration.mcp.streamableHttp': ['integration.mcp.streamableHttp'],
 };
+
+/**
+ * Validate `hostServices` (Streamable HTTP MCP descriptors). Absent or empty
+ * means none. A descriptor is forwarded to the Bridge for one session only
+ * and is never echoed, persisted, or logged by the Proxy.
+ */
+function hostServiceDescriptors(value: unknown): HostServiceDescriptor[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new ServiceError('INVALID_PARAMS', 'hostServices must be an array.');
+  }
+  const ids = new Set<string>();
+  return value.map((raw) => {
+    const parsed = hostServiceDescriptorSchema.safeParse(raw);
+    if (!parsed.success || ids.has(parsed.data.id)) {
+      throw new ServiceError(
+        'INVALID_PARAMS',
+        'hostServices contains an invalid or duplicate Streamable HTTP MCP descriptor.',
+      );
+    }
+    ids.add(parsed.data.id);
+    return parsed.data;
+  });
+}
 
 /**
  * One open Side Chat route. The transient conversation itself lives as an
@@ -826,7 +855,7 @@ export class DshV2Adapter {
     nativeSessionId: string | null;
     history: 'none' | 'replay';
     hostBindingProof: string | null;
-    hostServices: unknown[];
+    hostServices: HostServiceDescriptor[];
   } {
     const sessionId = stringField(params, 'sessionId');
     const workspace = (params.workspace ?? {}) as Record<string, unknown>;
@@ -839,7 +868,7 @@ export class DshV2Adapter {
     const hostBindingProof = native && typeof native.hostBindingProof === 'string'
       ? native.hostBindingProof
       : null;
-    const hostServices = Array.isArray(params.hostServices) ? params.hostServices : [];
+    const hostServices = hostServiceDescriptors(params.hostServices);
     return {
       sessionId,
       workspace: { cwd, roots },
@@ -853,9 +882,7 @@ export class DshV2Adapter {
 
   private async sessionCreate(params: Record<string, unknown>): Promise<unknown> {
     const parsed = this.sessionCreateParams(params);
-    if (parsed.hostServices.length > 0) {
-      throw new ServiceError('CAPABILITY_NOT_SUPPORTED', 'integration.mcp.streamableHttp is not declared.');
-    }
+    this.assertHostServicesSupported(parsed.hostServices);
     // An ordinary session.create must never adopt or revive a Side Chat route.
     if (this.sidechats.has(parsed.sessionId)) {
       throw new ServiceError('SESSION_NOT_FOUND', `Session ${parsed.sessionId} is not attached.`);
@@ -883,7 +910,7 @@ export class DshV2Adapter {
     // configuration. The first attach acquires its native id from the bridge.
     const { nativeSessionId: _nativeId, hostBindingProof: _proof, history: _history, ...identity } = parsed;
     const createFp = createHash('sha256').update(canonicalJson(identity)).digest('hex');
-    const alreadyAttached = this.service.hasSession(parsed.sessionId);
+    const alreadyAttached = this.service.hasOpenSession(parsed.sessionId);
     const attached = this.service.attach({
       sessionId: parsed.sessionId,
       cwd: parsed.workspace.cwd,
@@ -907,6 +934,7 @@ export class DshV2Adapter {
               hostBindingProof: parsed.hostBindingProof,
             },
           }),
+        ...(parsed.hostServices.length > 0 ? { hostServices: parsed.hostServices } : {}),
       });
       attached.nativeSessionId = nativeIdFromBridge(remote) ?? attached.id;
     } catch (error) {
@@ -914,6 +942,12 @@ export class DshV2Adapter {
       throw error;
     }
     return { session: this.snapshot(attached.id, attached.streamId) };
+  }
+
+  private assertHostServicesSupported(hostServices: readonly HostServiceDescriptor[]): void {
+    if (hostServices.length > 0 && this.capabilities['integration.mcp.streamableHttp'] === undefined) {
+      throw new ServiceError('CAPABILITY_NOT_SUPPORTED', 'integration.mcp.streamableHttp is not declared.');
+    }
   }
 
   private async sessionGet(params: Record<string, unknown>): Promise<unknown> {
@@ -1095,6 +1129,8 @@ export class DshV2Adapter {
     // A Side Chat is a one-off context snapshot and can never seed a
     // persistent fork (10.5.1).
     const source = this.requireOrdinaryStream(sourceSessionId, sourceStreamId);
+    const hostServices = hostServiceDescriptors(params.hostServices);
+    this.assertHostServicesSupported(hostServices);
     const anchor = (params.anchor ?? {}) as Record<string, unknown>;
     const sourceNativeId = source.nativeSessionId ?? sourceSessionId;
     let bridgeAnchor: { kind: 'head' } | { kind: 'turn'; nativeTurn: number };
@@ -1131,6 +1167,7 @@ export class DshV2Adapter {
       sessionId: sourceSessionId,
       newSessionId,
       anchor: bridgeAnchor,
+      ...(hostServices.length > 0 ? { hostServices } : {}),
     });
     const session = (forked.session ?? null) as Record<string, unknown> | null;
     const nativeId = session !== null && typeof session.nativeId === 'string' ? session.nativeId : null;

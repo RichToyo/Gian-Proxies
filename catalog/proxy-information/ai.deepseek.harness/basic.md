@@ -14,7 +14,7 @@ The name and icon stay in the title. Install and update actions and progress com
 
 ## Current release-target snapshot
 
-The candidate release target is Proxy **0.4.1**, Runtime **0.2.2-rc.5**, pending qualification and publication. This is not this machine's install state. It bundles Bridge 0.1.12, covered by the whole Proxy archive digest. The dependency is explained in the tutorial. It does not add a fourth Basic line.
+The candidate release target is Proxy **0.4.2**, Runtime **0.2.2-rc.5**, pending qualification and publication. This is not this machine's install state. It bundles Bridge 0.1.13, covered by the whole Proxy archive digest. The dependency is explained in the tutorial. It does not add a fourth Basic line.
 
 Example path shape (`<artifact-sha256>` comes from the signed artifact):
 

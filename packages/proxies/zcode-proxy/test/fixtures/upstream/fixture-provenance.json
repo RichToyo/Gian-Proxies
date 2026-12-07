@@ -3,9 +3,9 @@
   "compatibleRuntimeCommits": [],
   "upstream": {
     "repository": "https://github.com/zai-org/ZCode.git",
-    "commit": "a4b4445141eb7d3b3e99eada9292775383bfc44e",
+    "commit": "fec975905a2abd4c07e35c40d51fa097a2258ec9",
     "entrypointPath": "apps/zcode-cli/packages/bootstrap/src/zcode-protocol-entrypoint.ts",
-    "entrypointSha256": "5211c04dada86ff15c83daf5cd19156da75ffd5f17b213b3e7ad212e053a585b",
+    "entrypointSha256": "4b80842a0d2a070e714a4bbb02c5562d80449168131273786c75b78b9544f570",
     "noticeSha256": "c946abfb46cf3920fefeb756c526620201a3ce29bf84953b540763605b33d9ea",
     "licenseSha256": "606c36baf38b973227273df12a74930e4b4137280eea835c5cd623aa4553c13b"
   },
