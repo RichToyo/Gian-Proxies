@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "io.gian.antigravity",
-  "currentVersion": "0.1.5",
+  "currentVersion": "0.1.7",
   "entries": [
+    {
+      "version": "0.1.7",
+      "firstPublishedAt": "2026-12-08T06:17:22Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-antigravity-v0.1.7",
+          "publishedAt": "2026-12-08T06:17:22Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.7",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.7/gian-proxy-antigravity-0.1.7-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "13598a4d399710297ba70e9351bf71c62225de9f9f33594bd21e6fff1e5617ec",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.7/gian-proxy-antigravity-0.1.7-darwin-arm64.tar.gz",
+            "sha256": "10807b8ece03fc836ed55acaef76bfcfcc0775d7d2973b2097269e157dd29555",
+            "size": 220994
+          },
+          "runtimeDeclaration": {
+            "id": "antigravity-acp",
+            "versions": [
+              "1.5.24"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Add three Agent options for agy's own permissions: Terminal sandbox, Tool permission (Ask, Run sandboxed without asking or Never ask) and Files outside the project. Each starts at Use my agy settings, which passes nothing; an explicit choice runs the chat in an agy started with a private copy of the user's agy settings, and the user's agy settings file is never written. A chat keeps its options and no running chat restarts when they change. Bots and their Workers run in an agy that never asks for approval. agy now runs in a folder of the Proxy's own, so files outside the chat's folder follow the user's agy setting. Reopening a session after Gian closes it no longer reports a conflict. The managed Runtime stays agy 1.5.24. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.7",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.7/packages/proxies/antigravity-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.1.5",
       "firstPublishedAt": "2026-12-07T05:18:59Z",
