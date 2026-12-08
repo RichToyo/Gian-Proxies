@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "io.gian.antigravity",
   "displayName": "Antigravity",
-  "pluginVersion": "0.1.5",
+  "pluginVersion": "0.1.7",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",

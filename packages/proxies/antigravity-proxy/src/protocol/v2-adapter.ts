@@ -12,6 +12,9 @@ import type {
   AntigravityService, ConfigValues, JsonRecord, ProjectionContext,
   ServiceEvent, ServiceSession,
 } from '../contracts.js';
+import {
+  AGY_OPTION_IDS, agyLaunchProfile, agyPermissionOptions, agySettingsFromConfig, splitAgyConfig, type AgyLaunchProfile,
+} from '../core/agy-options.js';
 import { coldModeOption, resolveConfigValues, toGianConfigOptions, validateConfigValues } from '../core/catalog.js';
 import { completeTurnProjection, createProjectionContext, projectSessionUpdate } from '../core/events.js';
 import { parseInputItems, toPromptBlocks, type PromptItem, type PromptSupport } from '../core/input.js';
@@ -65,6 +68,8 @@ interface AttachedSession {
   gianTools?: boolean;
   /** The private stdio channel agy reaches those tools through. */
   relay?: GianStdioRelay;
+  /** The agy process this session runs in (permission options). */
+  launch?: AgyLaunchProfile;
   /** This conversation as replay events: the history loaded at attach (or
    *  inherited by a fork), then every live turn. Serves `session.replay`
    *  and is what a fork copies. */
@@ -112,6 +117,9 @@ export interface AntigravityProtocolV2AdapterOptions {
   now?: () => number;
   /** Test sequencing after a warm helper recheck, before the closed-catalog recheck. */
   afterHelperCheck?: () => Promise<void> | void;
+  /** Offer agy's permission options and pass each session's launch profile
+   *  to the service (the `agy` CLI with a service per agy process). */
+  permissionOptions?: boolean;
 }
 
 interface ColdCatalog {
@@ -193,6 +201,7 @@ export class AntigravityProtocolV2Adapter {
   private readonly catalogTtlMs: number;
   private readonly now: () => number;
   private readonly afterHelperCheck: () => Promise<void> | void;
+  private readonly permissionOptions: boolean;
   private cold: ColdCatalog | null = null;
   /** The mode option the most recent live session reported. */
   private liveMode: SessionConfigOption | null = null;
@@ -219,6 +228,7 @@ export class AntigravityProtocolV2Adapter {
     this.catalogTtlMs = requireCatalogTtl(options.catalogTtlMs);
     this.now = options.now ?? (() => Date.now());
     this.afterHelperCheck = options.afterHelperCheck ?? (() => undefined);
+    this.permissionOptions = options.permissionOptions === true;
     service.setEventSink(event => this.consumeServiceEvent(event));
     service.setAutoAllow?.((sessionId, request) => this.relayToolCall(sessionId, request));
   }
@@ -453,14 +463,18 @@ export class AntigravityProtocolV2Adapter {
     else if ((parent.log?.events.length ?? 0) === 0) anchor = { type: 'empty' };
     else throw new ProtocolError('FORK_BOUNDARY_UNAVAILABLE', 'No finished turn to anchor the Side Chat.');
     const child = this.newAttached(sidechatId, { ...parent.config }, signature);
+    if (parent.launch) child.launch = parent.launch;
     const createdAt = new Date().toISOString();
     this.sessions.set(sidechatId, child);
     try {
       // agy's fork shares the parent's live MCP connections, so the Side
       // Chat keeps the parent's Gian tools (and only those) without a
       // channel of its own; they end when the parent's channel closes.
+      // agy forks only within one process: the Side Chat runs in the
+      // parent's, with the parent's permission options.
       child.record = await this.service.createSession({
         sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: [], forkFromNativeSessionId: parentRecord.nativeSessionId,
+        ...(parent.launch ? { launch: parent.launch } : {}),
       });
     } catch (error) {
       this.sessions.delete(sidechatId);
@@ -507,11 +521,13 @@ export class AntigravityProtocolV2Adapter {
     // both on the parent's admitted endpoint). No parent channel, no tools.
     const relay = await parent.relay?.branch().catch(() => undefined);
     if (relay) child.relay = relay;
+    if (parent.launch) child.launch = parent.launch;
     this.sessions.set(sidechatId, child);
     try {
       child.record = await this.service.createSession({
         sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: relay ? [relay.server] : [],
         nativeSessionId: payload.nativeSessionId, resumeMode: 'resume',
+        ...(parent.launch ? { launch: parent.launch } : {}),
       });
     } catch (error) {
       await relay?.close();
@@ -671,12 +687,15 @@ export class AntigravityProtocolV2Adapter {
       id, streamId: randomUUID(), sequence: 0, config: { ...source.config }, createFingerprint: signature,
       record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
       ...(mcpServers.length ? { gianTools: true } : {}),
+      // agy forks only within one process: the fork runs in its source's.
+      ...(source.launch ? { launch: source.launch } : {}),
     };
     child.log = cloneLog(source.log!, child);
     this.sessions.set(id, child);
     try {
       child.record = await this.service.createSession({
         sessionId: id, cwd: sourceRecord.cwd, mcpServers, forkFromNativeSessionId: sourceRecord.nativeSessionId,
+        ...(source.launch ? { launch: source.launch } : {}),
       });
     } catch (error) {
       this.sessions.delete(id);
@@ -705,11 +724,17 @@ export class AntigravityProtocolV2Adapter {
       else if (option.role === 'approval_mode') specialCatalogs.approvalMode = option.id;
     }
     // Gian 2.2/2.3 uses specialCatalogs, never the legacy wire role field.
-    const configOptions = internalOptions.map(({ role: _role, ...option }) => option);
+    const configOptions = [
+      ...internalOptions.map(({ role: _role, ...option }) => option),
+      // Session options the Proxy applies by choosing the agy process.
+      ...(this.permissionOptions ? agyPermissionOptions() : []),
+    ];
     return {
       // Resolution changes dependent choices, not the underlying advertisement.
       // Native updates (including currentValue) still invalidate the fence.
-      catalogRevision: fingerprint({ native, projection: 'family-thinking-v2' }),
+      catalogRevision: fingerprint({
+        native, projection: 'family-thinking-v2', ...(this.permissionOptions ? { agy: 'permissions-v1' } : {}),
+      }),
       input: [{ type: 'text' }, { type: 'localFile' }, ...(this.promptSupport().image ? [{ type: 'localImage' }] : [])],
       configOptions, specialCatalogs, slashCommands: [],
       actions: this.catalogActions(),
@@ -808,11 +833,13 @@ export class AntigravityProtocolV2Adapter {
     if (params.catalogRevision !== nativeRevision && (coldRevision === null || params.catalogRevision !== coldRevision)) {
       throw new ProtocolError('CONFLICT', 'Catalog changed; refresh its options before resolving.');
     }
-    const sessionConfig = omitClearedModel(native, record(params.sessionConfig) as ConfigValues);
+    const { native: sessionConfig, agy: agyConfig } = this.splitConfig(omitClearedModel(native, record(params.sessionConfig) as ConfigValues));
     const turnConfig = omitClearedModel(native, record(params.turnConfig) as ConfigValues);
+    this.rejectAgyTurnConfig(turnConfig);
     this.validateBinding(native, sessionConfig, 'session', true);
     this.validateBinding(native, turnConfig, 'turn', true);
-    const resolvedSession = resolveConfigValues(native, sessionConfig);
+    agySettingsFromConfig(agyConfig);
+    const resolvedSession = { ...resolveConfigValues(native, sessionConfig), ...withoutCleared(agyConfig) };
     const resolvedTurn = resolveConfigValues(native, turnConfig);
     const catalog = this.catalog(native, { ...sessionConfig, ...turnConfig });
     const sessionDefaults: ConfigValues = {};
@@ -824,6 +851,18 @@ export class AntigravityProtocolV2Adapter {
     return { ...catalog, resolvedDefaults: {
       sessionConfig: { ...sessionDefaults, ...resolvedSession }, turnConfig: { ...turnDefaults, ...resolvedTurn },
     } };
+  }
+
+  /** Session values the Proxy applies by choosing the agy process, apart
+   *  from the ones agy's session takes. Without the options, none. */
+  private splitConfig(values: ConfigValues): { native: ConfigValues; agy: ConfigValues } {
+    return this.permissionOptions ? splitAgyConfig(values) : { native: values, agy: {} };
+  }
+
+  private rejectAgyTurnConfig(values: ConfigValues): void {
+    if (!this.permissionOptions) return;
+    const id = Object.keys(values).find(key => AGY_OPTION_IDS.has(key));
+    if (id) throw new ProtocolError('CONFIG_BINDING_INVALID', `Config option ${id} does not bind to turn.`);
   }
 
   private sessionOptions(session: AttachedSession): SessionConfigOption[] {
@@ -879,7 +918,9 @@ export class AntigravityProtocolV2Adapter {
         && (existing.record.state === 'stale' || existing.record.state === 'closed')
         && native.id === existing.record.nativeSessionId
         && resolve(cwd) === resolve(existing.record.cwd);
-      if (!canReattach) {
+      // A successful Host close ends create idempotency for that stream.
+      // Rotation opens a new native session under the same conversation id.
+      if (!canReattach && !existing.hostClosed) {
         if (existing.record?.state === 'stale') throw new ProtocolError('SESSION_STALE', 'Reattach with the exact native session id before continuing.');
         if (existing.createFingerprint !== signature) throw new ProtocolError('CONFLICT', 'Session id was reused with different creation parameters.');
         return { session: this.snapshot(existing) };
@@ -888,10 +929,11 @@ export class AntigravityProtocolV2Adapter {
       for (const [interactionId, interaction] of this.interactions) {
         if (interaction.sessionId === id) this.interactions.delete(interactionId);
       }
-      this.negotiated = await this.service.initialize();
+      this.negotiated = await this.service.initialize(this.sessionLaunch(params).launch);
     }
     await existing?.relay?.close();
     const admitted = toAcpMcpServers(params.hostServices ?? []);
+    const { config, nativeConfig, launch } = this.sessionLaunch(params);
     let relay: GianStdioRelay | undefined;
     if (admitted.length && !this.negotiated?.agentCapabilities?.mcpCapabilities?.http) {
       if (!this.stdioRelay || !await this.canRelay()) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Runtime did not advertise HTTP MCP.');
@@ -902,14 +944,14 @@ export class AntigravityProtocolV2Adapter {
       throw new ProtocolError('RUNTIME_UNAVAILABLE', SERVICE_CLOSING);
     }
     const session: AttachedSession = {
-      id, streamId: randomUUID(), sequence: 0, config: omitNullKey(record(params.config) as ConfigValues, 'model'),
-      ...(relay ? { relay } : {}), ...(admitted.length ? { gianTools: true } : {}),
+      id, streamId: randomUUID(), sequence: 0, config,
+      ...(relay ? { relay } : {}), ...(admitted.length ? { gianTools: true } : {}), ...(launch ? { launch } : {}),
       createFingerprint: signature, record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
     };
     this.sessions.set(id, session);
     try {
       session.record = await this.service.createSession({
-        sessionId: id, cwd, config: session.config, mcpServers: relay ? [relay.server] : admitted,
+        sessionId: id, cwd, config: nativeConfig, mcpServers: relay ? [relay.server] : admitted, ...(launch ? { launch } : {}),
         // Replay loads the native session so agy streams its history back;
         // otherwise resume, which replays nothing.
         ...(typeof native.id === 'string'
@@ -934,6 +976,20 @@ export class AntigravityProtocolV2Adapter {
       this.outboxes.delete(id);
       throw error;
     }
+  }
+
+  /**
+   * A session's values and the agy process it runs in. A conversation the
+   * Host gives Gian tools to (a bot's own chat or a Worker it started) runs
+   * in the process that never asks; other chats in the process for the
+   * permission options chosen for them. Invalid option values are refused
+   * before anything starts.
+   */
+  private sessionLaunch(params: JsonRecord): { config: ConfigValues; nativeConfig: ConfigValues; launch: AgyLaunchProfile | undefined } {
+    const config = omitNullKey(record(params.config) as ConfigValues, 'model');
+    const { native, agy } = this.splitConfig(config);
+    const bot = toAcpMcpServers(params.hostServices ?? []).length > 0;
+    return { config, nativeConfig: native, launch: this.permissionOptions ? agyLaunchProfile(agy, bot) : undefined };
   }
 
   /** A live session's modes are the modes this agy has; the cold catalog
@@ -1018,6 +1074,7 @@ export class AntigravityProtocolV2Adapter {
 
   private turnConfig(native: SessionConfigOption[], config: ConfigValues): ConfigValues {
     const supplied = omitClearedModel(native, config);
+    this.rejectAgyTurnConfig(supplied);
     this.validateBinding(native, supplied, 'turn');
     const model = toGianConfigOptions(native).find((option) => option.role === 'model');
     if (!model) {
@@ -1154,15 +1211,27 @@ export class AntigravityProtocolV2Adapter {
 
   private onServiceEvent(event: ServiceEvent): void {
     if (event.kind === 'runtime.stopped') {
-      for (const session of this.sessions.values()) void session.relay?.close().catch(() => undefined);
-      if (!event.event.expected || event.event.error) this.emit('runtime.error', undefined, undefined, {
+      const failed = !event.event.expected || event.event.error !== undefined;
+      const error = {
         domainCode: 'RUNTIME_UNAVAILABLE',
         message: event.event.error && event.event.expected
           ? 'Antigravity runtime cleanup failed; resource ownership is uncertain.'
           : 'Antigravity ACP disconnected; active prompt outcomes may be uncertain.',
         retryable: !event.event.expected,
         details: {},
-      });
+      };
+      if (!event.sessionIds) {
+        for (const session of this.sessions.values()) void session.relay?.close().catch(() => undefined);
+        if (failed) this.emit('runtime.error', undefined, undefined, error);
+        return;
+      }
+      // One of several agy processes stopped: only its sessions are affected.
+      for (const id of event.sessionIds) {
+        const session = this.sessions.get(id);
+        if (!session) continue;
+        void session.relay?.close().catch(() => undefined);
+        if (failed && session.record?.state !== 'closed') this.emit('runtime.error', session, undefined, error);
+      }
       return;
     }
     const sessionId = event.kind === 'session.changed' ? event.session.id : event.sessionId;
@@ -1296,6 +1365,11 @@ export class AntigravityProtocolV2Adapter {
 function omitClearedModel(native: SessionConfigOption[], config: ConfigValues): ConfigValues {
   const modelId = toGianConfigOptions(native).find((option) => option.role === 'model')?.id ?? null;
   return omitNullKey(config, modelId);
+}
+
+/** Explicit values only: a cleared one is the default. */
+function withoutCleared(config: ConfigValues): ConfigValues {
+  return Object.fromEntries(Object.entries(config).filter(([, value]) => value !== null));
 }
 
 /** Drop only an explicit clear of the known model id. Other nulls stay invalid. */

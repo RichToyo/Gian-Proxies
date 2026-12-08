@@ -60,6 +60,15 @@ export interface ProxyCatalogItem {
     latestVersion: string | null;
     updateAvailable: boolean;
     source: 'gian-official' | 'giandev' | null;
+    /** When the installed Proxy version was first published, read from the
+     *  signed Catalog's release history (ISO-8601 UTC). People see this day
+     *  ("updated Dec 7") instead of the Proxy's own version number. */
+    installedReleasedAt?: string | null;
+    /** When the Catalog's latest Proxy version was first published. */
+    latestReleasedAt?: string | null;
+    /** The CLI version the latest Proxy installs with (its certified
+     *  Runtime combination); null when it has no managed CLI. */
+    latestRuntimeVersion?: string | null;
   };
   runtime: {
     state: CatalogRuntimeState;
@@ -81,4 +90,19 @@ export interface ProxyCatalogSourceState {
 export interface ProxyCatalogList {
   source: ProxyCatalogSourceState;
   items: ProxyCatalogItem[];
+}
+
+/**
+ * The day a Proxy update was published, in local time: "Dec 7" this year,
+ * "Dec 7, 2025" otherwise. Null for a missing or invalid time. Integrations
+ * show this next to their CLI version; the Proxy version stays internal.
+ */
+export function releaseDayLabel(iso: string | null | undefined, now: Date = new Date()): string | null {
+  if (!iso) return null;
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return null;
+  const date = new Date(time);
+  return date.toLocaleDateString('en-US', date.getFullYear() === now.getFullYear()
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' });
 }

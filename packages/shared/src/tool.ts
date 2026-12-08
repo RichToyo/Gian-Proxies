@@ -38,7 +38,6 @@ export const GIAN_TOOL_METHODS = [
   'queue.remove',
   'queue.clear',
   'queue.send_now',
-  'worktree.create_and_bind',
   'browser.tabs',
   'browser.open',
   'browser.snapshot',
@@ -90,7 +89,6 @@ export const GIAN_TOOL_MUTATION_METHODS = [
   'queue.remove',
   'queue.clear',
   'queue.send_now',
-  'worktree.create_and_bind',
   'browser.open',
   'browser.click',
   'browser.fill',
@@ -407,7 +405,6 @@ export interface GianToolMethodParams {
   'queue.remove': { session_id: string; queue_id: string; expected_queue_revision?: string };
   'queue.clear': { session_id: string; expected_queue_revision?: string };
   'queue.send_now': { session_id: string; expected_queue_revision?: string };
-  'worktree.create_and_bind': { branch: string; base_ref?: string };
   'browser.tabs': Record<string, never>;
   'browser.open': { url: string; tab_id?: string; activate?: boolean };
   'browser.snapshot': { tab_id: string; max_nodes?: number };
@@ -505,15 +502,6 @@ export interface GianToolMethodData {
   'queue.remove': { removed: GianToolQueueEntry } & GianToolQueueReplacement;
   'queue.clear': { removed: GianToolQueueEntry[] } & GianToolQueueReplacement;
   'queue.send_now': GianToolSendQueuedNowReceipt;
-  'worktree.create_and_bind': {
-    session_id: string;
-    workspace_id: string;
-    working_tree_id: string;
-    path: string;
-    branch: string;
-    base_ref: string;
-    created: boolean;
-  };
   'browser.tabs': { revision: number; tabs: GianBrowserTabSnapshot[] };
   'browser.open': { tab: GianBrowserTabSnapshot };
   'browser.snapshot': {
@@ -874,16 +862,6 @@ export function validateGianToolParams<M extends GianToolMethod>(
       exact(input, ['session_id', 'expected_queue_revision'], 'params'); requireId(input, 'session_id');
       optionalString(input['expected_queue_revision'], 'params.expected_queue_revision');
       break;
-    case 'worktree.create_and_bind': {
-      exact(input, ['branch', 'base_ref'], 'params');
-      const branch = string(input['branch'], 'params.branch');
-      if (branch.length > 200) invalid('params.branch must be at most 200 characters');
-      optionalString(input['base_ref'], 'params.base_ref');
-      if (typeof input['base_ref'] === 'string' && input['base_ref'].length > 200) {
-        invalid('params.base_ref must be at most 200 characters');
-      }
-      break;
-    }
     case 'pa.status':
     case 'browser.tabs':
       exact(input, [], 'params');

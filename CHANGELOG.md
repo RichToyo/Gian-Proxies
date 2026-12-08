@@ -1,5 +1,19 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.7 - 2026-12-08
+
+- Antigravity can reopen a conversation after Gian closes its previous session. Starting the next session no longer reports a conflict.
+
+- Three Agent options for agy's own permissions, shown with the Agent's options and when a chat starts: Terminal sandbox (On, Off; `enableTerminalSandbox`), Tool permission (Ask, Run sandboxed without asking, Never ask; `toolPermission` `request-review`, `proceed-in-sandbox`, `always-proceed`) and Files outside the project (Ask, Allow; `allowNonWorkspaceAccess`). Each defaults to "Use my agy settings", which passes nothing. agy's `strict` is not offered: it mostly adds cards for reads in the project, and it can still be set in agy.
+- `agy acp` 1.5.24 reads these once per process and ignores `--settings`. A chat with explicit values runs in its own `agy acp --cli_dir_name <dir>`, whose directory in the Proxy's data folder holds the user's settings with those keys replaced; agy keeps conversations in `~/.gemini/antigravity-cli` whatever that flag says, so history, resume and forks work across processes. The user's agy settings file is only read. The Proxy fails the chat when agy did not take that directory, instead of running it on other settings.
+- Bots and their Workers (sessions with `hostServices`) run in an agy started with `--dangerously-skip-permissions`, so they never raise approval cards, whatever the three options say.
+- One agy process per launch profile: the user's own settings, bots, and each combination of explicit values. A chat keeps its process; changing options affects new chats only and restarts nothing. Forks and Side Chats run in their parent's process. A process stops when its last chat closes, and when one exits only its chats get an error.
+- agy counts its working directory as part of the workspace, and the Host starts the Proxy in `/`, so agy never asked before reading files outside a chat's folder. agy now runs in an empty folder in the Proxy's data folder. Behavior change: with agy's default settings, reading outside the chat's folder now asks.
+- Checked against real agy 1.5.24 in a throwaway HOME with a scripted model gateway, driven like the Host and checked by the Host's protocol validator (40 checks): Never ask runs a command outside the sandbox with no approval request, Ask raises one, Files outside the project Allow reads with no request where the default asks, and a bot's chat and Side Chat raise none while the user's chats use the user's settings.
+- Runtime unchanged: agy 1.5.24.
+
+Exact-artifact hosted qualification and publication remain required.
+
 ## Gian tools batch - 2026-12-06
 
 Bots and their Workers need the Gian tools, which the Host attaches to a conversation as its own Streamable HTTP MCP server (`hostServices`) only when the Proxy declares `integration.mcp.streamableHttp`. Until now bots worked only on Claude and Codex. This batch gives them the Gian tools on Kimi, DeepSeek Harness, Grok, ZCode and Antigravity. No managed Runtime changes.

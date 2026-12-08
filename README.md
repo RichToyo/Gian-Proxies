@@ -25,7 +25,7 @@ by `pnpm build` builds the standalone product. No Provider credentials are neede
 
 `release-selection.json` explicitly selects the Proxies to build, qualify and
 publish, plus the signed base Catalog repository and tag. The current pin is
-`RichToyo/Gian-Proxies` at the already published `catalog-v1.49.0`.
+`RichToyo/Gian-Proxies` at the already published `catalog-v1.81.0`.
 Publication stays on `RichToyo/Gian-Proxies`. The base is verified against the
 existing pinned key; its artifact URLs, digests and certificate stay as signed.
 Unselected Proxies retain their complete immutable executable and certificate
@@ -36,11 +36,8 @@ has complete Catalog source, and matches actual PASS-qualified artifacts and
 shipping metadata. A failed or NOT_RUN qualification cannot admit an addition.
 Update the selection in GianDev before exporting source.
 
-This batch selects Claude Proxy 0.3.18 with Claude Code 2.1.314. It prevents
-repeated conversation usage updates from terminating a session. All other
-Proxies keep their complete base tuples and are not rebuilt or republished.
-The new archive must qualify before the next signed Catalog can replace the
-Claude tuple.
+This batch selects Antigravity Proxy 0.1.7 with Antigravity CLI 1.5.24.
+The signed base supplies every other Proxy.
 
 1. Dispatch **Qualify Proxy Artifacts** on main. The hosted macOS ARM64 workflow
    audits production dependencies, verifies source provenance, compiles, exercises Proxy contracts with fake

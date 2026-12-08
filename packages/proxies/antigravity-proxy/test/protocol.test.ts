@@ -1669,6 +1669,26 @@ test('what a closing session emits reaches the Host before the close response, a
   assert.deepEqual(h.order.slice(response + 1), []);
 });
 
+test('after Host close, the same conversation can start fresh in the same or a new workspace', async () => {
+  for (const cwd of ['/tmp/project', '/tmp']) {
+    const service = new SlowCloseService();
+    const h = await validatedHost(service);
+    const create = { sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+    const first = resultSchemas['session.create'].parse(await h.send('session.create', create)).session;
+    await h.send('session.close', { sessionId: 'a', streamId: first.streamId });
+    const next = resultSchemas['session.create'].parse(await h.send('session.create', {
+      ...create, workspace: { cwd, roots: [cwd] },
+    })).session;
+    assert.notEqual(next.streamId, first.streamId);
+    assert.equal(service.closeCalls, 1);
+    assert.equal(service.creates, 2);
+    assert.equal(service.lastCreate?.nativeSessionId, undefined);
+    assert.equal(service.lastCreate?.cwd, cwd);
+    await h.send('turn.start', { sessionId: 'a', streamId: next.streamId, turnId: 't2',
+      input: [{ type: 'text', text: 'continue' }], config: {} });
+  }
+});
+
 test('Force recover: a live session created again while its close is in flight is taken over on a new stream', async () => {
   const service = new SlowCloseService();
   const h = await validatedHost(service);
@@ -1933,4 +1953,122 @@ test('Side Chat forks an idle parent privately, stays out of its history, closes
   await assert.rejects(afterClose.adapter.handle(request('sidechat.resume', {
     sidechatId: 'side-1', parentSessionId: 'parent', resumeRef: side.resumeRef,
   })), /already closed/);
+});
+
+const AGY_OPTION_IDS = ['agy_terminal_sandbox', 'agy_tool_permission', 'agy_outside_files'];
+
+test('agy permission options: offered as session options, resolved, and turned into the session\'s agy process', async (t) => {
+  const cli = await cliDouble(modelsDocument([
+    { id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' },
+    { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
+  ]));
+  t.after(() => cli.dispose());
+  const service = new FakeService();
+  service.loadSession = true;
+  service.fork = true;
+  const host = new HostProtocolValidator({ pluginId: 'io.gian.antigravity', processScope: 'shared' });
+  const notifications: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const adapter = new AntigravityProtocolV2Adapter(service, '0.0.1', (method, params) => {
+    host.acceptLine(JSON.stringify({ jsonrpc: '2.0', method, params }));
+    notifications.push({ method, params });
+  }, { ...cli.options, permissionOptions: true });
+  t.after(() => adapter.close());
+  const send = async (method: string, params: Record<string, unknown>) => {
+    const input = request(method, params);
+    host.registerRequest(input);
+    let output: unknown;
+    let failure: unknown;
+    await adapter.dispatch(input, (result, error) => {
+      failure = error;
+      host.acceptLine(JSON.stringify({ jsonrpc: '2.0', id: input.id, ...(error ? { error: { code: -32000, message: 'x' } } : { result }) }));
+      output = result;
+    });
+    if (failure) throw failure;
+    return output;
+  };
+  await send('initialize', { protocol: { name: 'gian.proxy', versions: ['2.3'] }, host: { name: 'Gian', version: '0.7.2' } });
+  const cold = resultSchemas['catalog.list'].parse(await send('catalog.list', {}));
+  assert.deepEqual(cold.configOptions.map(option => option.id), ['model', 'thinking', 'mode', ...AGY_OPTION_IDS]);
+  for (const option of cold.configOptions.filter(item => AGY_OPTION_IDS.includes(item.id))) {
+    assert.equal(option.binding, 'session');
+    assert.equal(option.defaultValue, 'agy-settings');
+  }
+  const resolved = resultSchemas['catalog.resolve'].parse(await send('catalog.resolve', {
+    catalogRevision: cold.catalogRevision,
+    sessionConfig: { agy_tool_permission: 'always-proceed', agy_outside_files: null },
+    turnConfig: { model: 'gemini-3.8-flash', thinking: 'low' },
+  }));
+  assert.deepEqual(
+    Object.fromEntries(AGY_OPTION_IDS.map(id => [id, resolved.resolvedDefaults?.sessionConfig?.[id]])),
+    { agy_terminal_sandbox: 'agy-settings', agy_tool_permission: 'always-proceed', agy_outside_files: 'agy-settings' },
+  );
+  // Requests a Host would not send reach the adapter directly.
+  await assert.rejects(adapter.handle(request('catalog.resolve', {
+    catalogRevision: cold.catalogRevision, sessionConfig: {}, turnConfig: { agy_tool_permission: 'always-proceed' },
+  })), (error: unknown) => error instanceof ProtocolError && error.domainCode === 'CONFIG_BINDING_INVALID');
+  await assert.rejects(adapter.handle(request('catalog.resolve', {
+    catalogRevision: cold.catalogRevision, sessionConfig: { agy_tool_permission: 'strict' }, turnConfig: {},
+  })), (error: unknown) => (error as { domainCode?: string }).domainCode === 'CONFIG_VALUE_INVALID');
+
+  // A user's chat runs with exactly its explicit choices; agy's session never sees them.
+  const config = { agy_terminal_sandbox: 'agy-settings', agy_tool_permission: 'request-review', agy_outside_files: 'allow' };
+  const user = resultSchemas['session.create'].parse(await send('session.create', {
+    sessionId: 'user', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config,
+  })).session;
+  assert.deepEqual(service.lastCreate?.launch, { settings: { toolPermission: 'request-review', allowNonWorkspaceAccess: true } });
+  assert.deepEqual(service.lastCreate?.config, {});
+  assert.deepEqual(user.sessionConfig, config);
+  // Default options: the plain process.
+  await send('session.create', { sessionId: 'plain', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} });
+  assert.deepEqual(service.lastCreate?.launch, {});
+  // A bot's conversation (the Host gives it Gian tools) never asks, whatever was chosen.
+  const bot = resultSchemas['session.create'].parse(await send('session.create', {
+    sessionId: 'bot', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config, hostServices: gianTools(),
+  })).session;
+  assert.deepEqual(service.lastCreate?.launch, { neverAsk: true });
+  await assert.rejects(adapter.handle(request('session.create', {
+    sessionId: 'bad', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: { agy_tool_permission: 'strict' },
+  })), (error: unknown) => (error as { domainCode?: string }).domainCode === 'CONFIG_VALUE_INVALID');
+  assert.equal(service.sessions.has('bad'), false);
+  await assert.rejects(adapter.handle(request('turn.start', {
+    sessionId: 'user', streamId: user.streamId, turnId: 'x', input: [{ type: 'text', text: 'hi' }],
+    config: { agy_tool_permission: 'always-proceed' },
+  })), (error: unknown) => error instanceof ProtocolError && error.domainCode === 'CONFIG_BINDING_INVALID');
+
+  // Forks and Side Chats run in their source's agy process.
+  await send('turn.start', { sessionId: 'user', streamId: user.streamId, turnId: 't1', input: [{ type: 'text', text: 'hi' }], config: {} });
+  service.getSession('user').state = 'idle';
+  service.getSession('user').activeTurnId = null;
+  service.sink({ kind: 'turn.completed', sessionId: 'user', turnId: 't1', response: { stopReason: 'end_turn' } });
+  await send('session.fork', { sourceSessionId: 'user', sourceStreamId: user.streamId, sessionId: 'fork', anchor: { type: 'head' } });
+  assert.deepEqual(service.lastCreate?.launch, { settings: { toolPermission: 'request-review', allowNonWorkspaceAccess: true } });
+  const side = resultSchemas['sidechat.create'].parse(await send('sidechat.create', {
+    parentSessionId: 'bot', parentStreamId: bot.streamId, sidechatId: 'side',
+  })).sidechat;
+  assert.deepEqual(service.lastCreate?.launch, { neverAsk: true });
+  await send('sidechat.close', { sidechatId: 'side', streamId: side.streamId, resumeRef: side.resumeRef });
+
+  // One stopped agy process: only its sessions hear of it.
+  const before = notifications.length;
+  service.getSession('bot').state = 'stale';
+  service.sink({ kind: 'session.changed', session: service.getSession('bot') });
+  service.sink({ kind: 'runtime.stopped', event: { code: 1, signal: null, expected: false }, sessionIds: ['bot', 'side'] });
+  const errors = notifications.slice(before).filter(item => item.method === 'runtime.error');
+  assert.deepEqual(errors.map(item => item.params.sessionId), ['bot']);
+  service.sink({ kind: 'runtime.stopped', event: { code: null, signal: null, expected: true }, sessionIds: ['user', 'fork'] });
+  assert.equal(notifications.slice(before).filter(item => item.method === 'runtime.error').length, 1, 'an expected stop is not an error');
+});
+
+test('without permission options the agy option ids stay unknown and no process profile is passed', async () => {
+  const f = await fixture();
+  // agy's session validates them (and refuses unknown ids).
+  await f.adapter.handle(request('session.create', {
+    sessionId: 'a', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: { agy_tool_permission: 'always-proceed' },
+  }));
+  assert.deepEqual(f.service.lastCreate?.config, { agy_tool_permission: 'always-proceed' });
+  assert.equal(f.service.lastCreate?.launch, undefined);
+  await f.create('b');
+  assert.equal(f.service.lastCreate?.launch, undefined);
+  const catalog = f.adapter['catalog']([]) as { configOptions: Array<{ id: string }> };
+  assert.equal(catalog.configOptions.some(option => AGY_OPTION_IDS.includes(option.id)), false);
 });

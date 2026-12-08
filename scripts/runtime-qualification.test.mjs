@@ -20,16 +20,15 @@ test('the real standalone verifier imports without Host and retains the package-
   assert.ok(existsSync(new URL('./build-antigravity-runtime.mjs', builderUrl)));
 });
 
-test('the Gian tools batch selects Kimi, DeepSeek Harness, Grok, ZCode and Antigravity on signed RichToyo Catalog 80', () => {
+test('the Antigravity 0.1.7 batch selects only Antigravity on signed RichToyo Catalog 81', () => {
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
-  const providers = ['kimi', 'dsh', 'grok', 'zcode', 'antigravity'];
-  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.80.0' });
+  const providers = ['antigravity'];
+  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.81.0' });
   const selected = selectReleaseDefinitions(proxyDefinitions, selection);
   assert.deepEqual(selected.map(item => item.id), providers);
   assert.deepEqual(selectRuntimeProviders(providers), providers);
-  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.5.4', '0.4.2', '0.4.2', '0.5.1', '0.1.5']);
-  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions),
-    [['2.8.1'], ['0.2.2-rc.5'], ['1.0.98'], ['0.17.1'], ['1.5.24']]);
+  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.1.7']);
+  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions), [['1.5.24']]);
   for (const id of ['claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode', 'antigravity']) assert.ok(proxyDefinitions.some(item => item.id === id));
 });
 
@@ -50,7 +49,7 @@ test('Runtime publication derives its URL and preserves actual candidate digest/
   } };
   const result = withPublishedRuntimeAsset(candidate);
   const repository = standalone ? 'RichToyo/Gian-Proxies' : 'RichToyo/Gian';
-  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.1.5/runtime-fixture.tar.gz`);
+  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.1.7/runtime-fixture.tar.gz`);
   assert.equal(result.asset.publish, true);
   assert.equal(result.asset.sha256, candidate.asset.sha256);
   assert.equal(result.asset.size, candidate.asset.size);

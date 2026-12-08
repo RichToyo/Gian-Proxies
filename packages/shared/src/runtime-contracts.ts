@@ -121,6 +121,7 @@ export function isSession(value: unknown): value is Session {
     && isOneOf(value.type, ['coding', 'subtask', 'manager'])
     && isNullableString(value.task_id)
     && isNullableString(value.workspace_id)
+    && isOptional(value, 'quiet_for_owner', entry => typeof entry === 'boolean')
     && isOptional(value, 'created_by_actor_kind', entry => (
       entry === null || isOneOf(entry, ['internal_session', 'external_controller'])
     ))

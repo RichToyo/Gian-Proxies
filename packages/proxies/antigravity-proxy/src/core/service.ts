@@ -590,6 +590,13 @@ export class AntigravityProxyService implements AntigravityService {
     }
   }
 
+  /** Stops the agy process when no session is attached to it (after a
+   *  failed attach). A later create starts it again. */
+  async releaseIdle(): Promise<void> {
+    if (this.admissionClosed || this.liveCount() > 0) return;
+    await this.stopRuntime();
+  }
+
   async listNativeSessions(params?: ListSessionsRequest): Promise<ListSessionsResponse> {
     this.assertAdmitting();
     await this.ensureRuntime();

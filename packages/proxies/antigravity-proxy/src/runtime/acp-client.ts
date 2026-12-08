@@ -28,6 +28,7 @@ import type {
   PermissionHandler,
   RuntimeStopped,
 } from '../contracts.js';
+import type { AgyLaunchProfile } from '../core/agy-options.js';
 import {
   AntigravityCleanupError,
   AntigravityRuntimeError,
@@ -74,6 +75,10 @@ export interface AntigravityAcpClientOptions {
   gracefulStopMs?: number;
   onCleanupDiagnostic?: (diagnostic: AntigravityProcessCleanupDiagnostic) => void;
   transportFactory?: AntigravityTransportFactory;
+  /** How every process of this client is started (`agy acp` only). */
+  launch?: AgyLaunchProfile;
+  /** Where the settings files of launch profiles are kept. */
+  laneRoot?: string;
 }
 
 interface ActiveCall {
@@ -120,6 +125,8 @@ export class AntigravityAcpClient implements AntigravityRuntimeClient {
   private readonly gracefulStopMs: number;
   private readonly onCleanupDiagnostic: AntigravityAcpClientOptions['onCleanupDiagnostic'];
   private readonly transportFactory: AntigravityTransportFactory | undefined;
+  private readonly launch: AgyLaunchProfile | undefined;
+  private readonly laneRoot: string | undefined;
   private readonly emitter = new EventEmitter<{
     sessionUpdate: [SessionNotification];
     runtimeStopped: [RuntimeStopped];
@@ -154,6 +161,8 @@ export class AntigravityAcpClient implements AntigravityRuntimeClient {
     this.gracefulStopMs = positiveMs(options.gracefulStopMs, DEFAULT_GRACEFUL_STOP_MS, 'gracefulStopMs');
     this.onCleanupDiagnostic = options.onCleanupDiagnostic;
     this.transportFactory = options.transportFactory;
+    this.launch = options.launch;
+    this.laneRoot = options.laneRoot;
   }
 
   get negotiated(): InitializeResponse | null {
@@ -350,6 +359,8 @@ export class AntigravityAcpClient implements AntigravityRuntimeClient {
         env: this.envOverlay,
         gracefulStopMs: this.gracefulStopMs,
         ...(this.onCleanupDiagnostic ? { onCleanupDiagnostic: this.onCleanupDiagnostic } : {}),
+        ...(this.launch ? { launch: this.launch } : {}),
+        ...(this.laneRoot ? { laneRoot: this.laneRoot } : {}),
       });
     const transport: AntigravityAcpTransport = {
       generation,
@@ -383,6 +394,7 @@ export class AntigravityAcpClient implements AntigravityRuntimeClient {
         `Unsupported Antigravity ACP protocol version ${String(response.protocolVersion)}.`,
       );
     }
+    await opened.confirmLaunch?.();
     if (!this.generationIsCurrent(generation)) {
       throw new AntigravityRuntimeError('Antigravity ACP start was cancelled.');
     }

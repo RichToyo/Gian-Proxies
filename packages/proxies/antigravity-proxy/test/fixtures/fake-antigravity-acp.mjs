@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Tests exec this file with an absolute process.execPath. The .par/.exe entry is a shell wrapper.
 import { spawn } from 'node:child_process';
-import { accessSync, appendFileSync, constants, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const env = process.env;
@@ -39,6 +40,16 @@ function spawnDescendant() {
 }
 
 writeReport('FAKE_AGY_PID', String(process.pid));
+
+// `agy acp` 1.5.24 reads settings.json from `--cli_dir_name <dir>` (relative
+// to ~/.gemini/antigravity-cli) and writes its log there, named by pid.
+const cliDirAt = process.argv.indexOf('--cli_dir_name');
+if (cliDirAt >= 0 && env.FAKE_AGY_IGNORE_CLI_DIR !== '1') {
+  const dir = join(env.HOME ?? '', '.gemini', 'antigravity-cli', process.argv[cliDirAt + 1] ?? '');
+  mkdirSync(join(dir, 'log'), { recursive: true });
+  writeFileSync(join(dir, 'log', `fake-${process.pid}.log`), 'started\n');
+  writeReport('FAKE_AGY_SETTINGS_REPORT', readFileSync(join(dir, 'settings.json'), 'utf8'));
+}
 
 if (env.FAKE_AGY_REQUIRE_HARNESS === '1') {
   const harness = env.ANTIGRAVITY_HARNESS_PATH ?? '';

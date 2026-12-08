@@ -285,6 +285,8 @@ export interface Session {
    *  ON DELETE SET NULL) — such sessions surface in the Sessions rail's
    *  Unfiled group and can no longer run turns. */
   workspace_id: string | null;
+  /** Host attention policy, including the bots-off exception for assigned Workers. */
+  quiet_for_owner?: boolean;
   /** Stable Tool actor that directly created this Session. Null/absent for
    * UI, forked, legacy, and unauthenticated local creation. */
   created_by_actor_kind?: 'internal_session' | 'external_controller' | null;
@@ -370,13 +372,12 @@ export interface Session {
   /** Absolute path to the live worktree dir. Null when not in worktree mode
    *  OR when the worktree was removed (merged/discarded). */
   worktree_path: string | null;
-  /** Latest view-level worktree path requested by the Gian Tool or detected
-   *  from direct Agent `git worktree add` command evidence. Tool requests open
-   *  immediately; direct detections require post-Turn user confirmation.
+  /** Latest detected worktree path. Direct Agent `git worktree add` detections
+   *  require post-Turn user confirmation.
    *  Execution stays put. Optional for hosts predating migration 040. */
   detected_worktree_path?: string | null;
-  /** Trusted source of the latest view-level worktree request. Tool requests
-   *  open immediately; direct Agent detection requires user confirmation. */
+  /** Source of the latest view-level worktree request. Older Hosts also
+   *  persisted requests from the Gian Tool. */
   detected_worktree_source?: 'agent' | 'gian_tool' | null;
   detected_worktree_revision?: number;
   /** Branch name, e.g. 'worktree/abc123' (or legacy 'gian/abc123' from
@@ -632,7 +633,6 @@ export type KeymapCommand =
   | 'app.quickSwitcher'
   | 'app.settings'
   | 'session.new'
-  | 'task.new'
   | 'layout.toggleSidebar'
   | 'layout.togglePanel2'
   | 'layout.togglePanel3'
@@ -658,7 +658,6 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
   'app.quickSwitcher',
   'app.settings',
   'session.new',
-  'task.new',
   'layout.toggleSidebar',
   'layout.togglePanel2',
   'layout.togglePanel3',
@@ -692,7 +691,6 @@ export const DEFAULT_KEYMAP_BINDINGS: Readonly<Partial<Record<KeymapCommand, str
   'app.quickSwitcher': 'mod+k',
   'app.settings': 'mod+,',
   'session.new': 'mod+n',
-  'task.new': 'mod+shift+n',
   'layout.toggleSidebar': 'mod+b',
   'layout.togglePanel2': 'mod+j',
   'layout.togglePanel3': 'mod+alt+b',

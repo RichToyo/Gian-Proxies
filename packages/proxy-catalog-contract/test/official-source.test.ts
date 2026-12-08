@@ -298,5 +298,5 @@ test('Antigravity source follows its Manifest and has complete docs without inve
   assert.equal(plugin.entry.channels.stable.manifest, undefined);
   assert.equal(plugin.entry.channels.stable.combination, undefined);
   for (const document of Object.values(plugin.documents)) assert.ok(document.byteLength > 0);
-  assert.match(Buffer.from(plugin.documents.overview).toString('utf8'), /not a successful/);
+  assert.match(Buffer.from(plugin.documents.overview).toString('utf8'), /hosted qualification and the signed Catalog/);
 });

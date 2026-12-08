@@ -251,7 +251,7 @@ export interface WorkspaceGitUpdatedMessage {
   type: 'workspace:git-updated';
   workspace_id: string;
   /** Free-form reason — shown in dev console when debugging refresh storms. */
-  reason: 'fetch' | 'branch-created' | 'merge' | 'drop' | 'session-deleted' | 'worktree-detected' | 'worktree-created';
+  reason: 'fetch' | 'branch-created' | 'merge' | 'drop' | 'session-deleted' | 'worktree-detected';
 }
 
 /**
