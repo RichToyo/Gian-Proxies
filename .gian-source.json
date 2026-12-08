@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "ef61fa35e65f418fcd2abe1c7509ffdf4cd1f7ca",
+  "sourceCommit": "ea03cf178e8e4dd34fa8df55cc63cbb23dd9b1e4",
   "workingTree": false,
   "externalPackages": [
     {
@@ -416,7 +416,7 @@
     {
       "source": "catalog/proxy-information/evidence/current-combinations.json",
       "path": "catalog/proxy-information/evidence/current-combinations.json",
-      "sha256": "b32b07096746d5d91be71961405f0eab0be0a88865f9bd9da647d33d6093b745"
+      "sha256": "b1bbc86a5a9af6adb07ed8363b9ba61518f8d15914d974c13e84e66453f9fb95"
     },
     {
       "source": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -506,7 +506,7 @@
     {
       "source": "catalog/proxy-information/project.test.mjs",
       "path": "catalog/proxy-information/project.test.mjs",
-      "sha256": "f0550a796b22b977eec43d83ad8445beda37f53957af2f4e7c817c9cc107ab18"
+      "sha256": "5f1870c6b603d5e43d66d31f164888e6d6920b23a32268f42a53e19d23e2f294"
     },
     {
       "source": "catalog/proxy-information/validate.mjs",
@@ -546,7 +546,7 @@
     {
       "source": "delivery/proxies/CHANGELOG.md",
       "path": "CHANGELOG.md",
-      "sha256": "ef12d1eddc582a06fa9419c43a2c520953cdeabcd5794a2d3b1df72084c535ca"
+      "sha256": "a5315a44cac4f55e9f94aa6b0508dabe9b5784ee04a3682494f49b2aa84131a1"
     },
     {
       "source": "delivery/proxies/README.md",
@@ -3938,7 +3938,7 @@
     {
       "path": "catalog/proxy-information/evidence/current-combinations.json",
       "mode": 420,
-      "sha256": "b32b07096746d5d91be71961405f0eab0be0a88865f9bd9da647d33d6093b745"
+      "sha256": "b1bbc86a5a9af6adb07ed8363b9ba61518f8d15914d974c13e84e66453f9fb95"
     },
     {
       "path": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -4033,7 +4033,7 @@
     {
       "path": "catalog/proxy-information/project.test.mjs",
       "mode": 420,
-      "sha256": "f0550a796b22b977eec43d83ad8445beda37f53957af2f4e7c817c9cc107ab18"
+      "sha256": "5f1870c6b603d5e43d66d31f164888e6d6920b23a32268f42a53e19d23e2f294"
     },
     {
       "path": "catalog/proxy-information/README.md",
@@ -4048,7 +4048,7 @@
     {
       "path": "CHANGELOG.md",
       "mode": 420,
-      "sha256": "ef12d1eddc582a06fa9419c43a2c520953cdeabcd5794a2d3b1df72084c535ca"
+      "sha256": "a5315a44cac4f55e9f94aa6b0508dabe9b5784ee04a3682494f49b2aa84131a1"
     },
     {
       "path": "LICENSE",

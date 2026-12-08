@@ -1,5 +1,9 @@
 # Gian Proxies Changelog
 
+## Catalog 83
+
+- Catalog 83 selects Antigravity 0.1.7. Catalog 82 was tagged, but its documentation check failed before signing. It was never published.
+
 ## Antigravity Proxy 0.1.7 - 2026-12-08
 
 - Antigravity can reopen a conversation after Gian closes its previous session. Starting the next session no longer reports a conflict.
