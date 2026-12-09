@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "87a8c5d448691376d2352ce2d50cb3116d9f9b16",
+  "sourceCommit": "f0a589286062746fa1de8a9d717eb4413f391a60",
   "workingTree": false,
   "externalPackages": [
     {
@@ -551,7 +551,7 @@
     {
       "source": "delivery/proxies/README.md",
       "path": "README.md",
-      "sha256": "6727e92fcca8366b9fb4bd09594c11b1490f37a00af627996495c7ae38a62d02"
+      "sha256": "9f843f7ab4ed712999a96b9cbdd19a8431c225eb071f1058940cbc00ecba67a5"
     },
     {
       "source": "delivery/proxies/protocol-package.json",
@@ -581,7 +581,7 @@
     {
       "source": "delivery/proxies/scripts/grok-native-comparison.mjs",
       "path": "scripts/grok-native-comparison.mjs",
-      "sha256": "03c06391ba71c8ba1086e4a4998ae0ca353160eeeae5c36b8f5ec4149262d91e"
+      "sha256": "2cc2b17302ac47af2315b8b1b72b9a75870d268baa429baaabf3e2a87cdd9b15"
     },
     {
       "source": "delivery/proxies/scripts/protocol-dependency.mjs",
@@ -1051,7 +1051,7 @@
     {
       "source": "packages/proxies/cc-proxy/src/runtime/prompt-cache.ts",
       "path": "packages/proxies/cc-proxy/src/runtime/prompt-cache.ts",
-      "sha256": "bd60e5ca04118fa3c9b43a8a8d496ee38c48ba67d4a36e6e1df36cc4caa69f98"
+      "sha256": "340ada544fb3646096647b638b530282ae4bebe9d4ab86d93ff419a70a5b64a3"
     },
     {
       "source": "packages/proxies/cc-proxy/src/runtime/types.ts",
@@ -4523,7 +4523,7 @@
     {
       "path": "packages/proxies/cc-proxy/src/runtime/prompt-cache.ts",
       "mode": 420,
-      "sha256": "bd60e5ca04118fa3c9b43a8a8d496ee38c48ba67d4a36e6e1df36cc4caa69f98"
+      "sha256": "340ada544fb3646096647b638b530282ae4bebe9d4ab86d93ff419a70a5b64a3"
     },
     {
       "path": "packages/proxies/cc-proxy/src/runtime/types.ts",
@@ -6928,7 +6928,7 @@
     {
       "path": "README.md",
       "mode": 420,
-      "sha256": "6727e92fcca8366b9fb4bd09594c11b1490f37a00af627996495c7ae38a62d02"
+      "sha256": "9f843f7ab4ed712999a96b9cbdd19a8431c225eb071f1058940cbc00ecba67a5"
     },
     {
       "path": "release-selection.json",
@@ -7003,7 +7003,7 @@
     {
       "path": "scripts/grok-native-comparison.mjs",
       "mode": 420,
-      "sha256": "03c06391ba71c8ba1086e4a4998ae0ca353160eeeae5c36b8f5ec4149262d91e"
+      "sha256": "2cc2b17302ac47af2315b8b1b72b9a75870d268baa429baaabf3e2a87cdd9b15"
     },
     {
       "path": "scripts/media-review.json",

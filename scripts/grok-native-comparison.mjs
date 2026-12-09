@@ -5,9 +5,11 @@ import { chmod, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { upstreamRuntimeCandidates } from './build-managed-runtime-candidates.mjs';
+
 const versions = [
-  { version: '1.0.89', sha256: 'f149e6ad81339491f8d6e0c5fd712f2813042c0dfbb595c28d5767e4567c17a1', size: 190386368 },
-  { version: '1.0.92', sha256: '8b5f67b24f2cc9a4341d8e2eb7f67e3228d7d647ed04752a4f932f7133e5ab08', size: 190640272 },
+  { version: '1.0.98', sha256: '24f2280ab78d679b0cee09d3714845ca466034f8a8ec95b061f33ba12b7c3351', size: 192034928 },
+  upstreamRuntimeCandidates.grok,
 ];
 const root = await mkdtemp(join(tmpdir(), 'gian-grok-compare-'));
 async function inspect(item) {

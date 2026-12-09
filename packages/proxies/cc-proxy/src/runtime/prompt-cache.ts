@@ -1,5 +1,3 @@
-import type { NativeContextSample } from '@gian/proxy-protocol';
-
 /** Default stays provider-managed until a matched tariff/retention pilot. */
 export function claudeLaunchEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const direct = !env.ANTHROPIC_BASE_URL || env.ANTHROPIC_BASE_URL.replace(/\/$/, '') === 'https://api.anthropic.com';
@@ -12,7 +10,7 @@ export function claudeLaunchEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 export function nativeContextSample(nativeId: string, requestId: string, used: number,
-  creation: Record<string, unknown>, observedAt: number): NativeContextSample {
+  creation: Record<string, unknown>, observedAt: number) {
   const hour = creation.ephemeral_1h_input_tokens;
   const short = creation.ephemeral_5m_input_tokens;
   const wrote = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
