@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "grok",
-  "currentVersion": "0.4.2",
+  "currentVersion": "0.4.3",
   "entries": [
+    {
+      "version": "0.4.3",
+      "firstPublishedAt": "2026-12-09T19:58:58Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-grok-v0.4.3",
+          "publishedAt": "2026-12-09T19:58:58Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.3",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.4.3/gian-proxy-grok-0.4.3-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "f9ae0ef38b7c02406dcd65b34c035fa16ed9b70f97a75dcd9b7ecd6011e1f892",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.4.3/gian-proxy-grok-0.4.3-darwin-arm64.tar.gz",
+            "sha256": "51e25138bc969569a3a8ac0162658e51e87ce21a7e74b1df10ee7fdf460390ff",
+            "size": 230336
+          },
+          "runtimeDeclaration": {
+            "id": "grok",
+            "versions": [
+              "1.0.109"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give bots and their Workers Gian tools on the real Grok CLI: the Proxy accepts the Gian server as Grok lists it and, for every session, turns off each MCP server Grok would load from its own config, imported configs or plugins. Plain Grok conversations no longer reach MCP servers from the user's Grok config either. Upgrade the managed Grok CLI Runtime from 1.0.98 to 1.0.109 with independently verified official binary bytes. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.3",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-grok-v0.4.3/packages/proxies/grok-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.2",
       "firstPublishedAt": "2026-12-07T05:18:46Z",

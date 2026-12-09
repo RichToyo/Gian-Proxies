@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.2**, Runtime **1.0.98**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.4.3**, Runtime **1.0.109**. These are distribution targets, not this machine's installed state.
+
+## 0.4.3
+
+First published: 2026-12-09T19:58:58Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.3): 2026-12-09T19:58:58Z.
+- CLI: 1.0.109 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Give bots and their Workers Gian tools on the real Grok CLI: the Proxy accepts the Gian server as Grok lists it and, for every session, turns off each MCP server Grok would load from its own config, imported configs or plugins. Plain Grok conversations no longer reach MCP servers from the user's Grok config either. Upgrade the managed Grok CLI Runtime from 1.0.98 to 1.0.109 with independently verified official binary bytes. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.4.3) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-grok-v0.4.3/packages/proxies/grok-proxy/README.md)
 
 ## 0.4.2
 

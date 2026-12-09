@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "f0a589286062746fa1de8a9d717eb4413f391a60",
+  "sourceCommit": "2014e8677c5fc8bd03a313e7773dd81dedff5195",
   "workingTree": false,
   "externalPackages": [
     {
@@ -356,12 +356,12 @@
     {
       "source": "catalog/proxy-information/claude/changelog.json",
       "path": "catalog/proxy-information/claude/changelog.json",
-      "sha256": "44eeaa35c62b1aa738320579223e6f3685a75619669f0c3b275445d19d80672d"
+      "sha256": "09ca022ea748e3bb7879661e80a7370f9d850bff592c58bf58e7d16614d856bd"
     },
     {
       "source": "catalog/proxy-information/claude/changelog.md",
       "path": "catalog/proxy-information/claude/changelog.md",
-      "sha256": "1c6de574f0ffec69d1a3fdaacd834e06cd634bbb75e4f2289e185e2870a0ced4"
+      "sha256": "c500e7da325ca707e027de1f111868bab635da4f6c7f3464b362e92e98f40d49"
     },
     {
       "source": "catalog/proxy-information/claude/tutorial.md",
@@ -376,17 +376,17 @@
     {
       "source": "catalog/proxy-information/codex/changelog.json",
       "path": "catalog/proxy-information/codex/changelog.json",
-      "sha256": "843ec2e56340b9bb605066a1f046caa848144f2b22599115fb89c8cfdfe128a7"
+      "sha256": "04aa8b03d393091d9fa168b8442159e27d92420a18bd2911bbd508b5c4c9f36a"
     },
     {
       "source": "catalog/proxy-information/codex/changelog.md",
       "path": "catalog/proxy-information/codex/changelog.md",
-      "sha256": "6fb22580d9c1a453ae152fa8b78dc6046bc2c30afa2efb0de7cf3470aa4a9c8a"
+      "sha256": "8b9383c1f62bf4b563fb4223531afa140df02ac5c4531eca46655adacd88a61e"
     },
     {
       "source": "catalog/proxy-information/codex/tutorial.md",
       "path": "catalog/proxy-information/codex/tutorial.md",
-      "sha256": "8a9b7a85bb9128e06e571165ca6ae1496380b17acab1d938791aacd3f234d917"
+      "sha256": "16a6d77b7a2347e23d8ab30e535d7665934765763fdb6e1d22eceb57a6253584"
     },
     {
       "source": "catalog/proxy-information/com.zhipu.zcode/basic.md",
@@ -416,7 +416,7 @@
     {
       "source": "catalog/proxy-information/evidence/current-combinations.json",
       "path": "catalog/proxy-information/evidence/current-combinations.json",
-      "sha256": "b1bbc86a5a9af6adb07ed8363b9ba61518f8d15914d974c13e84e66453f9fb95"
+      "sha256": "540f071fc6b768a4b0636af4387c39cce1865e9edd4f40c3906ea3c4fba7f5e0"
     },
     {
       "source": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -426,12 +426,12 @@
     {
       "source": "catalog/proxy-information/evidence/manifests.json",
       "path": "catalog/proxy-information/evidence/manifests.json",
-      "sha256": "9a5bcf263cd36a02fa7348ad2934cb28fd773a664f3065d4a800a538482bc343"
+      "sha256": "08cbe77ea812c1d69683d039916ae63eaa65bab92a517b7d5eb71673c5e0cbcd"
     },
     {
       "source": "catalog/proxy-information/evidence/releases.json",
       "path": "catalog/proxy-information/evidence/releases.json",
-      "sha256": "8ad631107a4bd643cb1d1476e3b3bd55d4de19768c2ece5cd17c602c6139a293"
+      "sha256": "6c939ced9f900e9664639c730f4d8b5849df938cf27adef3d34ab30fce8cc093"
     },
     {
       "source": "catalog/proxy-information/grok/basic.md",
@@ -441,17 +441,17 @@
     {
       "source": "catalog/proxy-information/grok/changelog.json",
       "path": "catalog/proxy-information/grok/changelog.json",
-      "sha256": "fcfff953c08fff7a692e49adf062a13c2410c7b636ceff577af207078881e742"
+      "sha256": "bcdd9baa344ea7c103062534b3aba484b0d89362ab571e8225093b1eeaa85f82"
     },
     {
       "source": "catalog/proxy-information/grok/changelog.md",
       "path": "catalog/proxy-information/grok/changelog.md",
-      "sha256": "4eeafff98ad14504242fc6d4a41f8715b3e00025dfc9a71bfee79553ca399942"
+      "sha256": "feec1f3133adb13b87f928f25390f009bf9c19b9fd2ba7a6d1b0d3e58ad2b0b3"
     },
     {
       "source": "catalog/proxy-information/grok/tutorial.md",
       "path": "catalog/proxy-information/grok/tutorial.md",
-      "sha256": "c94991ceea0ce5c2dd4ea863ab212d7f4f611f3241d9d21e55d3d317ffb4330f"
+      "sha256": "cd8c6e42146a17424a076a7700371687239fda2539ff27358f227d568afbb5d2"
     },
     {
       "source": "catalog/proxy-information/io.gian.antigravity/basic.md",
@@ -481,17 +481,17 @@
     {
       "source": "catalog/proxy-information/kimi/changelog.json",
       "path": "catalog/proxy-information/kimi/changelog.json",
-      "sha256": "b85b8ede6b461e54b4402ff534ed1af5aa0d1558af7abdebd3bd86d84239e8f1"
+      "sha256": "161e175a558cd7397ab80f90070e317fedacafd3c9c14deb33a36ae1ae79d83e"
     },
     {
       "source": "catalog/proxy-information/kimi/changelog.md",
       "path": "catalog/proxy-information/kimi/changelog.md",
-      "sha256": "3f4b25f0f998cda26ef5aef334d4e92b29ad6c35d2448b46ef8baa071ae63207"
+      "sha256": "1b9275194ffb539280db038c6b1303afc61f998d6183bee24a940a915be0bcfa"
     },
     {
       "source": "catalog/proxy-information/kimi/tutorial.md",
       "path": "catalog/proxy-information/kimi/tutorial.md",
-      "sha256": "b194c7ae99cc9bee15393ff3adc343da605e75629c419e0ce703624935f38e6a"
+      "sha256": "2fe5613923e8224be1e386449b9a0f5d6c97a0c93a03d8f14e37964a8e5d245b"
     },
     {
       "source": "catalog/proxy-information/localizations.json",
@@ -506,7 +506,7 @@
     {
       "source": "catalog/proxy-information/project.test.mjs",
       "path": "catalog/proxy-information/project.test.mjs",
-      "sha256": "5f1870c6b603d5e43d66d31f164888e6d6920b23a32268f42a53e19d23e2f294"
+      "sha256": "145a27a935d1beaa87a498468d3af1c4307ee1364378400fdb031fb925f15339"
     },
     {
       "source": "catalog/proxy-information/validate.mjs",
@@ -3908,12 +3908,12 @@
     {
       "path": "catalog/proxy-information/claude/changelog.json",
       "mode": 420,
-      "sha256": "44eeaa35c62b1aa738320579223e6f3685a75619669f0c3b275445d19d80672d"
+      "sha256": "09ca022ea748e3bb7879661e80a7370f9d850bff592c58bf58e7d16614d856bd"
     },
     {
       "path": "catalog/proxy-information/claude/changelog.md",
       "mode": 420,
-      "sha256": "1c6de574f0ffec69d1a3fdaacd834e06cd634bbb75e4f2289e185e2870a0ced4"
+      "sha256": "c500e7da325ca707e027de1f111868bab635da4f6c7f3464b362e92e98f40d49"
     },
     {
       "path": "catalog/proxy-information/claude/tutorial.md",
@@ -3928,17 +3928,17 @@
     {
       "path": "catalog/proxy-information/codex/changelog.json",
       "mode": 420,
-      "sha256": "843ec2e56340b9bb605066a1f046caa848144f2b22599115fb89c8cfdfe128a7"
+      "sha256": "04aa8b03d393091d9fa168b8442159e27d92420a18bd2911bbd508b5c4c9f36a"
     },
     {
       "path": "catalog/proxy-information/codex/changelog.md",
       "mode": 420,
-      "sha256": "6fb22580d9c1a453ae152fa8b78dc6046bc2c30afa2efb0de7cf3470aa4a9c8a"
+      "sha256": "8b9383c1f62bf4b563fb4223531afa140df02ac5c4531eca46655adacd88a61e"
     },
     {
       "path": "catalog/proxy-information/codex/tutorial.md",
       "mode": 420,
-      "sha256": "8a9b7a85bb9128e06e571165ca6ae1496380b17acab1d938791aacd3f234d917"
+      "sha256": "16a6d77b7a2347e23d8ab30e535d7665934765763fdb6e1d22eceb57a6253584"
     },
     {
       "path": "catalog/proxy-information/com.zhipu.zcode/basic.md",
@@ -3968,7 +3968,7 @@
     {
       "path": "catalog/proxy-information/evidence/current-combinations.json",
       "mode": 420,
-      "sha256": "b1bbc86a5a9af6adb07ed8363b9ba61518f8d15914d974c13e84e66453f9fb95"
+      "sha256": "540f071fc6b768a4b0636af4387c39cce1865e9edd4f40c3906ea3c4fba7f5e0"
     },
     {
       "path": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -3978,7 +3978,7 @@
     {
       "path": "catalog/proxy-information/evidence/manifests.json",
       "mode": 420,
-      "sha256": "9a5bcf263cd36a02fa7348ad2934cb28fd773a664f3065d4a800a538482bc343"
+      "sha256": "08cbe77ea812c1d69683d039916ae63eaa65bab92a517b7d5eb71673c5e0cbcd"
     },
     {
       "path": "catalog/proxy-information/evidence/README.md",
@@ -3988,7 +3988,7 @@
     {
       "path": "catalog/proxy-information/evidence/releases.json",
       "mode": 420,
-      "sha256": "8ad631107a4bd643cb1d1476e3b3bd55d4de19768c2ece5cd17c602c6139a293"
+      "sha256": "6c939ced9f900e9664639c730f4d8b5849df938cf27adef3d34ab30fce8cc093"
     },
     {
       "path": "catalog/proxy-information/grok/basic.md",
@@ -3998,17 +3998,17 @@
     {
       "path": "catalog/proxy-information/grok/changelog.json",
       "mode": 420,
-      "sha256": "fcfff953c08fff7a692e49adf062a13c2410c7b636ceff577af207078881e742"
+      "sha256": "bcdd9baa344ea7c103062534b3aba484b0d89362ab571e8225093b1eeaa85f82"
     },
     {
       "path": "catalog/proxy-information/grok/changelog.md",
       "mode": 420,
-      "sha256": "4eeafff98ad14504242fc6d4a41f8715b3e00025dfc9a71bfee79553ca399942"
+      "sha256": "feec1f3133adb13b87f928f25390f009bf9c19b9fd2ba7a6d1b0d3e58ad2b0b3"
     },
     {
       "path": "catalog/proxy-information/grok/tutorial.md",
       "mode": 420,
-      "sha256": "c94991ceea0ce5c2dd4ea863ab212d7f4f611f3241d9d21e55d3d317ffb4330f"
+      "sha256": "cd8c6e42146a17424a076a7700371687239fda2539ff27358f227d568afbb5d2"
     },
     {
       "path": "catalog/proxy-information/io.gian.antigravity/basic.md",
@@ -4038,17 +4038,17 @@
     {
       "path": "catalog/proxy-information/kimi/changelog.json",
       "mode": 420,
-      "sha256": "b85b8ede6b461e54b4402ff534ed1af5aa0d1558af7abdebd3bd86d84239e8f1"
+      "sha256": "161e175a558cd7397ab80f90070e317fedacafd3c9c14deb33a36ae1ae79d83e"
     },
     {
       "path": "catalog/proxy-information/kimi/changelog.md",
       "mode": 420,
-      "sha256": "3f4b25f0f998cda26ef5aef334d4e92b29ad6c35d2448b46ef8baa071ae63207"
+      "sha256": "1b9275194ffb539280db038c6b1303afc61f998d6183bee24a940a915be0bcfa"
     },
     {
       "path": "catalog/proxy-information/kimi/tutorial.md",
       "mode": 420,
-      "sha256": "b194c7ae99cc9bee15393ff3adc343da605e75629c419e0ce703624935f38e6a"
+      "sha256": "2fe5613923e8224be1e386449b9a0f5d6c97a0c93a03d8f14e37964a8e5d245b"
     },
     {
       "path": "catalog/proxy-information/localizations.json",
@@ -4063,7 +4063,7 @@
     {
       "path": "catalog/proxy-information/project.test.mjs",
       "mode": 420,
-      "sha256": "5f1870c6b603d5e43d66d31f164888e6d6920b23a32268f42a53e19d23e2f294"
+      "sha256": "145a27a935d1beaa87a498468d3af1c4307ee1364378400fdb031fb925f15339"
     },
     {
       "path": "catalog/proxy-information/README.md",

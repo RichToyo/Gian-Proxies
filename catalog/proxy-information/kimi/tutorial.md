@@ -4,7 +4,7 @@
 
 Kimi Code Integration connects coding sessions through the Kimi Code 2.7 local server API. Gian displays messages, plans, tools and interactions; the Kimi Runtime owns model work and native sessions. It does not control the Kimi website or parse terminal screens for responses.
 
-The Runtime supplies model and thinking choices. The Proxy speaks only the reviewed Kimi Code 2.7.1 and 2.8.1 server protocol; other releases are refused when the Runtime is checked, with a message naming the supported versions.
+The Runtime supplies model and thinking choices. The Proxy supports Kimi Code 2.7.1, 2.7.2, 2.8.1 and 2.9.1; other releases are refused with a message naming the supported versions.
 
 ## 2. Capabilities and limitations
 
@@ -34,13 +34,13 @@ The Runtime owns tool execution. Gian maps interrupt requests to native prompt c
 
 ## 4. Installation and dependencies
 
-Install Kimi Code from Agent Integrations. The current target is Kimi Proxy 0.5.4 with Runtime 2.8.1. Gian verifies the signed Catalog's exact Runtime archive, Proxy, digests, installation plan, extraction result and actual version before activation.
+Install Kimi Code from Agent Integrations. The current target is Kimi Proxy 0.5.5 with Runtime 2.9.1. Gian verifies the signed Catalog's exact Runtime archive, Proxy, digests, installation plan, extraction result and actual version before activation.
 
 ```text
 <dataDir>/runtimes/kimi/<runtime-version>/<artifact-sha256>/kimi
 ```
 
-A Kimi Code binary from PATH or the official installer can be chosen only if it is 2.7.1 or 2.8.1; older (2.6 and earlier) and newer releases are refused because their local server protocol differs. The Manifest compatibility list, Catalog target and local installed version are different facts.
+A Kimi Code binary from PATH or the official installer can be chosen only if it is 2.7.1, 2.7.2, 2.8.1 or 2.9.1. The Manifest compatibility list, Catalog target and local installed version are different facts.
 
 Program installation does not reuse login credentials or require an account-populated Agent HOME. Configure HOME after installation.
 
@@ -88,7 +88,7 @@ Use separate Agent HOME directories for different endpoints/accounts. Avoid mach
 | --- | --- | --- |
 | Target differs from a remembered CLI version | Catalog artifact and Manifest compatibility list | Use the certified target, not an arbitrary old/new version |
 | No models or authentication failure | This Agent's KIMI_CODE_HOME | Configure it in its own maintenance terminal |
-| Runtime version refused | The selected binary's `kimi --version` | Use the managed Runtime 2.8.1, or a Kimi Code 2.7.1 or 2.8.1 binary |
+| Runtime version refused | The selected binary's `kimi --version` | Use the managed Runtime 2.9.1 or another supported Kimi Code binary |
 | Fork/Sidechat unavailable | Session state, whether the selected turn finished, and whether it is a conversation with Gian tools | Use available actions; do not fabricate a fork. Conversations with Gian tools have no fork, Sidechat or rename |
 | A bot conversation fails to start | The error naming Kimi's reason for its Gian tool server | Retry; check sign-in and network for this Agent's HOME |
 | Restoration times out or becomes invalid | Native session existence and retryability | Preserve history and follow recovery diagnostics |

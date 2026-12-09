@@ -18,7 +18,7 @@ The session-scoped Proxy starts Grok with the `workspace` sandbox profile by def
 
 ## 4. Installation and dependencies
 
-Install from Agent Integrations. Gian downloads Proxy 0.4.2 and the official Grok CLI 1.0.98 from the signed Catalog, then verifies URL, size, SHA-256, version, Manifest and installation receipt before activation.
+Install from Agent Integrations. Gian downloads Proxy 0.4.3 and the official Grok CLI 1.0.109 from the signed Catalog, then verifies URL, size, SHA-256, version, Manifest and installation receipt before activation.
 
 ## 5. First use
 
