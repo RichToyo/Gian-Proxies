@@ -19,6 +19,8 @@ export {
   isScheduleConfirmationAttentionMessage,
   isAttentionControlMessage,
   isAttentionLookupMessage,
+  isAttentionBadgeMessage,
+  ATTENTION_BADGE_MAX,
 } from './attention.js';
 export type {
   AttentionEvent,
@@ -29,6 +31,7 @@ export type {
   AttentionControlItem,
   AttentionControlMessage,
   AttentionLookupMessage,
+  AttentionBadgeMessage,
 } from './attention.js';
 export * from './action.js';
 export * from './manager.js';
@@ -58,3 +61,6 @@ export * from './search-text.js';
 export type { RemoteSettingsSnapshot, RemoteSettingsPairing, RemoteSettingsAuditEntry } from './remote-settings.js';
 export * from './translation.js';
 export * from './menubar.js';
+export * from './messages-badge.js';
+export * from './conversations.js';
+export * from './bot-cost.js';

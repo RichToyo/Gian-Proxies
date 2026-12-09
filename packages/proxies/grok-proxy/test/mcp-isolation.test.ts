@@ -211,7 +211,7 @@ test('the MCP scan reads the same Home the child spawn env would use', async () 
   assert.equal(process.env.GROK_HOME, savedGrokHome);
 });
 
-// Grok 1.0.98 (real CLI): `x.ai/mcp/list` reports a client-provided HTTP
+// Grok 1.0.109 (real CLI): `x.ai/mcp/list` reports a client-provided HTTP
 // server as `type: "stdio"` with an empty command, and keeps the configured
 // type/url for a name the client replaced. A configured server replaced with
 // the turned-off address stays listed with status "unavailable" and no tools.

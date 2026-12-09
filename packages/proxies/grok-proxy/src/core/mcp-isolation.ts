@@ -12,7 +12,7 @@ import { unwrapExtMethodResult } from '../runtime/acp-wire.js';
  * (config.toml `[mcp_servers]`, project config, `.mcp.json`, imported vendor
  * configs, plugins, and the client-provided `mcpServers` list). A
  * client-provided server replaces a configured server with the same name for
- * that session. Grok 1.0.98 `agent stdio` does not apply the top-level
+ * that session. Grok 1.0.109 `agent stdio` does not apply the top-level
  * `--deny` and `--disallowed-tools` flags (checked against the real CLI: a
  * configured server's tool still ran through `search_tool`/`use_tool`), so
  * those flags are kept only as defense in depth. The boundary is:
@@ -288,7 +288,7 @@ export async function scanDiskConfiguredMcpServers(
 }
 
 /**
- * Spawn-time `--deny` rules for MCP tools (defense in depth only: Grok 1.0.98
+ * Spawn-time `--deny` rules for MCP tools (defense in depth only: Grok 1.0.109
  * `agent stdio` does not apply them; see the module comment).
  *
  * Without admitted Host servers the blanket `MCPTool(*)` deny is kept. With

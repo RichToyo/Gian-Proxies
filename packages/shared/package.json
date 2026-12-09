@@ -1,13 +1,14 @@
 {
   "name": "@gian/shared",
-  "version": "0.7.2",
+  "version": "0.7.4",
   "private": true,
   "type": "module",
   "dependencies": {
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "11.0.0",
-    "unified": "11.0.5"
+    "unified": "11.0.5",
+    "zod": "4.6.6"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,6 +28,14 @@
     "./model": {
       "types": "./dist/model.d.ts",
       "default": "./dist/model.js"
+    },
+    "./bot-channel": {
+      "types": "./dist/bot-channel.d.ts",
+      "default": "./dist/bot-channel.js"
+    },
+    "./bot-channel-fixtures": {
+      "types": "./dist/bot-channel-fixtures.d.ts",
+      "default": "./dist/bot-channel-fixtures.js"
     }
   },
   "scripts": {

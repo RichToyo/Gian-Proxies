@@ -46,6 +46,7 @@ import {
   unknownClaudeEventKey,
   type ClaudeModelUsageTotals,
 } from './claude-discovery.js';
+import { claudeLaunchEnv, nativeContextSample } from './prompt-cache.js';
 import { readClaudeOfficialQuota } from './official-quota-control.js';
 import type { ClaudeRuntime, ClaudeRuntimeEvents } from './types.js';
 
@@ -545,7 +546,7 @@ export class ClaudeStreamRuntime extends EventEmitter<ClaudeRuntimeEvents> imple
     const child = spawn(claudeExecutable(), args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: session.cwd,
-      env: { ...process.env },
+      env: claudeLaunchEnv(process.env),
     });
     // Surface ENOENT and friends to the turn instead of leaving it running.
     try {
@@ -955,6 +956,13 @@ export class ClaudeStreamRuntime extends EventEmitter<ClaudeRuntimeEvents> imple
     if (eventType === 'assistant') {
       const usageSample = parseClaudeAssistantUsage(event);
       if (usageSample) {
+        const message = record(event.message);
+        const requestId = event.requestId ?? message.id;
+        if (typeof requestId === 'string') {
+          const sample = nativeContextSample(session.claudeSessionId, requestId, usageSample.context.used,
+            record(record(message.usage).cache_creation), Date.now());
+          this.emit('debug', '[context-cost] ' + JSON.stringify(sample));
+        }
         turn.context = usageSample.context;
         turn.model = usageSample.model ?? session.detectedModelId ?? session.model;
         this.emit('tokenUsage', sessionId, { context: usageSample.context });

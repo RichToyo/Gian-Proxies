@@ -2,7 +2,7 @@
 
 Codex Proxy connects Gian to OpenAI's official Codex CLI through its
 structured app-server (`codex app-server --listen stdio://`). The managed
-Runtime is Codex CLI 0.173.0, OpenAI's darwin-arm64 release package. The
+Runtime is Codex CLI 0.175.0, OpenAI's darwin-arm64 release package. The
 Proxy version and the Runtime version are independent.
 
 One shared Proxy process serves the Codex sessions of a launch binding, and

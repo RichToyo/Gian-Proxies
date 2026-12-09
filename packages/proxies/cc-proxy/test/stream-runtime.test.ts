@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { claudeLaunchEnv, nativeContextSample } from '../src/runtime/prompt-cache.js';
 import type { TokenUsageUpdate } from '@gian/shared';
 import { claudeHistoryProjectDir } from '../src/protocol/native-history.js';
 import { ClaudeStreamRuntime } from '../src/runtime/claude-stream-runtime.js';
@@ -359,4 +360,21 @@ test('partial text streams once; the final assistant message does not repeat it'
     assert.equal(new Set(h.texts.map((part) => part.itemId)).size, 1, 'deltas share one content item');
     assert.deepEqual(h.replies, ['']);
   });
+});
+
+test('one hour caching is opt-in on the direct Claude API-key route', () => {
+  const pilot = { ANTHROPIC_API_KEY: 'fixture', GIAN_CC_CACHE_TTL: '1h' };
+  assert.deepEqual(claudeLaunchEnv(pilot), { ...pilot, ENABLE_PROMPT_CACHING_1H: '1' });
+  for (const env of [{ ANTHROPIC_API_KEY: 'fixture' }, { GIAN_CC_CACHE_TTL: '1h' },
+    { ...pilot, ANTHROPIC_BASE_URL: 'https://example.invalid' }, { ...pilot, ENABLE_PROMPT_CACHING_1H: '0' },
+    ...['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+      'CLAUDE_CODE_OAUTH_TOKEN', 'FORCE_PROMPT_CACHING_5M'].map(key => ({ ...pilot, [key]: '1' }))])
+    assert.deepEqual(claudeLaunchEnv(env), env);
+});
+
+test('only unambiguous observed cache creation identifies an effective TTL', () => {
+  for (const [hour, short, expected] of [[10, 0, 3600], [0, 1, 300], [2, 3, null], [0, 0, null]]) {
+    assert.equal(nativeContextSample('n', 'r', 501, { ephemeral_1h_input_tokens: hour,
+      ephemeral_5m_input_tokens: short }, 1).effectiveCacheTtlSeconds, expected);
+  }
 });

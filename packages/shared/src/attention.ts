@@ -74,6 +74,16 @@ export interface AttentionControlMessage {
   items: AttentionControlItem[];
 }
 
+/** Host → attention socket. The Messages badge count for the app icon
+ *  (Dock badge), counted by `messagesBadgeCount`. Sent after auth and
+ *  whenever it changes. Carries no ids or content. */
+export interface AttentionBadgeMessage {
+  type: 'attention:badge';
+  count: number;
+}
+
+export const ATTENTION_BADGE_MAX = 1_000_000;
+
 /** Attention socket → Host. Reconnect reconciliation for stored OS refs. */
 export interface AttentionLookupMessage {
   type: 'attention:lookup';
@@ -142,6 +152,7 @@ const ATTENTION_KEYS = new Set([
 const CONTROL_MESSAGE_KEYS = new Set(['type', 'items']);
 const CONTROL_ITEM_KEYS = new Set(['id', 'generation', 'revision', 'read', 'terminal']);
 const LOOKUP_KEYS = new Set(['type', 'refs']);
+const BADGE_KEYS = new Set(['type', 'count']);
 const REF_KEYS = new Set(['id', 'generation']);
 const SCHEDULE_KEYS = new Set(['schedule_id', 'run_id']);
 const TARGET_KEYS: Record<string, readonly string[]> = {
@@ -327,4 +338,12 @@ function isSchedule(value: unknown): boolean {
     && exactKeys(value, SCHEDULE_KEYS)
     && isBoundedString(value.schedule_id, 1, 512)
     && isBoundedString(value.run_id, 1, 512);
+}
+
+export function isAttentionBadgeMessage(value: unknown): value is AttentionBadgeMessage {
+  return isRecord(value)
+    && exactKeys(value, BADGE_KEYS)
+    && value.type === 'attention:badge'
+    && isNonNegativeInt(value.count)
+    && value.count <= ATTENTION_BADGE_MAX;
 }

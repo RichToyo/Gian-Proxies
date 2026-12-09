@@ -3335,7 +3335,7 @@ test('turn totals stay conversation deltas and only usage_update sets the contex
   await service.close();
 });
 
-// The real Grok 1.0.98 shape: before a session, `x.ai/mcp/list` names every
+// The real Grok 1.0.109 shape: before a session, `x.ai/mcp/list` names every
 // configured server; in the session, the client-provided Host server is
 // listed as stdio with no command and replaced names are unavailable.
 function realGrokMcpRuntime(options: { stillOffersTools?: boolean } = {}) {

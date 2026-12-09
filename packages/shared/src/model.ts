@@ -910,6 +910,8 @@ export interface SystemConfig {
   workspace_root: string;
   theme: 'light' | 'warm' | 'dark' | 'system';
   accent: Accent;
+  /** Destination for HTTP(S) links clicked in desktop conversations. */
+  conversation_link_target?: 'system' | 'gian';
   /** Light theme the 'system' theme resolves to in OS light mode. Optional so
    *  older configs / test fixtures stay valid; loadConfig defaults to 'warm'. */
   system_light_theme?: 'light' | 'warm';

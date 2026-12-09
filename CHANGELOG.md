@@ -1,5 +1,15 @@
 # Gian Proxies Changelog
 
+## Runtime CLI refresh batch - 2026-12-10
+
+- **Claude Proxy 0.4.5 candidate**: Upgrade managed Claude Code Runtime from `2.1.334` to `2.1.341` (`d8764aa7…`, 313691088 bytes). No Proxy code change; the streaming-input mode, native control requests and `turn.steer` from 0.4.4 are unchanged.
+- **Codex Proxy 0.4.3 candidate**: Upgrade managed Codex Runtime from `0.173.0` to official `0.175.0` (`rust-v0.175.0` archive `b945d88a…`, 167643989 bytes). No Proxy code change; per-session lanes, bounded interrupts and `CODEX_HOME` mapping are unchanged.
+- **Grok Proxy 0.4.3 candidate**: Upgrade managed Grok CLI Runtime from `1.0.98` to `1.0.109` (`e6be4c60…`, 192092080 bytes). No Proxy code change; the MCP config replacement and session lifecycle from 0.4.2 are unchanged.
+- **Kimi Proxy 0.5.5 candidate**: Upgrade managed Kimi Code Runtime from `2.8.1` to `2.9.1` (`9bbcf6f9…`, 61984147 bytes) and add `2.9.1` to `SUPPORTED_KIMI_VERSIONS`. No Proxy code change; the per-session `kimi acp` Gian-tools lane and `kimi web` path from 0.5.4 are unchanged.
+- Release selection (claude, codex, grok, kimi on catalog-v1.83.0) and the two selection tests; versions in packages, manifests, Catalog entry/sidecar, dev-runtime-coordinates and Kimi supported versions; delivery CHANGELOG and setup/overview docs.
+- Antigravity, DeepSeek Harness and ZCode are unchanged. The deferred ZCode v4.0.0 / CLI 0.18.0 upgrade is not part of this batch.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Catalog 83
 
 - Catalog 83 selects Antigravity 0.1.7. Catalog 82 was tagged, but its documentation check failed before signing. It was never published.

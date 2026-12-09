@@ -28,6 +28,7 @@ export interface PaTaskPlan {
 }
 
 export interface PaTaskSummary {
+  focus?: Extract<import('./bot-channel.js').ChannelFocus, { kind: 'job' }>;
   /** The work item id. */
   id: string;
   botId: string;
@@ -204,6 +205,9 @@ export interface PaTaskDetail {
 
 /** Something the bot passed to the owner. */
 export interface PaNeedsYouItem {
+  response?: import('./bot-channel.js').QuestionResponse;
+  /** Present on channel-capable bot views. */
+  focus?: import('./bot-channel.js').ChannelFocus;
   /** `ask`: a Needs-you question (answer with
    *  `POST /api/pa/bots/:id/asks/:askId/answer`). `approval`: the bot's own
    *  Agent asks for a permission (answer in its conversation). */

@@ -133,8 +133,8 @@ export function isSession(value: unknown): value is Session {
     && isOptional(value, 'proxy_binding_error', isNullableString)
     && isOptional(value, 'runtime_profile', entry => entry === null || isSessionRuntimeProfile(entry))
     && isNullableString(value.model)
-    && (value.approval_mode === null
-      || isOneOf(value.approval_mode, ['plan', 'ask', 'auto', 'custom', 'full-access']))
+    // Existing sessions may contain a mode string from their provider's catalog.
+    && isNullableString(value.approval_mode)
     && isExecutorConfigState(value.executor_config)
     && isArrayOf(value.native_config_options, isNativeConfigOption)
     && isNullableString(value.thinking_effort)
@@ -209,7 +209,7 @@ function isSideChatAnchor(value: unknown): boolean {
     && isString(value.source_turn_id);
 }
 
-function isMessageContextItem(value: unknown): boolean {
+export function isMessageContextItem(value: unknown): boolean {
   if (!isRecord(value) || !isString(value.id) || !isString(value.type)) return false;
   if (value.type === 'folder' || value.type === 'file') {
     return isString(value.path) && isString(value.name);
@@ -352,6 +352,7 @@ function isSystemConfig(value: unknown): value is SystemConfig {
     && isString(value.workspace_root)
     && isOneOf(value.theme, ['light', 'warm', 'dark', 'system'])
     && isOneOf(value.accent, ['rose', 'ember', 'citron', 'moss', 'teal', 'azure', 'ink', 'plum'])
+    && isOptional(value, 'conversation_link_target', target => isOneOf(target, ['system', 'gian']))
     && isOptional(value, 'system_light_theme', candidate => (
       isOneOf(candidate, SYSTEM_LIGHT_THEMES)
     ))
