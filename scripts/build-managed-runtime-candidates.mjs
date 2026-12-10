@@ -49,12 +49,12 @@ export const upstreamRuntimeCandidates = Object.freeze({
     size: 167643989,
   }),
   kimi: Object.freeze({
-    version: '2.9.1',
+    version: '2.10.0',
     format: 'tar.gz',
     entryRelativePath: 'kimi',
-    url: 'https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.9.1/kimi-code-darwin-arm64.tar.gz',
-    sha256: '9bbcf6f9d5fe80e4d6bb7ef604c7a14105b03ed1bf6523b10742fc6b57d526dd',
-    size: 61984147,
+    url: 'https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.10.0/kimi-code-darwin-arm64.tar.gz',
+    sha256: '3c5d31938b702faf6744a9954faf5cb13fc1997c37a1b343733aa0f946ca33e4',
+    size: 61719224,
     publish: true,
   }),
   grok: Object.freeze({

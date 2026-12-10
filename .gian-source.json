@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "2014e8677c5fc8bd03a313e7773dd81dedff5195",
+  "sourceCommit": "0a98ba3e652bbd0c9c0d7df339272b5bfb9360f3",
   "workingTree": false,
   "externalPackages": [
     {
@@ -91,7 +91,7 @@
     {
       "source": "catalog/official-source/plugins/claude/entry.json",
       "path": "catalog/official-source/plugins/claude/entry.json",
-      "sha256": "eb251f22c75b02c7c3ac75f362f84fef097ff13d3cfb34219179d3ab1eef5ed6"
+      "sha256": "75ae390b27b260a293d9050351d87bceb7f0a2eecb142d7f9d7bf5a9df6e8e17"
     },
     {
       "source": "catalog/official-source/plugins/claude/overview.md",
@@ -131,7 +131,7 @@
     {
       "source": "catalog/official-source/plugins/codex/entry.json",
       "path": "catalog/official-source/plugins/codex/entry.json",
-      "sha256": "e810ea77b1794ccb1078a2aeaed72831d49ca924ba12efef671ef3a4a5b1edb7"
+      "sha256": "45159f2622f5295232ff61615476d5258b76f029a596cc1670ecaa5d683bdc80"
     },
     {
       "source": "catalog/official-source/plugins/codex/overview.md",
@@ -211,7 +211,7 @@
     {
       "source": "catalog/official-source/plugins/grok/entry.json",
       "path": "catalog/official-source/plugins/grok/entry.json",
-      "sha256": "68b6e72427bac24a21c9dd9e142a9ceda8feea08a81216b337731e0117be290c"
+      "sha256": "eeb44001402bb471cf5b635edf1ef8e5cf3115cbe88e020e1f08ef0f763256f8"
     },
     {
       "source": "catalog/official-source/plugins/grok/overview.md",
@@ -291,7 +291,7 @@
     {
       "source": "catalog/official-source/plugins/kimi/entry.json",
       "path": "catalog/official-source/plugins/kimi/entry.json",
-      "sha256": "2fb9128ed2aebed3b513ae96268717f32291baef927661a7172ab965b6ae1a4d"
+      "sha256": "dde5c2f77ac7f922b7d9fa15baefeffec59f03adbc7c8b02c73823786158b85f"
     },
     {
       "source": "catalog/official-source/plugins/kimi/overview.md",
@@ -301,17 +301,17 @@
     {
       "source": "catalog/official-source/plugins/kimi/setup.md",
       "path": "catalog/official-source/plugins/kimi/setup.md",
-      "sha256": "9824a411da55381654aa8641b0728a3c5a6a0b371e7865847c4bd220beee2d90"
+      "sha256": "a2af88baa4306e403b3b8ad6a15141f922e280c19bfc974a10fae62c52ceab33"
     },
     {
       "source": "catalog/official-source/plugins/kimi/sidecar.json",
       "path": "catalog/official-source/plugins/kimi/sidecar.json",
-      "sha256": "1d7b74e9876b384311840668c876ec19ae3e11681a2cb8fdc6a559dd41364be2"
+      "sha256": "021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6"
     },
     {
       "source": "catalog/official-source/plugins/kimi/troubleshooting.md",
       "path": "catalog/official-source/plugins/kimi/troubleshooting.md",
-      "sha256": "cf0d9070028bba7f38cbed208ffed6fc6ccc919f2955e3af1fec21116a6d1206"
+      "sha256": "aa7dcea1ced9326428f19152b62a8c732ab0bc43e13b5a6a4dcea4a094c8b8d4"
     },
     {
       "source": "catalog/official-source/plugins/kimi/usage.md",
@@ -546,12 +546,12 @@
     {
       "source": "delivery/proxies/CHANGELOG.md",
       "path": "CHANGELOG.md",
-      "sha256": "6e9a9cfc528007d9fcd240229243b831eac1afdc25298e7f56aa0edad5290043"
+      "sha256": "b092b0596edf121d404c01a7647dd9955d59c2c8e47c2229f46f56aa29ab2155"
     },
     {
       "source": "delivery/proxies/README.md",
       "path": "README.md",
-      "sha256": "9f843f7ab4ed712999a96b9cbdd19a8431c225eb071f1058940cbc00ecba67a5"
+      "sha256": "fcd4795a69eb254187d12b3b421a4f7d97dcab88d3c0daf6b75fdbadbe948caa"
     },
     {
       "source": "delivery/proxies/protocol-package.json",
@@ -561,7 +561,7 @@
     {
       "source": "delivery/proxies/release-selection.json",
       "path": "release-selection.json",
-      "sha256": "d7b5e178027227332dc5a4732b06f3af4a55d66312a22c28c84d3e04625d230a"
+      "sha256": "6d9347cd19ee14695fe1d00416cfecd0a2ab465f51f5342ec3e20d16e8614775"
     },
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.mjs",
@@ -571,7 +571,7 @@
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.test.mjs",
       "path": "scripts/catalog-docs-policy.test.mjs",
-      "sha256": "30dfd46ef41eeff98a41ce23194c6e78c66134779eae2fa29d037cadb48c5241"
+      "sha256": "fe60c952fca4543322f0949ef3fa091f69db926adb97d6e57b4dda76b5cf1e2e"
     },
     {
       "source": "delivery/proxies/scripts/dsh-hosted-smoke.mjs",
@@ -596,7 +596,7 @@
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "de121d6871eee3e00be2b4b35efbd359dccd67039bfea4e082b4f42730164596"
+      "sha256": "c26f29a21643a3a45e473022b7cbf8c07352de60b8431a5c898a098cf3efe91e"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -606,7 +606,7 @@
     {
       "source": "packages/host/src/runtime/dev-runtime-coordinates.json",
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
-      "sha256": "8528062c3a1e6a1f08e5525aecf46d6721cfbec09ff1a371ef90ee5de6482c7e"
+      "sha256": "db56d456b0baa8b2f3d18dd2f5faa19187f1d1266755bb70e03dc35de488c718"
     },
     {
       "source": "packages/host/src/runtime/errors.ts",
@@ -2251,12 +2251,12 @@
     {
       "source": "packages/proxies/kimi-proxy/manifest.json",
       "path": "packages/proxies/kimi-proxy/manifest.json",
-      "sha256": "1d7b74e9876b384311840668c876ec19ae3e11681a2cb8fdc6a559dd41364be2"
+      "sha256": "021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6"
     },
     {
       "source": "packages/proxies/kimi-proxy/package.json",
       "path": "packages/proxies/kimi-proxy/package.json",
-      "sha256": "04143985dba44384c5b2a329a08af80575680bf82180c4a250f53e3b7bd3212d"
+      "sha256": "0e535202a9990aefb458c08b202b7eb684498d96952839691eb09e599bb01f7f"
     },
     {
       "source": "packages/proxies/kimi-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -2486,7 +2486,7 @@
     {
       "source": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
       "path": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
-      "sha256": "c9d6a1e3f8f34f0ad90f849d505f9b06bbcfc259612c641d96a2210ac3663b69"
+      "sha256": "28e219a68744aacdf251156c608be7d8195ec761d74e70e867c33b72ee0d38c9"
     },
     {
       "source": "packages/proxies/kimi-proxy/src/runtime/ws.ts",
@@ -3471,7 +3471,7 @@
     {
       "source": "scripts/build-managed-runtime-candidates.mjs",
       "path": "scripts/build-managed-runtime-candidates.mjs",
-      "sha256": "94c37ae898d97c4abfb56d64ac8ab6dc78b24cfb5c7121a55cff5887c10c0626"
+      "sha256": "8fdc6f1d5609c31f54cf8bd1a65c80b3b515aa51de39cff168cea61cd2f78c2e"
     },
     {
       "source": "scripts/build-managed-runtime-candidates.test.mjs",
@@ -3848,7 +3848,7 @@
     {
       "path": "catalog/official-source/plugins/kimi/entry.json",
       "mode": 420,
-      "sha256": "801f0fe3993d4351ae15cf0ce61c8d8c41f5cce46bfa9bba91cba487ae59e541"
+      "sha256": "dde5c2f77ac7f922b7d9fa15baefeffec59f03adbc7c8b02c73823786158b85f"
     },
     {
       "path": "catalog/official-source/plugins/kimi/overview.md",
@@ -3858,17 +3858,17 @@
     {
       "path": "catalog/official-source/plugins/kimi/setup.md",
       "mode": 420,
-      "sha256": "9824a411da55381654aa8641b0728a3c5a6a0b371e7865847c4bd220beee2d90"
+      "sha256": "a2af88baa4306e403b3b8ad6a15141f922e280c19bfc974a10fae62c52ceab33"
     },
     {
       "path": "catalog/official-source/plugins/kimi/sidecar.json",
       "mode": 420,
-      "sha256": "1d7b74e9876b384311840668c876ec19ae3e11681a2cb8fdc6a559dd41364be2"
+      "sha256": "021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6"
     },
     {
       "path": "catalog/official-source/plugins/kimi/troubleshooting.md",
       "mode": 420,
-      "sha256": "cf0d9070028bba7f38cbed208ffed6fc6ccc919f2955e3af1fec21116a6d1206"
+      "sha256": "aa7dcea1ced9326428f19152b62a8c732ab0bc43e13b5a6a4dcea4a094c8b8d4"
     },
     {
       "path": "catalog/official-source/plugins/kimi/usage.md",
@@ -4078,7 +4078,7 @@
     {
       "path": "CHANGELOG.md",
       "mode": 420,
-      "sha256": "6e9a9cfc528007d9fcd240229243b831eac1afdc25298e7f56aa0edad5290043"
+      "sha256": "b092b0596edf121d404c01a7647dd9955d59c2c8e47c2229f46f56aa29ab2155"
     },
     {
       "path": "LICENSE",
@@ -5718,12 +5718,12 @@
     {
       "path": "packages/proxies/kimi-proxy/manifest.json",
       "mode": 420,
-      "sha256": "1d7b74e9876b384311840668c876ec19ae3e11681a2cb8fdc6a559dd41364be2"
+      "sha256": "021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6"
     },
     {
       "path": "packages/proxies/kimi-proxy/package.json",
       "mode": 420,
-      "sha256": "647bd3b028ca46ac5377ed7d04eff1377eaf5ca43e42a5f576df72109f43ba5d"
+      "sha256": "a891afa1f7fbf4557d60fff1839df5f40fb1218010eedabb6b8037621e52967e"
     },
     {
       "path": "packages/proxies/kimi-proxy/README.md",
@@ -5958,7 +5958,7 @@
     {
       "path": "packages/proxies/kimi-proxy/src/runtime/versions.ts",
       "mode": 420,
-      "sha256": "c9d6a1e3f8f34f0ad90f849d505f9b06bbcfc259612c641d96a2210ac3663b69"
+      "sha256": "28e219a68744aacdf251156c608be7d8195ec761d74e70e867c33b72ee0d38c9"
     },
     {
       "path": "packages/proxies/kimi-proxy/src/runtime/ws.ts",
@@ -6928,12 +6928,12 @@
     {
       "path": "README.md",
       "mode": 420,
-      "sha256": "9f843f7ab4ed712999a96b9cbdd19a8431c225eb071f1058940cbc00ecba67a5"
+      "sha256": "fcd4795a69eb254187d12b3b421a4f7d97dcab88d3c0daf6b75fdbadbe948caa"
     },
     {
       "path": "release-selection.json",
       "mode": 420,
-      "sha256": "d7b5e178027227332dc5a4732b06f3af4a55d66312a22c28c84d3e04625d230a"
+      "sha256": "6d9347cd19ee14695fe1d00416cfecd0a2ab465f51f5342ec3e20d16e8614775"
     },
     {
       "path": "runtimes/deepseek-harness/package-lock.json",
@@ -6958,7 +6958,7 @@
     {
       "path": "scripts/build-managed-runtime-candidates.mjs",
       "mode": 420,
-      "sha256": "a4c6d8616f3bdda8488ec3fa491d1df6f8d20df2544b39f4f6748e75001f3cc9"
+      "sha256": "9bc8dc285a1e52ded5040ee9903facf8a3935d8fd274fde2baf0b061a7c4d1a4"
     },
     {
       "path": "scripts/build-managed-runtime-candidates.test.mjs",
@@ -6983,7 +6983,7 @@
     {
       "path": "scripts/catalog-docs-policy.test.mjs",
       "mode": 420,
-      "sha256": "30dfd46ef41eeff98a41ce23194c6e78c66134779eae2fa29d037cadb48c5241"
+      "sha256": "fe60c952fca4543322f0949ef3fa091f69db926adb97d6e57b4dda76b5cf1e2e"
     },
     {
       "path": "scripts/check-node.cjs",
@@ -7048,7 +7048,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "de121d6871eee3e00be2b4b35efbd359dccd67039bfea4e082b4f42730164596"
+      "sha256": "c26f29a21643a3a45e473022b7cbf8c07352de60b8431a5c898a098cf3efe91e"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",
@@ -7083,7 +7083,7 @@
     {
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
       "mode": 420,
-      "sha256": "8528062c3a1e6a1f08e5525aecf46d6721cfbec09ff1a371ef90ee5de6482c7e"
+      "sha256": "db56d456b0baa8b2f3d18dd2f5faa19187f1d1266755bb70e03dc35de488c718"
     },
     {
       "path": "support/runtime-extractor/src/errors.ts",

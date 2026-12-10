@@ -1,5 +1,12 @@
 # Gian Proxies Changelog
 
+## Runtime CLI refresh batch - 2026-12-11
+
+- **Kimi Proxy 0.5.6 candidate**: Upgrade managed Kimi Code Runtime from `2.9.1` to `2.10.0` (`3c5d3193…`, 61719224 bytes) and add `2.10.0` to `SUPPORTED_KIMI_VERSIONS`. No Proxy code change; the per-session `kimi acp` Gian-tools lane and `kimi web` path from 0.5.4 are unchanged.
+- Release selection (kimi on catalog-v1.84.0) and the two selection tests; versions in packages, manifests, Catalog entry/sidecar, dev-runtime-coordinates and Kimi supported versions; delivery CHANGELOG and setup/troubleshooting docs.
+- Claude, Codex, DeepSeek Harness, Grok, Antigravity and ZCode are unchanged. Antigravity is held for its dedicated release ticket and the deferred ZCode v4.0.0 / CLI 0.18.0 upgrade is not part of this batch.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Runtime CLI refresh batch - 2026-12-10
 
 - **Claude Proxy 0.4.5 candidate**: Upgrade managed Claude Code Runtime from `2.1.334` to `2.1.341` (`d8764aa7…`, 313691088 bytes). No Proxy code change; the streaming-input mode, native control requests and `turn.steer` from 0.4.4 are unchanged.

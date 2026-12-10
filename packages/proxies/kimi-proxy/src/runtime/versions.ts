@@ -10,8 +10,8 @@
  * event protocol in a patch release before (2.6.2). */
 import { KimiProtocolError } from '../transport/protocol.js';
 
-export const SUPPORTED_KIMI_VERSIONS: readonly string[] = Object.freeze(['2.7.1', '2.7.2', '2.8.1', '2.9.1']);
-export const MANAGED_KIMI_VERSION = '2.9.1';
+export const SUPPORTED_KIMI_VERSIONS: readonly string[] = Object.freeze(['2.7.1', '2.7.2', '2.8.1', '2.9.1', '2.10.0']);
+export const MANAGED_KIMI_VERSION = '2.10.0';
 
 export function parseKimiVersion(text: string): string | null {
   return text.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/)?.[0] ?? null;
