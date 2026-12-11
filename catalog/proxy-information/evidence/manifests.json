@@ -4268,5 +4268,30 @@
     "process": {
       "scope": "shared"
     }
+  },
+  {
+    "tag": "proxy-antigravity-v0.1.8",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.8",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-proxy-antigravity-0.1.8-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:0d49b81c8e908eb487dd745b1ba88e54efd330afc1dff704c31ed71a5c27bd90",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "io.gian.antigravity",
+    "pluginVersion": "0.1.8",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "antigravity-acp",
+      "displayName": "Antigravity ACP Server",
+      "verifiedVersions": [
+        "1.5.28"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
   }
 ]

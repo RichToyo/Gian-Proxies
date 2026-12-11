@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "io.gian.antigravity",
-  "currentVersion": "0.1.7",
+  "currentVersion": "0.1.8",
   "entries": [
+    {
+      "version": "0.1.8",
+      "firstPublishedAt": "2026-12-11T02:43:30Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-antigravity-v0.1.8",
+          "publishedAt": "2026-12-11T02:43:30Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.8",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-proxy-antigravity-0.1.8-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "0d49b81c8e908eb487dd745b1ba88e54efd330afc1dff704c31ed71a5c27bd90",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-proxy-antigravity-0.1.8-darwin-arm64.tar.gz",
+            "sha256": "dc7d1646f0992c6fc9c9ee1e549e16f79cf7776710ae7b1f99108a4936cdacfa",
+            "size": 225732
+          },
+          "runtimeDeclaration": {
+            "id": "antigravity-acp",
+            "versions": [
+              "1.5.28"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Upgrade the managed Antigravity CLI Runtime from agy 1.5.24 to 1.5.28 with pinned archive bytes, isolated per-session workers, and private MCP discovery. Expose the bound CLI's advertised Gemini and Claude models and Thinking levels while keeping Host credentials out of native HTTP MCP and requiring owner approval at the relay for Side Chat Gian tool calls. Fix the 32 native sessions leak by releasing native slots on confirmed ACP session/close and failed attach cleanup, and transparently hibernating least-recently-used idle sessions at capacity with on-demand session/resume without interrupting active turns, replay, fork, or Side Chat parents. Retain the three permission options (Terminal sandbox, Tool permission, Files outside the project) and never-ask bot lanes. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.8",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.8/packages/proxies/antigravity-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.1.7",
       "firstPublishedAt": "2026-12-08T06:17:22Z",
