@@ -25,7 +25,7 @@ by `pnpm build` builds the standalone product. No Provider credentials are neede
 
 `release-selection.json` explicitly selects the Proxies to build, qualify and
 publish, plus the signed base Catalog repository and tag. The current pin is
-`RichToyo/Gian-Proxies` at the already published `catalog-v1.84.0`.
+`RichToyo/Gian-Proxies` at the already published `catalog-v1.88.0`.
 Publication stays on `RichToyo/Gian-Proxies`. The base is verified against the
 existing pinned key; its artifact URLs, digests and certificate stay as signed.
 Unselected Proxies retain their complete immutable executable and certificate
@@ -36,7 +36,7 @@ has complete Catalog source, and matches actual PASS-qualified artifacts and
 shipping metadata. A failed or NOT_RUN qualification cannot admit an addition.
 Update the selection in GianDev before exporting source.
 
-This batch selects Kimi Proxy 0.5.6 with Kimi Code 2.10.0. The signed base
+This batch selects Codex Proxy 0.4.4 with Codex CLI 0.177.1. The signed base
 supplies every other Proxy.
 
 1. Dispatch **Qualify Proxy Artifacts** on main. The hosted macOS ARM64 workflow

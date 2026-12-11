@@ -41,12 +41,12 @@ export const upstreamRuntimeCandidates = Object.freeze({
     publish: true,
   }),
   codex: Object.freeze({
-    version: '0.175.0',
+    version: '0.177.1',
     format: 'tar.gz',
     entryRelativePath: 'bin/codex',
-    url: 'https://github.com/openai/codex/releases/download/rust-v0.175.0/codex-package-aarch64-apple-darwin.tar.gz',
-    sha256: 'b945d88aa513c6eaa7bb8cacf8e81622e87653e72b205babacd8962362000915',
-    size: 167643989,
+    url: 'https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-package-aarch64-apple-darwin.tar.gz',
+    sha256: '1a293515c27c7208504829f27ccdbdff2d67061c4d9af88f848455e9d3648d02',
+    size: 170613867,
   }),
   kimi: Object.freeze({
     version: '2.10.0',

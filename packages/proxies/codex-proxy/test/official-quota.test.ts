@@ -149,3 +149,22 @@ test('Codex 0.171 accounts: cloud-provider accounts are excluded and userId iden
   }, selection, quotaEnv, { log: () => undefined });
   assert.equal(ready.status, 'ready');
 });
+
+test('Codex 0.177 enterprise consumption planType variants stay quota-ready with distinct authRevisions', async () => {
+  const revisions = new Set<string>();
+  for (const planType of ['hc_consumption', 'law', 'finserv']) {
+    const result = await queryCodexOfficialQuota(async method => {
+      if (method === 'config/read') return { config: {} };
+      if (method === 'account/read') {
+        return { requiresOpenaiAuth: true, userId: 'user-ent', account: { type: 'chatgpt', email: 'ent@example.invalid', planType } };
+      }
+      return { rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 3_000 } } };
+    }, selection, quotaEnv, { log: () => undefined });
+    assert.equal(result.status, 'ready', planType);
+    assert.equal(result.windows[0]?.usedRatio, 0.12);
+    assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
+    assert.equal(JSON.stringify(result).includes(planType), false);
+    revisions.add(result.authRevision!);
+  }
+  assert.equal(revisions.size, 3);
+});
