@@ -9,11 +9,8 @@ import type { ConfigValues, GianConfigOption } from '../contracts.js';
 import { redactRuntimeData } from './mcp.js';
 
 /**
- * Official ACP 1.3.0 keeps a model only when its id starts with `gemini`
- * (`model_selection._GEMINI_MODEL_ID_PREFIX`). The same rule applies here to
- * model selectors only. A missing or non-Gemini current value stays unset.
- * A model selector with no remaining Gemini choice is omitted: Gian select
- * options require at least one choice, and this module does not invent one.
+ * The selected runtime decides which advertised model families are eligible.
+ * A model selector with no remaining choice is omitted.
  * Native boolean options are omitted. The frozen string setter cannot send
  * ACP `{ type: 'boolean', value: boolean }`.
  */
@@ -68,8 +65,24 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function isGeminiModelId(value: string): boolean {
-  return value.startsWith(GEMINI_MODEL_PREFIX);
+export function isSupportedAgyModel(value: string, allowClaude = true): boolean {
+  return value.startsWith(GEMINI_MODEL_PREFIX) || (allowClaude && value.startsWith('claude-'));
+}
+
+export function restrictLegacyModels(options: SessionConfigOption[]): SessionConfigOption[] {
+  return options.map(option => {
+    if (option.type !== 'select' || !classify(option.id, option.category ?? undefined).model) return option;
+    if (option.options.every(isSelectGroup)) return {
+      ...option,
+      options: option.options.map(group => ({
+        ...group, options: group.options.filter(item => !isSelectChoice(item) || !item.value.startsWith('claude-')),
+      })),
+    };
+    return {
+      ...option,
+      options: (flattenChoices(option.options) ?? []).filter(choice => !choice.value.startsWith('claude-')),
+    };
+  });
 }
 
 function isSelectChoice(value: unknown): value is SessionConfigSelectOption {
@@ -153,7 +166,7 @@ function normalizeOption(value: unknown): NormalizedOption | null {
   if (value.type !== 'select') return null;
   const flattened = flattenChoices(value.options);
   if (flattened === null) return null;
-  const choices = kind.model ? flattened.filter((choice) => isGeminiModelId(choice.value)) : flattened;
+  const choices = kind.model ? flattened.filter((choice) => isSupportedAgyModel(choice.value)) : flattened;
   if (!kind.model && choices.length === 0) return null;
   const current = typeof value.currentValue === 'string' && choices.some((choice) => choice.value === value.currentValue)
     ? value.currentValue
@@ -251,6 +264,48 @@ function effortProjection(options: NormalizedOption[]): NormalizedOption | null 
   const effort = efforts[0]!;
   if (options.some((option) => option !== effort && option.id === PROJECTED_THINKING_ID)) return null;
   return effort;
+}
+
+export function switchesLiveModel(options: SessionConfigOption[], values: ConfigValues): boolean {
+  const normalized = normalizedOptions(options);
+  const model = normalized.find(option => option.model && option.control === 'select');
+  if (!model || modelProjection(normalized)) return false;
+  const target = values[model.id];
+  return typeof target === 'string' && target !== model.currentValue && matchesChoice(model, target);
+}
+
+/** Bound CLI variants provide target effort without changing the ACP session.
+ * The list has no default metadata: prefer medium, then its first supported
+ * variant, rather than carrying the previous model's current level. */
+export function withTargetThinking(
+  live: SessionConfigOption[], cold: SessionConfigOption[], values: ConfigValues,
+): SessionConfigOption[] {
+  if (!switchesLiveModel(live, values)) return live;
+  const normalized = normalizedOptions(live);
+  const model = normalized.find(option => option.model)!;
+  const effort = effortProjection(normalized);
+  const variants = modelProjection(normalizedOptions(cold))?.families.get(values[model.id] as string)?.variants;
+  const levels = EFFORTS.filter(level => variants?.has(level));
+  const target = {
+    currentValue: preferredThinking(levels) ?? '',
+    options: levels.map(value => ({ value, name: effort?.choices.find(choice => choice.value === value)?.name ?? value })),
+  };
+  if (effort) return live.map(option => option.id === effort.id && option.type === 'select' ? { ...option, ...target } : option);
+  if (!levels.length || normalized.some(option => option.effort || option.id === PROJECTED_THINKING_ID)) return live;
+  // A fixed current model can omit the native effort selector. This
+  // read-only choice has no ACP id until the runtime confirms the switch.
+  return [...live, { id: PROJECTED_THINKING_ID, name: 'Thinking', category: 'thinking', type: 'select', ...target }];
+}
+
+export function preferredThinking(levels: readonly string[]): string | undefined {
+  return levels.includes('medium') ? 'medium' : levels[0];
+}
+
+export function defaultTargetThinking(options: SessionConfigOption[], values: ConfigValues): ConfigValues {
+  const thinking = toGianConfigOptions(options).find(option => option.role === 'effort');
+  if (!thinking || typeof thinking.defaultValue !== 'string'
+    || Object.hasOwn(resolveConfigValues(options, values), thinking.id)) return values;
+  return { ...values, [thinking.id]: thinking.defaultValue };
 }
 
 function projectedSelection(projection: ModelProjection, values: ConfigValues): { family?: string; effort?: string } {
@@ -425,11 +480,11 @@ function scrubbed(value: string): string {
 
 function unavailableModelMessage(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) {
-    return 'No Gemini model is available for this selector.';
+    return 'No supported Antigravity model is available for this selector.';
   }
   const shown = scrubbed(value);
-  if (shown.length === 0) return 'No Gemini model is available for this selector.';
-  return `Model '${shown}' is not an available Gemini model.`;
+  if (shown.length === 0) return 'No supported Antigravity model is available for this selector.';
+  return `Model '${shown}' is not an available Antigravity model.`;
 }
 
 export function validateConfigValues(

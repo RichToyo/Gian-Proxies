@@ -360,7 +360,7 @@ test('malformed model rows are invalid and an empty Gemini list is unavailable',
           assertFailure(
             error,
             'models_unavailable',
-            'Antigravity CLI returned no Gemini models.',
+            'Antigravity CLI returned no supported Antigravity models.',
             'RUNTIME_UNAVAILABLE',
           );
           assert.equal(error.message.includes('claude'), false);

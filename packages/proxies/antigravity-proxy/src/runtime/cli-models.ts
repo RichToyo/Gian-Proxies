@@ -10,6 +10,7 @@ import type { DomainCode } from '@gian/proxy-protocol';
 import { AntigravityRuntimeError } from './errors.js';
 import { resolveGeminiHome } from './home.js';
 import { ANTIGRAVITY_CLI_DISABLE_AUTO_UPDATE_ENV, isAntigravityCliBinary } from './layout.js';
+import { isSupportedAgyModel } from '../core/catalog.js';
 
 /**
  * Installed `agy` model catalog.
@@ -54,7 +55,6 @@ export const ANTIGRAVITY_CLI_MODELS_MAX_COUNT = 128;
 
 const MODEL_ID_MAX_LENGTH = 128;
 const MODEL_LABEL_MAX_LENGTH = 256;
-const GEMINI_MODEL_PREFIX = 'gemini';
 
 /** `runtime`: the session Runtime binary, when that binary is the `agy` CLI. */
 export type AntigravityCliHelperSource = 'official-user' | 'official-system' | 'runtime' | 'injected';
@@ -217,6 +217,10 @@ export class AntigravityCliModels {
     this.externalSignal = resolved.signal;
   }
 
+  get usesBoundAgy(): boolean {
+    return boundCliRuntime(this.config);
+  }
+
   list(): Promise<AntigravityCliModelsResult> {
     if (this.closed) return Promise.reject(new AntigravityCliModelsError('cancelled'));
     if (this.inflight) return Promise.reject(new AntigravityCliModelsError('busy'));
@@ -275,7 +279,7 @@ export class AntigravityCliModels {
       const cwd = ownedCwd ?? this.config.cwd;
       if (cwd === null) throw new AntigravityCliModelsError('query_failed');
       const report = await runQuery(helper, env, { ...this.config, cwd }, signal);
-      result = { helper: report.helper, models: parseModelsDocument(report.stdout) };
+      result = { helper: report.helper, models: parseModelsDocument(report.stdout, boundCliRuntime(this.config)) };
     } catch (error) {
       queryError = error;
     }
@@ -665,7 +669,7 @@ async function runQuery(
   }
 }
 
-function parseModelsDocument(text: string): AntigravityCliModelOption[] {
+function parseModelsDocument(text: string, allowClaude: boolean): AntigravityCliModelOption[] {
   const trimmed = text.trim();
   if (trimmed === '') throw new AntigravityCliModelsError('invalid_response');
   let value: unknown;
@@ -689,7 +693,7 @@ function parseModelsDocument(text: string): AntigravityCliModelOption[] {
   const options: AntigravityCliModelOption[] = [];
   for (const entry of models) {
     const row = strictModelRow(entry);
-    if (!row.id.startsWith(GEMINI_MODEL_PREFIX)) continue;
+    if (!isSupportedAgyModel(row.id, allowClaude)) continue;
     const previous = seen.get(row.id);
     if (previous !== undefined) {
       if (previous !== row.label) throw new AntigravityCliModelsError('invalid_response');
@@ -935,7 +939,7 @@ function failureMessage(failure: AntigravityCliModelsFailure): string {
     case 'home_not_default':
       return 'Antigravity CLI model query requires the default Gemini home.';
     case 'models_unavailable':
-      return 'Antigravity CLI returned no Gemini models.';
+      return 'Antigravity CLI returned no supported Antigravity models.';
     case 'invalid_response':
       return 'Antigravity CLI model query returned an unexpected response.';
     case 'query_failed':

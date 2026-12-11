@@ -34,6 +34,15 @@ export const SUBSCRIPTION_ONLY_AGY_BUILD: QualifiedAgyBuild = Object.freeze({
   ...qualified.subscriptionOnly, platform: 'darwin-arm64' as const,
 });
 
+export const AGY_1527_DIGEST = '55432efe2bd326182fcdba1d7492a31e2e5b10ce8282beee6e3951e25131ffd3';
+export const AGY_1528_DIGEST = 'c3d7830aea80434d3be632b5a8a11e47bb3f765856c2aa010bc4f9f775eebac2';
+
+/** Qualified `agy` builds that support `--process-per-session` with isolated config/app-data dirs. */
+export const AGY_ISOLATED_WORKER_DIGESTS: ReadonlySet<string> = new Set([
+  AGY_1527_DIGEST,
+  AGY_1528_DIGEST,
+]);
+
 export const AGY_SUBSCRIPTION_ONLY_ARGS = Object.freeze([
   '--settings',
   '{"useG1Credits":false,"allowNonWorkspaceAccess":false}',
@@ -66,6 +75,12 @@ export async function qualifiedAgyBuild(
   return candidates.find((build) => build.sha256 === digest) ?? null;
 }
 
+export async function isIsolatedWorkerAgyBinary(path: string | undefined): Promise<boolean> {
+  const digest = await agyBinaryDigest(path);
+  return digest !== null && AGY_ISOLATED_WORKER_DIGESTS.has(digest);
+}
+
 export async function isSubscriptionOnlyAgyBinary(path: string | undefined): Promise<boolean> {
-  return (await agyBinaryDigest(path)) === SUBSCRIPTION_ONLY_AGY_BUILD.sha256;
+  const digest = await agyBinaryDigest(path);
+  return digest === SUBSCRIPTION_ONLY_AGY_BUILD.sha256 || (digest !== null && AGY_ISOLATED_WORKER_DIGESTS.has(digest));
 }

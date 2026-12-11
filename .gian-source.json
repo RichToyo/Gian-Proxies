@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "0a98ba3e652bbd0c9c0d7df339272b5bfb9360f3",
+  "sourceCommit": "fdab030903f44c0f4290fab1285b65529a887734",
   "workingTree": false,
   "externalPackages": [
     {
@@ -251,32 +251,32 @@
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
       "path": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
-      "sha256": "18859ad7779ef62ab84fc1cb4f7ef8a0e9645c750eb48a2f7639463310748d22"
+      "sha256": "3e346c56cae91566be97e598c4e838c8103b7e52e3778dd8b0762a22ce3e029c"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
-      "sha256": "ce5d4ce4c66a271e248feadc05e31a48202fbefec3458bc3e56f4038574a0f33"
+      "sha256": "b168c00aa16bfe6595061ebb95d6ed69a6360e6586e2948ca17b19fda0231743"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
-      "sha256": "9a31f17a99f97d3291ce0f96b2b5648cb28d5a18fcf436b27c6854db3303ad72"
+      "sha256": "4b4da9f3ded79eec6171a2568642d67ab0ef65666d3c7cb73211fc41c7f01cac"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
       "path": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
-      "sha256": "50ce8cda4deec5d01ceed70c97bdee4c198c8bcdbfec2da74793ca45400e7ce9"
+      "sha256": "68d5bc254526622e5d2e3aed7883ab242b103512561968136c1da82c9f96ebf6"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
-      "sha256": "40c355bd9fb8802bd9122929681bbbfa6117bc2902690de589afd9eb4ac6143d"
+      "sha256": "01363dae594d4d8d78073cfda3d48cc1a1a17e8f4b6e20e7104ab2c3b4710bd6"
     },
     {
       "source": "catalog/official-source/plugins/io.gian.antigravity/usage.md",
       "path": "catalog/official-source/plugins/io.gian.antigravity/usage.md",
-      "sha256": "d67c6dbb493b1697d73293ad6246310c9b22a5defe9bf675bd1dc1754a0a850a"
+      "sha256": "fa0a548ed984e3220f0d892ffbad97f5e074546142bdca282a88890d888c5c2c"
     },
     {
       "source": "catalog/official-source/plugins/kimi/assets/logo-dark.png",
@@ -546,7 +546,7 @@
     {
       "source": "delivery/proxies/CHANGELOG.md",
       "path": "CHANGELOG.md",
-      "sha256": "b092b0596edf121d404c01a7647dd9955d59c2c8e47c2229f46f56aa29ab2155"
+      "sha256": "52dcf029027b1f89381c15bd8bf013447b730198c0486d3e43a004c401a94b4f"
     },
     {
       "source": "delivery/proxies/README.md",
@@ -561,7 +561,7 @@
     {
       "source": "delivery/proxies/release-selection.json",
       "path": "release-selection.json",
-      "sha256": "6d9347cd19ee14695fe1d00416cfecd0a2ab465f51f5342ec3e20d16e8614775"
+      "sha256": "f1100febbbb250f383e2274d90e5e70a20fcd576f7614084c5e144edfa7f2386"
     },
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.mjs",
@@ -596,7 +596,7 @@
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "c26f29a21643a3a45e473022b7cbf8c07352de60b8431a5c898a098cf3efe91e"
+      "sha256": "27f402a89843fd9dba8d734119b12e54161f8c799f4602f49daf84828432c8b3"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -606,7 +606,7 @@
     {
       "source": "packages/host/src/runtime/dev-runtime-coordinates.json",
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
-      "sha256": "db56d456b0baa8b2f3d18dd2f5faa19187f1d1266755bb70e03dc35de488c718"
+      "sha256": "d570a9769a607017ecb8dbdfedd83dc6b00321b2ce24257c46a07cc30094218a"
     },
     {
       "source": "packages/host/src/runtime/errors.ts",
@@ -621,7 +621,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/README.md",
       "path": "packages/proxies/antigravity-proxy/README.md",
-      "sha256": "2b869967b4af3b4c939d5d893937a9512fbb549fe36345325e3ccea1dec11125"
+      "sha256": "2033f18400291c7b64d1ce2ef72451cf4d5f911510b4032270965ad755e4f77f"
     },
     {
       "source": "packages/proxies/antigravity-proxy/assets/logo.png",
@@ -631,12 +631,12 @@
     {
       "source": "packages/proxies/antigravity-proxy/manifest.json",
       "path": "packages/proxies/antigravity-proxy/manifest.json",
-      "sha256": "50ce8cda4deec5d01ceed70c97bdee4c198c8bcdbfec2da74793ca45400e7ce9"
+      "sha256": "68d5bc254526622e5d2e3aed7883ab242b103512561968136c1da82c9f96ebf6"
     },
     {
       "source": "packages/proxies/antigravity-proxy/package.json",
       "path": "packages/proxies/antigravity-proxy/package.json",
-      "sha256": "4cf146779386bc4114a323c4f7cf073d54dc8eb67d40f9d703402b24a44946c3"
+      "sha256": "0c1ec978f6f10f72369405ac6d7a4c7220d0d96b4b0374444459f38087554cfb"
     },
     {
       "source": "packages/proxies/antigravity-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -646,17 +646,17 @@
     {
       "source": "packages/proxies/antigravity-proxy/scripts/real-smoke.mjs",
       "path": "packages/proxies/antigravity-proxy/scripts/real-smoke.mjs",
-      "sha256": "8df5510d98834ce9aa40c2bea77b746544e0dd3543c737bc0baecd079180cdda"
+      "sha256": "aaeccc90c05eb54787ea57f4b31feae8ba123e2c46fe6c66b595d4a710c2feec"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/cli/spawn.ts",
       "path": "packages/proxies/antigravity-proxy/src/cli/spawn.ts",
-      "sha256": "9bea387607f2c0c5bd443596f9ea8ded9cfe869042e1cb7422e06887a278fa6d"
+      "sha256": "fea233d6f92616cbdc46bae1ed78574d8f957ff41b35de6dc535b302829a8650"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/contracts.ts",
       "path": "packages/proxies/antigravity-proxy/src/contracts.ts",
-      "sha256": "800ad12b6350f825f7df441023d7a592665c2f90806e061cee649bdc2f07dc3e"
+      "sha256": "50de51ea84f1caacc9b1d2654ef1b8970e9dfcb2673ef13c7903a8eda25bc716"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/core/agy-options.ts",
@@ -666,7 +666,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/core/catalog.ts",
       "path": "packages/proxies/antigravity-proxy/src/core/catalog.ts",
-      "sha256": "c913dfbe2d0f62ddd20d108a8f0aaa9937cee4bf3fb858836d2c8c56398e0df7"
+      "sha256": "26f05e8c4c53465418b8f6daf7cbb5308139a95094031a461ae2e7deebf09b3b"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/core/diff.ts",
@@ -691,7 +691,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/core/lanes.ts",
       "path": "packages/proxies/antigravity-proxy/src/core/lanes.ts",
-      "sha256": "07766a2e96c4a304f2d0d4080f32d10304b6c3f6f9191eea8d770e98d6bf881f"
+      "sha256": "d02af063d70dcf8bd09fd717fd059452290d4dcf5d925d5a9ceb97f816bc17f8"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/core/mcp.ts",
@@ -716,17 +716,17 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/core/service.ts",
       "path": "packages/proxies/antigravity-proxy/src/core/service.ts",
-      "sha256": "436330fafa4a92f41a17f697be424650528fa7c8f013053cc48b9165a846219d"
+      "sha256": "e5b4619462abfe73baccbfb69206a9f2c29084322c4ea7f287e05391f81e1359"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/core/stdio-relay.ts",
       "path": "packages/proxies/antigravity-proxy/src/core/stdio-relay.ts",
-      "sha256": "72a46b6a11d055c42a60315874f64239f10088dababf9339fcfd886dbf9f9e36"
+      "sha256": "c00961023325584cf854908e4c0b17db5f4c1f494209ab765b40d6ccb346c8c8"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/protocol/v2-adapter.ts",
       "path": "packages/proxies/antigravity-proxy/src/protocol/v2-adapter.ts",
-      "sha256": "aa3e4e6f2ecb5dc8b7c8644a71c7317318b1aea6b6beb7514065aa177a546853"
+      "sha256": "2f3a4922d34569964184538e7039fa12aa4c3a55f47b8e049466b462e996891b"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/acp-client.ts",
@@ -741,7 +741,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/cli-models.ts",
       "path": "packages/proxies/antigravity-proxy/src/runtime/cli-models.ts",
-      "sha256": "c1d9eafb638ff418175d70c5a485e821f3e3ac84896ae1ddacc26c7edd57657c"
+      "sha256": "b3899350f937319e181622002f85dea6e36fb37af332bc2c885d754404d078e2"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/cli-quota.ts",
@@ -786,17 +786,17 @@
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/process-transport.ts",
       "path": "packages/proxies/antigravity-proxy/src/runtime/process-transport.ts",
-      "sha256": "3c985bf8d0cb9c49fa45a5e764b39c3a4ba5d33634645eb47cef93514089ee77"
+      "sha256": "0e0e11f510bf4ea33369cf1782459c161f1f5b7630f13a96372b274887e6279a"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.json",
       "path": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.json",
-      "sha256": "e8211269af7605969cbb43b9c4d85c5c8531354e5e177bd7dfd9151fa259dccd"
+      "sha256": "2efbd427b4e4a64a6d683efd951c9d20462708cc7d282888574b1769da087106"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.ts",
       "path": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.ts",
-      "sha256": "fa05520c14013e557f2fe664c0931d5e97b7ec2d01a3a3e858708fd075c93057"
+      "sha256": "472fdcb954c4bf9116d3dba5e313b1d685d588bd4e5410ba2fbc521bdec89cc0"
     },
     {
       "source": "packages/proxies/antigravity-proxy/src/transport/protocol.ts",
@@ -816,7 +816,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/catalog.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/catalog.test.ts",
-      "sha256": "cc5721d5efed4ed3943df220267f578247d4bb2668fc76e43942219e183e577f"
+      "sha256": "439f34dc0a52ae598c87e5662105f566b9fdb8ae096d3550a8b5267b98181a45"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/events.test.ts",
@@ -861,7 +861,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/mcp.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/mcp.test.ts",
-      "sha256": "8bcd09918072e7d43b1369c75747f4b15506d750c9811c262060ffe59e92f2f9"
+      "sha256": "e976184c442496f795b23462d720d46af19a5810457aab15fb349d61f158572c"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/official-quota.test.ts",
@@ -871,7 +871,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/protocol.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/protocol.test.ts",
-      "sha256": "6265c28e41b482983d4b0cbcc2f77e285ac960a1ae4432f6089f54932956f859"
+      "sha256": "9d00705c044b60451b7ddba43fe7c8634d86c9a84e839d86016cc9ae475eab93"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/runtime-acp-client.test.ts",
@@ -881,7 +881,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
-      "sha256": "a73f4c0879d6c04a388783407b6f78d8d7ea92470ba50a9e874c1fe80c65002b"
+      "sha256": "0664879d3ca7911d4c36b131dc6e791eba55f196a8ddeede8ea9cd912de9a124"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/runtime-cli-quota.test.ts",
@@ -916,7 +916,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/service.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/service.test.ts",
-      "sha256": "52ba43c19f597e218dbf5912c85bba452af703eaa25c7d492a543f707fe15f60"
+      "sha256": "c2f036323bbc54e12eda4e1f3bcd8783b6070e930bc43fafaaf0bee2298c90a4"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/stdio.test.ts",
@@ -3461,12 +3461,12 @@
     {
       "source": "scripts/build-antigravity-runtime.mjs",
       "path": "scripts/build-antigravity-runtime.mjs",
-      "sha256": "64972bd40a2a7ec088c45e496fc485532d6ca2e5dee9d3454bbb435e38967fd2"
+      "sha256": "f459c67067801c98122c8f668061d762eabcf27e47dc0557fd848fbb634466b5"
     },
     {
       "source": "scripts/build-antigravity-runtime.test.mjs",
       "path": "scripts/build-antigravity-runtime.test.mjs",
-      "sha256": "13c3ae6333e8a034946d5bd3e8b77fb9f3e4545ca8b13034366bbea009db192a"
+      "sha256": "43a15c7fa0629fd811bacc95906153debc0df884040741e1b0c0f856d3132676"
     },
     {
       "source": "scripts/build-managed-runtime-candidates.mjs",
@@ -3808,32 +3808,32 @@
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/entry.json",
       "mode": 420,
-      "sha256": "18859ad7779ef62ab84fc1cb4f7ef8a0e9645c750eb48a2f7639463310748d22"
+      "sha256": "3e346c56cae91566be97e598c4e838c8103b7e52e3778dd8b0762a22ce3e029c"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/overview.md",
       "mode": 420,
-      "sha256": "ce5d4ce4c66a271e248feadc05e31a48202fbefec3458bc3e56f4038574a0f33"
+      "sha256": "b168c00aa16bfe6595061ebb95d6ed69a6360e6586e2948ca17b19fda0231743"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/setup.md",
       "mode": 420,
-      "sha256": "9a31f17a99f97d3291ce0f96b2b5648cb28d5a18fcf436b27c6854db3303ad72"
+      "sha256": "4b4da9f3ded79eec6171a2568642d67ab0ef65666d3c7cb73211fc41c7f01cac"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/sidecar.json",
       "mode": 420,
-      "sha256": "13598a4d399710297ba70e9351bf71c62225de9f9f33594bd21e6fff1e5617ec"
+      "sha256": "0d49b81c8e908eb487dd745b1ba88e54efd330afc1dff704c31ed71a5c27bd90"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/troubleshooting.md",
       "mode": 420,
-      "sha256": "40c355bd9fb8802bd9122929681bbbfa6117bc2902690de589afd9eb4ac6143d"
+      "sha256": "01363dae594d4d8d78073cfda3d48cc1a1a17e8f4b6e20e7104ab2c3b4710bd6"
     },
     {
       "path": "catalog/official-source/plugins/io.gian.antigravity/usage.md",
       "mode": 420,
-      "sha256": "d67c6dbb493b1697d73293ad6246310c9b22a5defe9bf675bd1dc1754a0a850a"
+      "sha256": "fa0a548ed984e3220f0d892ffbad97f5e074546142bdca282a88890d888c5c2c"
     },
     {
       "path": "catalog/official-source/plugins/kimi/assets/logo-dark.png",
@@ -4078,7 +4078,7 @@
     {
       "path": "CHANGELOG.md",
       "mode": 420,
-      "sha256": "b092b0596edf121d404c01a7647dd9955d59c2c8e47c2229f46f56aa29ab2155"
+      "sha256": "52dcf029027b1f89381c15bd8bf013447b730198c0486d3e43a004c401a94b4f"
     },
     {
       "path": "LICENSE",
@@ -4098,17 +4098,17 @@
     {
       "path": "packages/proxies/antigravity-proxy/manifest.json",
       "mode": 420,
-      "sha256": "50ce8cda4deec5d01ceed70c97bdee4c198c8bcdbfec2da74793ca45400e7ce9"
+      "sha256": "68d5bc254526622e5d2e3aed7883ab242b103512561968136c1da82c9f96ebf6"
     },
     {
       "path": "packages/proxies/antigravity-proxy/package.json",
       "mode": 420,
-      "sha256": "3129ecbeeb9620aad83163d8e1bc03890e48233908d521300b089b8b3ead5ae6"
+      "sha256": "8511c5d425bb2569a693b4aeabf3839929bfdeb66d053ddcf39e7a9641a8b822"
     },
     {
       "path": "packages/proxies/antigravity-proxy/README.md",
       "mode": 420,
-      "sha256": "2b869967b4af3b4c939d5d893937a9512fbb549fe36345325e3ccea1dec11125"
+      "sha256": "2033f18400291c7b64d1ce2ef72451cf4d5f911510b4032270965ad755e4f77f"
     },
     {
       "path": "packages/proxies/antigravity-proxy/scripts/fake-catalog-ui-proxy.mjs",
@@ -4118,17 +4118,17 @@
     {
       "path": "packages/proxies/antigravity-proxy/scripts/real-smoke.mjs",
       "mode": 420,
-      "sha256": "8df5510d98834ce9aa40c2bea77b746544e0dd3543c737bc0baecd079180cdda"
+      "sha256": "aaeccc90c05eb54787ea57f4b31feae8ba123e2c46fe6c66b595d4a710c2feec"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/cli/spawn.ts",
       "mode": 420,
-      "sha256": "9bea387607f2c0c5bd443596f9ea8ded9cfe869042e1cb7422e06887a278fa6d"
+      "sha256": "fea233d6f92616cbdc46bae1ed78574d8f957ff41b35de6dc535b302829a8650"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/contracts.ts",
       "mode": 420,
-      "sha256": "800ad12b6350f825f7df441023d7a592665c2f90806e061cee649bdc2f07dc3e"
+      "sha256": "50de51ea84f1caacc9b1d2654ef1b8970e9dfcb2673ef13c7903a8eda25bc716"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/core/agy-options.ts",
@@ -4138,7 +4138,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/core/catalog.ts",
       "mode": 420,
-      "sha256": "c913dfbe2d0f62ddd20d108a8f0aaa9937cee4bf3fb858836d2c8c56398e0df7"
+      "sha256": "26f05e8c4c53465418b8f6daf7cbb5308139a95094031a461ae2e7deebf09b3b"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/core/diff.ts",
@@ -4163,7 +4163,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/core/lanes.ts",
       "mode": 420,
-      "sha256": "07766a2e96c4a304f2d0d4080f32d10304b6c3f6f9191eea8d770e98d6bf881f"
+      "sha256": "d02af063d70dcf8bd09fd717fd059452290d4dcf5d925d5a9ceb97f816bc17f8"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/core/mcp.ts",
@@ -4188,17 +4188,17 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/core/service.ts",
       "mode": 420,
-      "sha256": "436330fafa4a92f41a17f697be424650528fa7c8f013053cc48b9165a846219d"
+      "sha256": "e5b4619462abfe73baccbfb69206a9f2c29084322c4ea7f287e05391f81e1359"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/core/stdio-relay.ts",
       "mode": 420,
-      "sha256": "72a46b6a11d055c42a60315874f64239f10088dababf9339fcfd886dbf9f9e36"
+      "sha256": "c00961023325584cf854908e4c0b17db5f4c1f494209ab765b40d6ccb346c8c8"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/protocol/v2-adapter.ts",
       "mode": 420,
-      "sha256": "aa3e4e6f2ecb5dc8b7c8644a71c7317318b1aea6b6beb7514065aa177a546853"
+      "sha256": "2f3a4922d34569964184538e7039fa12aa4c3a55f47b8e049466b462e996891b"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/acp-client.ts",
@@ -4213,7 +4213,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/cli-models.ts",
       "mode": 420,
-      "sha256": "c1d9eafb638ff418175d70c5a485e821f3e3ac84896ae1ddacc26c7edd57657c"
+      "sha256": "b3899350f937319e181622002f85dea6e36fb37af332bc2c885d754404d078e2"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/cli-quota.ts",
@@ -4258,17 +4258,17 @@
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/process-transport.ts",
       "mode": 420,
-      "sha256": "3c985bf8d0cb9c49fa45a5e764b39c3a4ba5d33634645eb47cef93514089ee77"
+      "sha256": "0e0e11f510bf4ea33369cf1782459c161f1f5b7630f13a96372b274887e6279a"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.json",
       "mode": 420,
-      "sha256": "e8211269af7605969cbb43b9c4d85c5c8531354e5e177bd7dfd9151fa259dccd"
+      "sha256": "2efbd427b4e4a64a6d683efd951c9d20462708cc7d282888574b1769da087106"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/runtime/qualified-agy.ts",
       "mode": 420,
-      "sha256": "fa05520c14013e557f2fe664c0931d5e97b7ec2d01a3a3e858708fd075c93057"
+      "sha256": "472fdcb954c4bf9116d3dba5e313b1d685d588bd4e5410ba2fbc521bdec89cc0"
     },
     {
       "path": "packages/proxies/antigravity-proxy/src/transport/protocol.ts",
@@ -4288,7 +4288,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/catalog.test.ts",
       "mode": 420,
-      "sha256": "cc5721d5efed4ed3943df220267f578247d4bb2668fc76e43942219e183e577f"
+      "sha256": "439f34dc0a52ae598c87e5662105f566b9fdb8ae096d3550a8b5267b98181a45"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/events.test.ts",
@@ -4333,7 +4333,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/mcp.test.ts",
       "mode": 420,
-      "sha256": "8bcd09918072e7d43b1369c75747f4b15506d750c9811c262060ffe59e92f2f9"
+      "sha256": "e976184c442496f795b23462d720d46af19a5810457aab15fb349d61f158572c"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/official-quota.test.ts",
@@ -4343,7 +4343,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/protocol.test.ts",
       "mode": 420,
-      "sha256": "6265c28e41b482983d4b0cbcc2f77e285ac960a1ae4432f6089f54932956f859"
+      "sha256": "9d00705c044b60451b7ddba43fe7c8634d86c9a84e839d86016cc9ae475eab93"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/runtime-acp-client.test.ts",
@@ -4353,7 +4353,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
       "mode": 420,
-      "sha256": "a73f4c0879d6c04a388783407b6f78d8d7ea92470ba50a9e874c1fe80c65002b"
+      "sha256": "0664879d3ca7911d4c36b131dc6e791eba55f196a8ddeede8ea9cd912de9a124"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-quota.test.ts",
@@ -4388,7 +4388,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/service.test.ts",
       "mode": 420,
-      "sha256": "52ba43c19f597e218dbf5912c85bba452af703eaa25c7d492a543f707fe15f60"
+      "sha256": "c2f036323bbc54e12eda4e1f3bcd8783b6070e930bc43fafaaf0bee2298c90a4"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/stdio.test.ts",
@@ -6933,7 +6933,7 @@
     {
       "path": "release-selection.json",
       "mode": 420,
-      "sha256": "6d9347cd19ee14695fe1d00416cfecd0a2ab465f51f5342ec3e20d16e8614775"
+      "sha256": "f1100febbbb250f383e2274d90e5e70a20fcd576f7614084c5e144edfa7f2386"
     },
     {
       "path": "runtimes/deepseek-harness/package-lock.json",
@@ -6948,12 +6948,12 @@
     {
       "path": "scripts/build-antigravity-runtime.mjs",
       "mode": 420,
-      "sha256": "64972bd40a2a7ec088c45e496fc485532d6ca2e5dee9d3454bbb435e38967fd2"
+      "sha256": "f459c67067801c98122c8f668061d762eabcf27e47dc0557fd848fbb634466b5"
     },
     {
       "path": "scripts/build-antigravity-runtime.test.mjs",
       "mode": 420,
-      "sha256": "13c3ae6333e8a034946d5bd3e8b77fb9f3e4545ca8b13034366bbea009db192a"
+      "sha256": "43a15c7fa0629fd811bacc95906153debc0df884040741e1b0c0f856d3132676"
     },
     {
       "path": "scripts/build-managed-runtime-candidates.mjs",
@@ -7048,7 +7048,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "c26f29a21643a3a45e473022b7cbf8c07352de60b8431a5c898a098cf3efe91e"
+      "sha256": "27f402a89843fd9dba8d734119b12e54161f8c799f4602f49daf84828432c8b3"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",
@@ -7083,7 +7083,7 @@
     {
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
       "mode": 420,
-      "sha256": "db56d456b0baa8b2f3d18dd2f5faa19187f1d1266755bb70e03dc35de488c718"
+      "sha256": "d570a9769a607017ecb8dbdfedd83dc6b00321b2ce24257c46a07cc30094218a"
     },
     {
       "path": "support/runtime-extractor/src/errors.ts",

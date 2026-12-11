@@ -14,6 +14,20 @@
       "platform": "darwin-arm64",
       "sha256": "2a55687111c4328a8bcc21357c89f830f4af594a7e69925024f2b0fe7538c0f9",
       "qualifiedOn": "2026-12-06"
+    },
+    {
+      "archiveVersion": "1.5.27",
+      "acpVersion": "1.5.27",
+      "platform": "darwin-arm64",
+      "sha256": "55432efe2bd326182fcdba1d7492a31e2e5b10ce8282beee6e3951e25131ffd3",
+      "qualifiedOn": "2026-12-10"
+    },
+    {
+      "archiveVersion": "1.5.28",
+      "acpVersion": "1.5.28",
+      "platform": "darwin-arm64",
+      "sha256": "c3d7830aea80434d3be632b5a8a11e47bb3f765856c2aa010bc4f9f775eebac2",
+      "qualifiedOn": "2026-12-11"
     }
   ],
   "subscriptionOnly": {

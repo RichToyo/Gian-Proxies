@@ -17,6 +17,7 @@ import { AntigravityAcpClient } from '../runtime/acp-client.js';
 import { runGianStdioHelper } from '../core/stdio-relay.js';
 import { discoverAntigravityRuntimes, probeAntigravityRuntime } from '../runtime/discover.js';
 import { planRuntimeInstallation } from '../runtime/install.js';
+import { SUBSCRIPTION_ONLY_AGY_BUILD } from '../runtime/qualified-agy.js';
 import { isAntigravityCliBinary } from '../runtime/layout.js';
 import { ProtocolError, standardError, validateRequest } from '../transport/protocol.js';
 
@@ -117,15 +118,19 @@ async function main(): Promise<void> {
     async createHandler(_emit, emitImmediate) {
       const service = lanes
         ? new AntigravityLaneRouter((launch: AgyLaunchProfile) => new AntigravityProxyService({
-          runtime: new AntigravityAcpClient({ binaryPath, launch, ...(laneRoot ? { laneRoot } : {}) }),
+          allowClaude: true, runtime: new AntigravityAcpClient({ binaryPath, launch, ...(laneRoot ? { laneRoot } : {}) }),
         }))
-        : new AntigravityProxyService({ runtime });
+        : new AntigravityProxyService({ runtime, allowClaude: isAntigravityCliBinary(binaryPath) });
       // The adapter orders its own notifications behind the Responses it
       // writes, so it emits directly.
       const adapter = new AntigravityProtocolV2Adapter(service, version, emitImmediate, {
         // Models and quota come from the same `agy` binary as the sessions.
         cliModels: { runtimeBinaryPath: binaryPath },
-        ...(binaryPath ? { stdioRelay: { binaryPath, entry: fileURLToPath(import.meta.url) } } : {}),
+        ...(binaryPath ? { stdioRelay: { binaryPath, entry: fileURLToPath(import.meta.url),
+          // The 1.5.27 relay was qualified with isolated workers, not with
+          // the separate subscription-only launch used for model evaluation.
+          ...(process.env.GIAN_AGY_SUBSCRIPTION_ONLY === '1' ? { qualifiedBuilds: [SUBSCRIPTION_ONLY_AGY_BUILD] } : {}),
+        } } : {}),
         permissionOptions: lanes,
       });
       return {

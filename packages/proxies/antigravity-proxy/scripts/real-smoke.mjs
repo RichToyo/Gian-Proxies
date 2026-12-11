@@ -35,6 +35,7 @@ const H = realpathSync(mkdtempSync(join(process.env.AGY_SMOKE_ROOT ?? tmpdir(), 
 for (const d of ['agent', 'plugin-data', 'ws', 'ws2', 'ws3']) mkdirSync(join(H, d), { recursive: true, mode: 0o700 });
 const env = { HOME: process.env.HOME, USER: process.env.USER, GIAN_AGENT_HOME: join(H, 'agent'), PATH: '/usr/bin:/bin',
   TMPDIR: process.env.TMPDIR, LANG: 'en_US.UTF-8', GIAN_PLUGIN_DATA_DIR: join(H, 'plugin-data') };
+if (process.env.GIAN_AGY_SUBSCRIPTION_ONLY === '1') env.GIAN_AGY_SUBSCRIPTION_ONLY = '1';
 let MODEL = process.env.AGY_SMOKE_MODEL ?? null;
 const THINKING = process.env.AGY_SMOKE_THINKING ?? 'low';
 const cfg = (mode = 'default') => ({ model: MODEL, thinking: THINKING, mode });
@@ -204,6 +205,24 @@ const relayDirs = () => { try { return readdirSync('/private/tmp').filter((d) =>
 const RUN = (cmd) => `Use your terminal tool to run exactly this shell command in the current directory, with nothing else: ${cmd}\nThen reply with exactly: DONE`;
 
 const scenarios = {
+  async claudeOne() {
+    const s = 'claudeOne';
+    if (selected?.size !== 1 || env.GIAN_AGY_SUBSCRIPTION_ONLY !== '1' || !MODEL?.startsWith('claude-')) {
+      throw new Error('Select only claudeOne with a Claude model and GIAN_AGY_SUBSCRIPTION_ONLY=1.');
+    }
+    await create(s);
+    const r = await request('catalog.resolve', {
+      ...pick(sessions[s]), catalogRevision: coldCatalog.catalogRevision, sessionConfig: {}, turnConfig: { model: MODEL },
+    });
+    const levels = r.configOptions.find(option => option.id === r.specialCatalogs.thinking)?.choices?.map(c => c.value);
+    check(s, 'target Claude Thinking available before send', levels?.includes(THINKING), JSON.stringify(levels));
+    if (!levels?.includes(THINKING)) return;
+    const e = await endOf(await startTurn(s, 'Reply with OK only', cfg()), 90000);
+    const methods = notesOf(e.turnId).map(n => n.method);
+    check(s, 'one Claude turn streams and completes with OK', ok(e) && e.text.trim() === 'OK' &&
+      methods.includes('turn.started') && methods.includes('content.delta') && terminals(e.turnId) === 1 && !e.asks.length,
+    `${desc(e)} events=${methods.join(',')}`);
+  },
   async basic() {
     const s = 'basic'; await create(s);
     const a = await turn(s, 'Remember the word PELICAN. Reply with exactly: noted'); check(s, 'plain turn', ok(a), desc(a));
@@ -627,6 +646,71 @@ const scenarios = {
     info('quota', JSON.stringify(r).slice(0, 300));
     check('quota', 'quota read answers', !r.error, r.error?.message ?? JSON.stringify(r).slice(0, 200));
   },
+  async sessionCapacity() {
+    const s = 'sessionCapacity';
+    // 1. Keep 2 anchor sessions attached, then create + close 35 ephemeral sessions (> 32).
+    const anchors = ['cap-anchor-1', 'cap-anchor-2'];
+    for (const id of anchors) await create(id);
+    let closedNative = null;
+    let closeCycleOk = true;
+    let closeCycleErr = '';
+    for (let i = 1; i <= 35; i += 1) {
+      const id = `cap-close-${i}`;
+      try {
+        const created = await create(id);
+        if (i === 1) closedNative = created.native;
+        await request('session.close', pick(created), 30000);
+        delete sessions[id];
+      } catch (error) {
+        closeCycleOk = false;
+        closeCycleErr = `iter ${i}: ${error.message}`;
+        break;
+      }
+    }
+    check(s, '35 create+close cycles with active anchors never hit 32-session cap', closeCycleOk, closeCycleErr);
+
+    // 2. Previously closed session can still be resumed cleanly.
+    let reopened = null;
+    if (closedNative) {
+      reopened = await create('cap-reopen', { native: closedNative }).then(() => 'ok', (error) => error.message);
+      check(s, 'a closed native session can be resumed after 35 cycles', reopened === 'ok', reopened);
+      if (reopened === 'ok') {
+        await request('session.close', pick(sessions['cap-reopen']), 30000);
+        delete sessions['cap-reopen'];
+      }
+    }
+
+    // 3. Create 33 additional concurrent unclosed idle sessions (35 total > 32, mirroring Gian Desktop 0.7.4 idle workers).
+    const idleIds = [];
+    let idleOk = true;
+    let idleErr = '';
+    // Seed anchor-1 with a short turn so we can prove memory survives transparent hibernation + wake.
+    const seed = await turn('cap-anchor-1', 'Remember the code word MARIGOLD. Reply with exactly: noted');
+    check(s, 'anchor-1 seed turn before hibernation', ok(seed), desc(seed));
+    for (let i = 1; i <= 33; i += 1) {
+      const id = `cap-idle-${i}`;
+      try {
+        await create(id);
+        idleIds.push(id);
+      } catch (error) {
+        idleOk = false;
+        idleErr = `idle ${i}: ${error.message}`;
+        break;
+      }
+    }
+    check(s, '35 concurrent open idle sessions succeed via transparent LRU hibernation', idleOk, idleErr);
+
+    // 4. Sending a turn to the earliest (hibernated) anchor transparently wakes it and preserves memory.
+    const woken = await turn('cap-anchor-1', 'Which code word did I ask you to remember? Reply with just the word.');
+    check(s, 'a hibernated session wakes transparently on turn.start and recalls memory', ok(woken) && /marigold/i.test(woken.text), desc(woken));
+
+    for (const id of [...idleIds, ...anchors]) {
+      if (sessions[id]) {
+        await request('session.close', pick(sessions[id]), 30000).catch(() => {});
+        delete sessions[id];
+      }
+    }
+  },
 };
 
 proxy = startProxy();
@@ -634,6 +718,7 @@ console.log(`run dir: ${H}`);
 await initialize();
 console.log(`model ${MODEL} thinking ${THINKING}`);
 for (const [name, fn] of Object.entries(scenarios)) {
+  if (name === 'claudeOne' && !selected?.has(name)) continue;
   if (selected && !selected.has(name)) continue;
   if (proxy.exited) { proxy = startProxy(); await initialize(); }
   currentScenario = name;

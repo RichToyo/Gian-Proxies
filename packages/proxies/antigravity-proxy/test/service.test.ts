@@ -31,7 +31,7 @@ import type {
 } from '../src/contracts.js';
 import { AntigravityProxyError } from '../src/core/errors.js';
 import { AntigravityProxyService, MAX_BUFFER_PER_NATIVE, MAX_BUFFER_TOTAL, MAX_DRAIN_ROUNDS } from '../src/core/service.js';
-import { toGianConfigOptions } from '../src/core/catalog.js';
+import { toGianConfigOptions, withTargetThinking } from '../src/core/catalog.js';
 import { AntigravityProtocolV2Adapter } from '../src/protocol/v2-adapter.js';
 import { configOptions } from './fixtures/config-options.js';
 
@@ -43,7 +43,7 @@ function prompt(text: string): ContentBlock[] {
 
 function selectOption(
   id: string,
-  category: 'mode' | 'model',
+  category: 'mode' | 'model' | 'thought_level',
   current: string,
   values: string[],
 ): SessionConfigOption {
@@ -111,7 +111,10 @@ class FakeRuntime implements AntigravityRuntimeClient {
   readonly prompts: PromptRequest[] = [];
   readonly configWrites: Array<{ sessionId: string; configId: string; value: string }> = [];
   readonly newSessionRequests: NewSessionRequest[] = [];
+  readonly resumeRequests: ResumeSessionRequest[] = [];
   options: SessionConfigOption[] = defaultOptions();
+  advertisedSessionCapabilities: NonNullable<InitializeResponse['agentCapabilities']>['sessionCapabilities'] | undefined = undefined;
+  supportsClose = true;
   ensureStartedCount = 0;
   stopCount = 0;
   nextId = 1;
@@ -138,7 +141,12 @@ class FakeRuntime implements AntigravityRuntimeClient {
     this.calls.push('ensureStarted');
     this.ensureStartedCount += 1;
     if (this.onEnsureStarted) this.onEnsureStarted(this.ensureStartedCount);
-    const response: InitializeResponse = { protocolVersion: 1 };
+    const response: InitializeResponse = {
+      protocolVersion: 1,
+      ...(this.advertisedSessionCapabilities
+        ? { agentCapabilities: { sessionCapabilities: this.advertisedSessionCapabilities } }
+        : {}),
+    };
     this.negotiated = response;
     return response;
   }
@@ -176,6 +184,7 @@ class FakeRuntime implements AntigravityRuntimeClient {
   }
 
   async resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
+    this.resumeRequests.push(structuredClone(params));
     this.calls.push('resumeSession');
     if (this.historyText) this.emitUpdate(params.sessionId, this.historyText);
     return { configOptions: structuredClone(this.options) };
@@ -197,6 +206,7 @@ class FakeRuntime implements AntigravityRuntimeClient {
   closeHangs = false;
 
   async closeSession(sessionId: string): Promise<boolean> {
+    if (!this.supportsClose) return false;
     if (this.closeError) throw this.closeError;
     if (this.closeHangs) return new Promise<boolean>(() => {});
     this.closedSessions.push(sessionId);
@@ -310,6 +320,7 @@ interface Harness {
 }
 
 function harness(options?: {
+  allowClaude?: boolean;
   maxSessions?: number;
   approvalTimeoutMs?: number;
   cancelTimeoutMs?: number;
@@ -318,6 +329,7 @@ function harness(options?: {
   const events: ServiceEvent[] = [];
   const service = new AntigravityProxyService({
     runtime,
+    allowClaude: options?.allowClaude ?? false,
     now: () => new Date('2026-04-01T00:00:00.000Z'),
     approvalTimeoutMs: options?.approvalTimeoutMs ?? 40,
     cancelTimeoutMs: options?.cancelTimeoutMs ?? 40,
@@ -471,6 +483,27 @@ test('missing native Default cannot silently turn a new session into YOLO', asyn
   await assert.rejects(attach(h, 'never'), error => proxy(error).domainCode === 'CONFIG_VALUE_INVALID');
   assert.deepEqual(h.runtime.configWrites, []);
   assert.deepEqual(h.runtime.prompts, []);
+  await h.service.close();
+});
+
+test('a Side Chat relay requires an owner response even when ACP never asks', async () => {
+  const h = harness({ approvalTimeoutMs: 5000 });
+  await attach(h, 'side');
+  h.service.setAutoAllow(() => true);
+  const signal = new AbortController();
+  const ask = () => h.service.approveRelayCall('side', 'gian_call', { word: 'probe' }, signal.signal);
+  assert.equal(await ask(), false, 'no active turn');
+  await h.service.startTurn({ sessionId: 'side', turnId: 't', prompt: prompt('hello') });
+  for (const action of ['deny', 'allow', 'abort']) {
+    const pending = ask();
+    const event = h.events.at(-2);
+    assert.ok(event?.kind === 'permission.requested');
+    if (action === 'abort') signal.abort();
+    else h.service.respondPermission({ sessionId: 'side', interactionId: event.interactionId, optionId: action });
+    assert.equal(await pending, action === 'allow');
+  }
+  h.runtime.resolvePrompt('native-1');
+  await Promise.resolve();
   await h.service.close();
 });
 
@@ -951,7 +984,7 @@ test('a model value outside the advertised choices is rejected', async () => {
       const proxyError = proxy(error);
       assert.equal(proxyError.domainCode, 'CONFIG_VALUE_INVALID');
       assert.equal(proxyError.retryable, false);
-      assert.match(proxyError.message, /not an available Gemini model/);
+      assert.match(proxyError.message, /not an available Antigravity model/);
       return true;
     },
   );
@@ -1014,7 +1047,10 @@ test('duplicate native ownership and capacity fail before another native create'
   );
   assert.equal(capped.runtime.calls.includes('resumeSession'), false);
 
+  // Legacy runtime without native session/close keeps closed sessions retained
+  // until the runtime stops, though the same native id can still be rebound.
   const retained = harness({ maxSessions: 2 });
+  retained.runtime.supportsClose = false;
   const alpha = await attach(retained, 'gian-a');
   await attach(retained, 'gian-b');
   await retained.service.closeSession('gian-a');
@@ -1024,6 +1060,20 @@ test('duplicate native ownership and capacity fail before another native create'
   const rebound = await attach(retained, 'gian-d', { nativeSessionId: alpha.nativeSessionId, resumeMode: 'resume' });
   assert.equal(rebound.nativeSessionId, alpha.nativeSessionId);
   assert.equal(retained.runtime.calls.filter((call) => call === 'newSession').length, 2);
+
+  // Runtime with confirmed native session/close frees its slot immediately.
+  const releasable = harness({ maxSessions: 2 });
+  const firstRel = await attach(releasable, 'rel-a');
+  await attach(releasable, 'rel-b');
+  await releasable.service.closeSession('rel-a');
+  assert.equal(releasable.runtime.stopCount, 0);
+  assert.deepEqual(releasable.runtime.closedSessions, [firstRel.nativeSessionId]);
+  const replacement = await attach(releasable, 'rel-c');
+  assert.notEqual(replacement.nativeSessionId, firstRel.nativeSessionId);
+  assert.equal(releasable.runtime.calls.filter((call) => call === 'newSession').length, 3);
+  await releasable.service.closeSession('rel-b');
+  const resumed = await attach(releasable, 'rel-d', { nativeSessionId: firstRel.nativeSessionId, resumeMode: 'resume' });
+  assert.equal(resumed.nativeSessionId, firstRel.nativeSessionId);
 });
 
 test('an unconfirmed close does not free the native session for someone else', async () => {
@@ -1662,7 +1712,7 @@ test('session create rejects an explicit non-Gemini model before setConfigOption
       assert.equal(proxyError.domainCode, 'CONFIG_VALUE_INVALID');
       assert.equal(proxyError.retryable, false);
       assert.match(proxyError.message, /claude-sonnet/);
-      assert.match(proxyError.message, /not an available Gemini model/);
+      assert.match(proxyError.message, /not an available Antigravity model/);
       assert.equal(proxyError.details?.configId, 'model');
       return true;
     },
@@ -1704,6 +1754,60 @@ test('model is written first and dependent settings use the refreshed choices', 
   );
   assert.deepEqual(h.runtime.configWrites.map(item => item.configId), ['model']);
   assert.equal(h.runtime.prompts.length, 0);
+});
+
+test('model switch preflight uses bound catalog, then checks fresh ACP Thinking before any prompt', async t => {
+  const gemini = 'gemini-4-neon';
+  const claude = 'claude-sonnet-5-5';
+  const fixed = 'gemini-pro-orchestrator';
+  const base = ['low', 'medium', 'high'];
+  const levels = (model: string) => model === gemini ? [...base, 'xhigh'] : base;
+  const cold: SessionConfigOption[] = [{
+    id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: '',
+    options: [gemini, claude].flatMap(model => levels(model).map(level => ({
+      value: `${model}-${level}`, name: `${model} (${level})`,
+    }))),
+  }];
+  for (const [from, to, requested, freshRejection] of [
+    [gemini, claude, 'medium', false], [claude, gemini, 'xhigh', false],
+    [gemini, claude, 'xhigh', false], [claude, gemini, 'xhigh', true],
+    [fixed, claude, 'low', false],
+  ] as const) {
+    await t.test(`${from} to ${to} at ${requested}; native drift ${freshRejection}`, async () => {
+      const h = harness({ allowClaude: true });
+      h.runtime.options = [
+        selectOption('model', 'model', from, [gemini, claude, fixed]),
+      ];
+      if (from !== fixed) h.runtime.options.push(
+        selectOption('thought_level', 'thought_level', from === gemini ? 'xhigh' : 'low', levels(from)),
+      );
+      const write = h.runtime.setConfigOption.bind(h.runtime);
+      h.runtime.setConfigOption = async params => {
+        await write(params);
+        if (params.configId === 'model') h.runtime.options[1] = selectOption(
+          'thought_level', 'thought_level', 'high', freshRejection ? base : levels(to),
+        );
+        return { configOptions: structuredClone(h.runtime.options) };
+      };
+      const session = await attach(h, 'switch');
+      const config = { model: to, thinking: requested };
+      const send = () => h.service.startTurn({
+        sessionId: 'switch', turnId: 'turn', prompt: [{ type: 'text', text: 'test' }],
+        config, targetOptions: withTargetThinking(session.configOptions, cold, config),
+      });
+      if (freshRejection || !levels(to).includes(requested)) {
+        await assert.rejects(send, (error: unknown) => proxy(error).domainCode === 'CONFIG_VALUE_INVALID');
+        assert.equal(h.runtime.prompts.length, 0);
+        assert.deepEqual(h.runtime.configWrites.map(write => write.configId), freshRejection ? ['model'] : []);
+      } else {
+        await send();
+        assert.deepEqual(h.runtime.configWrites.map(({ configId, value }) => [configId, value]), [
+          ['model', to], ['thought_level', requested],
+        ]);
+        assert.equal(h.runtime.prompts.length, 1);
+      }
+    });
+  }
 });
 
 test('startTurn translates canonical thinking to ACP 1.5.0 thinking_level after model write', async () => {
@@ -1922,4 +2026,122 @@ test('a fork creates a new native session from an idle one and never from a busy
     (error: unknown) => proxy(error).domainCode === 'SESSION_BUSY',
   );
   assert.equal(h.runtime.forkRequests.length, 1, 'a refused fork asks agy for nothing');
+});
+
+test('confirmed session/close releases native slots across more than 32 create/close cycles with active anchors', async () => {
+  const h = harness();
+  // Keep 5 anchor sessions attached (mirroring always-on Bots in a shared lane).
+  for (let i = 1; i <= 5; i += 1) await attach(h, `bot-${i}`);
+  // Create and close 40 ephemeral sessions (exceeding DEFAULT_MAX_SESSIONS=32).
+  let firstEphemeralNative = '';
+  for (let i = 1; i <= 40; i += 1) {
+    const s = await attach(h, `worker-${i}`);
+    if (i === 1) firstEphemeralNative = s.nativeSessionId;
+    await h.service.closeSession(`worker-${i}`);
+  }
+  assert.equal(h.runtime.stopCount, 0);
+  assert.equal(h.runtime.closedSessions.length, 40);
+  // A previously closed session can still be resumed cleanly.
+  const resumed = await attach(h, 'worker-1-reopen', { nativeSessionId: firstEphemeralNative, resumeMode: 'resume' });
+  assert.equal(resumed.nativeSessionId, firstEphemeralNative);
+  await h.service.close();
+});
+
+test('failed session attach closes its newly created native session and does not leak capacity', async () => {
+  const h = harness({ maxSessions: 2 });
+  await attach(h, 'anchor');
+  for (let i = 1; i <= 5; i += 1) {
+    await assert.rejects(
+      () => attach(h, `bad-${i}`, { config: { model: 'gemini-invented' } }),
+      (error: unknown) => proxy(error).domainCode === 'CONFIG_VALUE_INVALID',
+    );
+  }
+  assert.equal(h.runtime.closedSessions.length, 5);
+  const ok = await attach(h, 'good');
+  assert.equal(ok.state, 'idle');
+  await h.service.close();
+});
+
+test('idle native hibernation parks LRU idle sessions at capacity and transparently wakes them on turn or fork', async () => {
+  const h = harness({ maxSessions: 3 });
+  h.runtime.advertisedSessionCapabilities = { close: {}, resume: {} };
+  const mcp = [{ name: 'gian', command: '/usr/bin/true', args: [], env: [] }];
+  const s1 = await attach(h, 's1', { mcpServers: mcp, config: { mode: 'ask' } });
+  const s2 = await attach(h, 's2');
+  const s3 = await attach(h, 's3');
+
+  // Make s2 actively running so it must never be parked; s1 is the oldest idle.
+  await h.service.startTurn({ sessionId: 's2', turnId: 't2', prompt: prompt('busy') });
+
+  // Creating s4 hits maxSessions=3 and parks s1 (LRU idle) via session/close.
+  const s4 = await attach(h, 's4');
+  assert.equal(s4.state, 'idle');
+  assert.deepEqual(h.runtime.closedSessions, [s1.nativeSessionId]);
+  assert.equal(h.service.getSession('s1').state, 'idle', 'Host still sees s1 attached and idle');
+
+  // Another session cannot hijack s1's parked nativeSessionId.
+  await assert.rejects(
+    () => attach(h, 'hijack', { nativeSessionId: s1.nativeSessionId, resumeMode: 'resume' }),
+    (error: unknown) => proxy(error).domainCode === 'CONFLICT',
+  );
+
+  // Sending a turn to parked s1 wakes it via session/resume (parking s3, next LRU idle),
+  // preserves its mcpServers and mode, and dispatches the prompt without touching running s2.
+  h.runtime.options = defaultOptions(); // simulates agy resuming with default mode 'plan' instead of 'ask'
+  await h.service.startTurn({ sessionId: 's1', turnId: 't1', prompt: prompt('wake up') });
+  assert.deepEqual(h.runtime.closedSessions, [s1.nativeSessionId, s3.nativeSessionId]);
+  assert.equal(h.runtime.resumeRequests.length, 1);
+  assert.equal(h.runtime.resumeRequests[0]?.sessionId, s1.nativeSessionId);
+  assert.deepEqual(h.runtime.resumeRequests[0]?.mcpServers, mcp);
+  assert.equal(h.runtime.configWrites.at(-1)?.configId, 'mode');
+  assert.equal(h.runtime.configWrites.at(-1)?.value, 'ask');
+  h.runtime.resolvePrompt(s1.nativeSessionId);
+  await Promise.resolve();
+
+  // Forking from parked s3 wakes s3 first (parking s4) and succeeds.
+  const forked = await attach(h, 's3-fork', { forkFromNativeSessionId: s3.nativeSessionId });
+  assert.equal(forked.state, 'idle');
+  assert.equal(h.runtime.forkRequests.at(-1)?.sessionId, s3.nativeSessionId);
+  assert.equal(h.runtime.closedSessions.includes(s4.nativeSessionId), true);
+
+  // Closing an already-parked session (s4) does not send a redundant session/close.
+  const closedBefore = h.runtime.closedSessions.length;
+  await h.service.closeSession('s4');
+  assert.equal(h.runtime.closedSessions.length, closedBefore);
+  assert.equal(h.service.getSession('s4').state, 'closed');
+
+  h.runtime.resolvePrompt(s2.nativeSessionId);
+  await Promise.resolve();
+  await h.service.close();
+});
+
+test('hibernation never parks pinned sessions or running turns and fails closed when all slots are busy', async () => {
+  const h = harness({ maxSessions: 2 });
+  h.runtime.advertisedSessionCapabilities = { close: {}, resume: {} };
+  const pinned = new Set<string>(['parent']);
+  h.service.setPinnedChecker((id) => pinned.has(id));
+
+  const parent = await attach(h, 'parent');
+  const other = await attach(h, 'other');
+
+  // parent is older, but pinned (e.g. has an active Side Chat) -> parks 'other' instead.
+  await attach(h, 'third');
+  assert.deepEqual(h.runtime.closedSessions, [other.nativeSessionId]);
+  assert.equal(h.runtime.closedSessions.includes(parent.nativeSessionId), false);
+
+  // If both slots are unparkable (parent pinned + third running), creating another fails with CONFLICT.
+  await h.service.startTurn({ sessionId: 'third', turnId: 't3', prompt: prompt('work') });
+  await assert.rejects(
+    () => attach(h, 'fourth'),
+    (error: unknown) => proxy(error).domainCode === 'CONFLICT',
+  );
+
+  // Once unpinned, parent becomes eligible to park.
+  pinned.delete('parent');
+  await attach(h, 'fourth');
+  assert.deepEqual(h.runtime.closedSessions, [other.nativeSessionId, parent.nativeSessionId]);
+
+  h.runtime.resolvePrompt('native-3');
+  await Promise.resolve();
+  await h.service.close();
 });

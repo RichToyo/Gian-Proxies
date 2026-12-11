@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "providers": [
-    "kimi"
+    "antigravity"
   ],
   "baseCatalogTag": "catalog-v1.84.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"

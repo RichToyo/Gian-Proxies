@@ -21,12 +21,12 @@ const native = [
     description: 'Which model',
     category: 'model',
     type: 'select',
-    currentValue: 'claude-sonnet',
+    currentValue: 'unrelated-sonnet',
     options: [
       {
         group: 'anthropic',
         name: 'Anthropic',
-        options: [{ value: 'claude-sonnet', name: 'Claude' }],
+        options: [{ value: 'unrelated-sonnet', name: 'Claude' }],
       },
       {
         group: 'google',
@@ -111,7 +111,7 @@ test('native options keep their ids except single effort selectors projected to 
     description: 'stable',
   }]);
   assert.equal(JSON.stringify(model.choices).includes('group'), false);
-  assert.equal(JSON.stringify(model.choices).includes('claude-sonnet'), false);
+  assert.equal(JSON.stringify(model.choices).includes('unrelated-sonnet'), false);
   assert.equal(JSON.stringify(model.choices).includes('Gemini-upper'), false);
 
   const mode = projected[1]!;
@@ -136,8 +136,8 @@ test('a model selector with no Gemini choice is omitted and still rejected', () 
     name: 'Model',
     category: 'model',
     type: 'select',
-    currentValue: 'claude-sonnet',
-    options: [{ value: 'claude-sonnet', name: 'Claude' }],
+    currentValue: 'unrelated-sonnet',
+    options: [{ value: 'unrelated-sonnet', name: 'Claude' }],
   }] as unknown as SessionConfigOption[];
   assert.deepEqual(toGianConfigOptions(options), []);
   const error = expectError(
@@ -188,7 +188,7 @@ test('malformed options are omitted and duplicate ids keep the first projection'
 test('explicit model and catalog failures do not fall back or echo secrets', () => {
   const secret = 'super-secret-value';
   const error = expectError(
-    () => validateConfigValues(native, { model: `claude-sonnet?token=${secret}` }),
+    () => validateConfigValues(native, { model: `unrelated-sonnet?token=${secret}` }),
     'unavailable_model',
     'CONFIG_VALUE_INVALID',
   );

@@ -171,6 +171,77 @@ async function fixture(cli?: AntigravityProtocolV2AdapterOptions, configure?: (s
   return { service, events, adapter, create, init };
 }
 
+test('bound agy resolves Claude and Gemini Thinking before send without changing the live session', async t => {
+  const gemini = 'gemini-4-neon';
+  const claude = 'claude-opus-5-5';
+  const fixed = 'gemini-pro-orchestrator';
+  const levels = ['low', 'medium', 'high'];
+  const cli = await cliDouble(modelsDocument([
+    ...levels.map(level => ({ id: `${claude}-${level}`, label: `Claude Opus 5.5 (${level})` })),
+    ...[...levels, 'xhigh'].map(level => ({ id: `${gemini}-${level}`, label: `Gemini 4 Neon (${level})` })),
+    { id: fixed, label: 'Orchestrator' },
+  ]));
+  t.after(cli.dispose);
+  const { candidates: _candidates, ...boundOptions } = cli.options.cliModels!;
+  const f = await fixture({ cliModels: { ...boundOptions, runtimeBinaryPath: cli.helper, timeoutMs: 10_000 } },
+    service => {
+      service.optionsFor = (id) => {
+        const options: SessionConfigOption[] = [{
+          id: 'model', name: 'Model', category: 'model', type: 'select',
+          currentValue: id === 'gemini' ? gemini : id === 'fixed' ? fixed : claude,
+          options: [gemini, claude, fixed].map(value => ({ value, name: value })),
+        }];
+        if (id !== 'fixed') options.push({
+          id: 'thought_level', name: 'Thinking', category: 'thought_level', type: 'select',
+          currentValue: id === 'gemini' ? 'xhigh' : 'low',
+          options: (id === 'gemini' ? [...levels, 'xhigh'] : levels).map(value => ({ value, name: value })),
+        });
+        return options;
+      };
+    });
+  t.after(() => f.adapter.close());
+  const cold = resultSchemas['catalog.list'].parse(await f.adapter.handle(request('catalog.list', {})));
+  assert.deepEqual(cold.configOptions[0]?.choices?.map(c => c.value), [claude, gemini, fixed]);
+  const coldOpus = resultSchemas['catalog.resolve'].parse(await f.adapter.handle(request('catalog.resolve', {
+    catalogRevision: cold.catalogRevision, sessionConfig: {}, turnConfig: { model: claude },
+  })));
+  assert.deepEqual(coldOpus.resolvedDefaults.turnConfig, { model: claude, thinking: 'medium', mode: 'default' });
+  const fromGemini = await f.create('gemini');
+  const fromClaude = await f.create('claude');
+  const resolveFor = async (session: typeof fromGemini, turnConfig: Record<string, string>) =>
+    resultSchemas['catalog.resolve'].parse(await f.adapter.handle(request('catalog.resolve', {
+      sessionId: session.id, streamId: session.streamId, catalogRevision: cold.catalogRevision, sessionConfig: {}, turnConfig,
+    })));
+  const start = (session: typeof fromGemini, turnId: string, config: Record<string, string>) =>
+    f.adapter.handle(request('turn.start', {
+      sessionId: session.id, streamId: session.streamId, turnId, input: [{ type: 'text', text: 'test' }], config,
+    }));
+  const opus = await resolveFor(fromGemini, { model: claude });
+  assert.deepEqual(opus.configOptions.find(o => o.id === 'thinking')?.choices?.map(c => c.value), levels);
+  assert.deepEqual(opus.resolvedDefaults.turnConfig, { model: claude, thinking: 'medium' });
+  await assert.rejects(resolveFor(fromGemini, { model: claude, thinking: 'xhigh' }), /does not accept/);
+  const neon = await resolveFor(fromClaude, { model: gemini, thinking: 'xhigh' });
+  assert.deepEqual(neon.configOptions.find(o => o.id === 'thinking')?.choices?.map(c => c.value), [...levels, 'xhigh']);
+  assert.deepEqual(neon.resolvedDefaults.turnConfig, { model: gemini, thinking: 'xhigh' });
+  const fromFixed = await f.create('fixed');
+  assert.deepEqual((await resolveFor(fromFixed, { model: claude })).resolvedDefaults.turnConfig,
+    { model: claude, thinking: 'medium' });
+  assert.equal((await resolveFor(fromGemini, { model: fixed })).specialCatalogs?.thinking, undefined);
+  assert.equal(f.service.getSession('gemini').configOptions[0]?.currentValue, gemini);
+  assert.equal(f.service.starts, 0);
+  await assert.rejects(start(fromGemini, 'invalid', { model: claude, thinking: 'xhigh' }), /does not accept/);
+  assert.equal(f.service.starts, 0);
+  await start(fromGemini, 'to-claude', { model: claude });
+  assert.deepEqual(f.service.lastConfig, { model: claude, thinking: 'medium' });
+  await start(fromClaude, 'to-gemini', { model: gemini, thinking: 'xhigh' });
+  assert.deepEqual(f.service.lastConfig, { model: gemini, thinking: 'xhigh' });
+  await start(fromFixed, 'fixed-to-claude', { model: claude, thinking: 'low' });
+  assert.deepEqual(f.service.lastConfig, { model: claude, thinking: 'low' });
+  await start(await f.create('claude-already-selected'), 'native-default', {});
+  assert.deepEqual(f.service.lastConfig, {});
+  assert.equal(await cli.count(), 1);
+});
+
 test('strict request parsing rejects missing fields and malformed JSON', () => {
   assert.throws(() => parseRequestLine('{'), /valid JSON/);
   assert.throws(() => parseRequestLine('{"id":1,"method":"shutdown"}'), /jsonrpc/);
@@ -618,7 +689,7 @@ function relayChannel(server: unknown): string {
 }
 
 /** An adapter on a stand-in agy whose exact bytes are listed as qualified. */
-async function qualifiedRelayFixture(t: { after(fn: () => unknown): void }, acpVersion = '9.9.9') {
+async function qualifiedRelayFixture(t: { after(fn: () => unknown): void }, acpVersion = '9.9.9', http = false) {
   const folder = await mkdtemp(join(tmpdir(), 'gian-qualified-'));
   const dataDir = await mkdtemp(join(tmpdir(), 'gian-qualified-data-'));
   const previousDataDir = process.env.GIAN_PLUGIN_DATA_DIR;
@@ -637,7 +708,7 @@ async function qualifiedRelayFixture(t: { after(fn: () => unknown): void }, acpV
   const start = async () => {
     const service = new FakeService();
     service.initialize = async () => ({ protocolVersion: 1, agentInfo: { name: 'Antigravity ACP Server', version: acpVersion },
-      agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } } });
+      agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} }, mcpCapabilities: { http } } });
     const adapter = new AntigravityProtocolV2Adapter(service, '0.1.5-Dev', () => {}, {
       ...sealedCli(), stdioRelay: { binaryPath, entry: relayEntry, qualifiedBuilds },
     });
@@ -662,6 +733,33 @@ test('a qualified agy build whose ACP version differs is not offered Gian tools'
     sessionId: 'x', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {}, hostServices: gianTools(),
   })), /did not advertise HTTP MCP/);
   assert.equal(service.creates, 0);
+});
+
+test('HTTP-capable agy cannot bypass admission on create or fork', { skip: !onQualifiedPlatform }, async t => {
+  const unknown = await (await qualifiedRelayFixture(t, '9.9.10', true)).start();
+  assert.equal(unknown.init.capabilities?.['integration.mcp.streamableHttp'], undefined);
+  const create = { sessionId: 'bot', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  await assert.rejects(unknown.adapter.handle(request('session.create', { ...create, hostServices: gianTools() })));
+  assert.equal(unknown.service.creates, 0);
+  const { adapter, service } = await (await qualifiedRelayFixture(t, '9.9.9', true)).start();
+  const main = resultSchemas['session.create'].parse(await adapter.handle(request('session.create', { ...create, hostServices: gianTools() }))).session;
+  const root = service.lastCreate?.mcpServers?.[0];
+  assert.ok(root && 'command' in root && !JSON.stringify(root).includes(gianTools()[0]!.transport.headers.Authorization));
+  await adapter.handle(request('sidechat.create', { parentSessionId: 'bot', parentStreamId: main.streamId, sidechatId: 'side' }));
+  const branch = service.lastCreate?.mcpServers?.[0];
+  assert.ok(branch && 'command' in branch && root.name !== branch.name);
+  const path = relayChannel(branch);
+  await adapter.handle(request('session.close', { sessionId: 'bot', streamId: main.streamId }));
+  assert.ok(!existsSync(path));
+  const plain = resultSchemas['session.create'].parse(await adapter.handle(request('session.create', { ...create, sessionId: 'plain' }))).session;
+  await adapter.handle(request('turn.start', { sessionId: 'plain', streamId: plain.streamId, turnId: 't', input: [{ type: 'text', text: 'hello' }], config: {} }));
+  service.getSession('plain').state = 'idle';
+  service.getSession('plain').activeTurnId = null;
+  service.sink({ kind: 'turn.completed', sessionId: 'plain', turnId: 't', response: { stopReason: 'end_turn' } });
+  const before = service.creates;
+  await assert.rejects(adapter.handle(request('session.fork', { sourceSessionId: 'plain', sourceStreamId: plain.streamId, sessionId: 'f',
+    anchor: { type: 'head' }, hostServices: gianTools() })), /Forks cannot receive/);
+  assert.equal(before, service.creates);
 });
 
 test('a qualified agy gets a private Gian tool channel per attachment, retired on reattach and close',
@@ -848,7 +946,7 @@ test('an unadvertised or non-Gemini native default cannot run behind an empty co
     options: [{ value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }, { value: 'another-model', name: 'Another model' }],
   }];
   const params = { sessionId: 'a', streamId: session.streamId, turnId: 't1', input: [{ type: 'text', text: 'hello' }], config: {} };
-  await assert.rejects(f.adapter.handle(request('turn.start', params)), /advertised Gemini model/);
+  await assert.rejects(f.adapter.handle(request('turn.start', params)), /advertised Antigravity model/);
   assert.equal(f.service.starts, 0);
   assert.equal(f.service.lastConfig, undefined);
   await f.adapter.handle(request('turn.start', { ...params, config: { model: 'gemini-3.8-flash' } }));
@@ -927,7 +1025,7 @@ test('a CLI model the native session does not advertise is rejected with no prom
     input: [{ type: 'text', text: 'hello' }],
     config: { model: 'gemini-3.8-flash-high' },
   };
-  await assert.rejects(f.adapter.handle(request('turn.start', params)), /not an available Gemini model/);
+  await assert.rejects(f.adapter.handle(request('turn.start', params)), /not an available Antigravity model/);
   assert.equal(f.service.starts, 0);
   assert.equal(f.service.lastConfig, undefined);
   await f.adapter.handle(request('turn.start', {
@@ -1079,7 +1177,7 @@ test('owning session accepts the issued process revision but resolves legacy def
   await assert.rejects(f.adapter.handle(request('catalog.resolve', {
     sessionId: 'a', streamId: session.streamId, catalogRevision: cold.catalogRevision,
     sessionConfig: {}, turnConfig: { model: 'gemini-3.8-flash-low' },
-  })), /not an available Gemini model/);
+  })), /not an available Antigravity model/);
 });
 
 test('attached sessions resolve on their native fence while a cold refresh drops the process catalog', async (t) => {

@@ -15,13 +15,16 @@ import type {
 import {
   AGY_OPTION_IDS, agyLaunchProfile, agyPermissionOptions, agySettingsFromConfig, splitAgyConfig, type AgyLaunchProfile,
 } from '../core/agy-options.js';
-import { coldModeOption, resolveConfigValues, toGianConfigOptions, validateConfigValues } from '../core/catalog.js';
+import {
+  coldModeOption, defaultTargetThinking, isSupportedAgyModel, preferredThinking, resolveConfigValues, switchesLiveModel,
+  toGianConfigOptions, validateConfigValues, withTargetThinking,
+} from '../core/catalog.js';
 import { completeTurnProjection, createProjectionContext, projectSessionUpdate } from '../core/events.js';
 import { parseInputItems, toPromptBlocks, type PromptItem, type PromptSupport } from '../core/input.js';
 import { buildNativeReplay, MAX_REPLAY_EVENTS, REPLAY_METHODS, type NativeReplay } from '../core/replay.js';
 import { toolPaths, workspaceTitle } from '../core/paths.js';
 import { redactRuntimeData, toAcpMcpServers } from '../core/mcp.js';
-import { createGianStdioRelay, type GianStdioRelay } from '../core/stdio-relay.js';
+import { createGianStdioRelay, type GianStdioRelay, type RelayPolicy } from '../core/stdio-relay.js';
 import { qualifiedAgyBuild, type QualifiedAgyBuild } from '../runtime/qualified-agy.js';
 import { AGY_TOOL_NAME_META } from '../runtime/frames.js';
 import {
@@ -179,6 +182,13 @@ export class AntigravityProtocolV2Adapter {
     if (!this.stdioRelay || info?.name !== 'Antigravity ACP Server') return false;
     return await qualifiedAgyBuild(this.stdioRelay.binaryPath, info.version, this.stdioRelay.qualifiedBuilds) !== null;
   }
+  // A bound agy must never receive a Host bearer, including when a newer
+  // handshake advertises HTTP. The legacy standalone ACP server is separate.
+  private nativeHttpAllowed(): boolean {
+    return !this.cliModels.usesBoundAgy && this.negotiated?.agentInfo?.name !== 'Antigravity ACP Server'
+      && this.negotiated?.agentCapabilities?.mcpCapabilities?.http === true;
+  }
+
   private initialized = false;
   private protocolVersion = '2.2';
   private negotiated: InitializeResponse | null = null;
@@ -231,6 +241,12 @@ export class AntigravityProtocolV2Adapter {
     this.permissionOptions = options.permissionOptions === true;
     service.setEventSink(event => this.consumeServiceEvent(event));
     service.setAutoAllow?.((sessionId, request) => this.relayToolCall(sessionId, request));
+    service.setPinnedChecker?.((sessionId) => {
+      for (const sidechat of this.sidechats.values()) {
+        if (sidechat.parentSessionId === sessionId) return true;
+      }
+      return false;
+    });
   }
 
   /**
@@ -242,6 +258,17 @@ export class AntigravityProtocolV2Adapter {
    * forks and every other request (commands, edits, other MCP servers)
    * still ask.
    */
+  private scopedRelayPolicy(id: string, side: boolean, channel: () => GianStdioRelay | undefined): RelayPolicy {
+    return async (native, tool, args, signal) => {
+      const session = this.sessions.get(id);
+      const turn = session?.projection;
+      if (!session?.relay || session.relay !== channel() || !turn || session.retired || session.hostClosed || session.record?.nativeSessionId !== native
+        || this.sidechats.has(id) !== side || signal.aborted) return false;
+      if (side && await this.service.approveRelayCall?.(id, tool, args, signal) !== true) return false;
+      return !signal.aborted && this.sessions.get(id) === session && session.projection === turn && !session.retired && !session.hostClosed;
+    };
+  }
+
   private relayName(nativeId: unknown): string {
     const earlier = typeof nativeId === 'string' ? this.relayAttaches.get(nativeId) ?? 0 : 0;
     return earlier ? `gian_${earlier + 1}` : 'gian';
@@ -397,7 +424,7 @@ export class AntigravityProtocolV2Adapter {
         interaction: 1, 'event.reasoning': 1, 'event.plan': 1, 'event.diff': 1, 'event.usage': 1, 'turn.steer': 1,
         'runtime.discover': 1, 'runtime.probe': 1, 'runtime.install.plan': 1,
         ...(version === '2.3' ? { 'account.quota.read': 1 } : {}),
-        ...(this.negotiated.agentCapabilities?.mcpCapabilities?.http || await this.canRelay() ? { 'integration.mcp.streamableHttp': 1 } : {}),
+        ...(this.nativeHttpAllowed() || await this.canRelay() ? { 'integration.mcp.streamableHttp': 1 } : {}),
         ...(this.negotiated.agentCapabilities?.sessionCapabilities?.list ? { 'session.native.list': 1 } : {}),
         ...(this.negotiated.agentCapabilities?.loadSession === true ? { 'session.replay': 1 } : {}),
         ...(this.forkSupported() ? { 'session.fork': 1, sidechat: 1 } : {}),
@@ -464,19 +491,24 @@ export class AntigravityProtocolV2Adapter {
     else throw new ProtocolError('FORK_BOUNDARY_UNAVAILABLE', 'No finished turn to anchor the Side Chat.');
     const child = this.newAttached(sidechatId, { ...parent.config }, signature);
     if (parent.launch) child.launch = parent.launch;
+    if (parent.relay && this.negotiated?.agentCapabilities?.mcpCapabilities?.http) {
+      child.relay = await parent.relay.branch(this.scopedRelayPolicy(sidechatId, true, () => child.relay));
+    }
     const createdAt = new Date().toISOString();
     this.sessions.set(sidechatId, child);
     try {
-      // agy's fork shares the parent's live MCP connections, so the Side
+      // On 1.5.27 the worker needs its own revocable branch. On older
+      // qualified builds agy's fork shares the parent's connections: the Side
       // Chat keeps the parent's Gian tools (and only those) without a
       // channel of its own; they end when the parent's channel closes.
       // agy forks only within one process: the Side Chat runs in the
       // parent's, with the parent's permission options.
       child.record = await this.service.createSession({
-        sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: [], forkFromNativeSessionId: parentRecord.nativeSessionId,
+        sessionId: sidechatId, cwd: parentRecord.cwd, mcpServers: child.relay ? [child.relay.server] : [], forkFromNativeSessionId: parentRecord.nativeSessionId,
         ...(parent.launch ? { launch: parent.launch } : {}),
       });
     } catch (error) {
+      await child.relay?.close();
       this.sessions.delete(sidechatId);
       this.outboxes.delete(sidechatId);
       throw error;
@@ -519,7 +551,8 @@ export class AntigravityProtocolV2Adapter {
     // when the fork names servers of its own, so the Side Chat gets a branch
     // of the parent's channel (it may then see the parent's tools twice,
     // both on the parent's admitted endpoint). No parent channel, no tools.
-    const relay = await parent.relay?.branch().catch(() => undefined);
+    const relay = await parent.relay?.branch(this.negotiated?.agentCapabilities?.mcpCapabilities?.http
+      ? this.scopedRelayPolicy(sidechatId, true, () => child.relay) : undefined);
     if (relay) child.relay = relay;
     if (parent.launch) child.launch = parent.launch;
     this.sessions.set(sidechatId, child);
@@ -680,8 +713,8 @@ export class AntigravityProtocolV2Adapter {
     if (!boundary) throw new ProtocolError('FORK_BOUNDARY_UNAVAILABLE', 'Fork needs a finished turn in this session.');
     if (source.gianTools) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', FORK_SHARES_TOOLS);
     const mcpServers = toAcpMcpServers(params.hostServices ?? []);
-    if (mcpServers.length && !this.negotiated?.agentCapabilities?.mcpCapabilities?.http) {
-      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Runtime did not advertise HTTP MCP.');
+    if (mcpServers.length && !this.nativeHttpAllowed()) {
+      throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Forks cannot receive a private Gian tool channel.');
     }
     const child: AttachedSession = {
       id, streamId: randomUUID(), sequence: 0, config: { ...source.config }, createFingerprint: signature,
@@ -836,12 +869,21 @@ export class AntigravityProtocolV2Adapter {
     const { native: sessionConfig, agy: agyConfig } = this.splitConfig(omitClearedModel(native, record(params.sessionConfig) as ConfigValues));
     const turnConfig = omitClearedModel(native, record(params.turnConfig) as ConfigValues);
     this.rejectAgyTurnConfig(turnConfig);
-    this.validateBinding(native, sessionConfig, 'session', true);
-    this.validateBinding(native, turnConfig, 'turn', true);
     agySettingsFromConfig(agyConfig);
+    const target = await this.targetOptions(native, turnConfig);
+    this.validateBinding(native, sessionConfig, 'session', true);
+    this.validateBinding(target, turnConfig, 'turn', true);
     const resolvedSession = { ...resolveConfigValues(native, sessionConfig), ...withoutCleared(agyConfig) };
-    const resolvedTurn = resolveConfigValues(native, turnConfig);
-    const catalog = this.catalog(native, { ...sessionConfig, ...turnConfig });
+    const resolvedTurn = resolveConfigValues(target, turnConfig);
+    const catalog = {
+      ...this.catalog(target, { ...sessionConfig, ...turnConfig }), catalogRevision: nativeRevision,
+    };
+    if (!session && this.cliModels.usesBoundAgy && typeof resolvedTurn[catalog.specialCatalogs.model ?? ''] === 'string') {
+      const thinking = catalog.configOptions.find(option => option.id === catalog.specialCatalogs.thinking);
+      if (thinking && thinking.defaultValue === null) {
+        thinking.defaultValue = preferredThinking(thinking.choices?.map(choice => String(choice.value)) ?? []) ?? null;
+      }
+    }
     const sessionDefaults: ConfigValues = {};
     const turnDefaults: ConfigValues = {};
     for (const option of catalog.configOptions) {
@@ -868,6 +910,11 @@ export class AntigravityProtocolV2Adapter {
   private sessionOptions(session: AttachedSession): SessionConfigOption[] {
     if (!session.record) throw new ProtocolError('SESSION_NOT_FOUND', 'Session is not attached.');
     return session.record.configOptions;
+  }
+
+  private async targetOptions(native: SessionConfigOption[], config: ConfigValues): Promise<SessionConfigOption[]> {
+    if (!this.cliModels.usesBoundAgy || !switchesLiveModel(native, config)) return native;
+    return withTargetThinking(native, await this.coldCatalog(), config);
   }
 
   private validateBinding(native: SessionConfigOption[], values: ConfigValues, binding: 'session' | 'turn', resolving = false): void {
@@ -935,9 +982,11 @@ export class AntigravityProtocolV2Adapter {
     const admitted = toAcpMcpServers(params.hostServices ?? []);
     const { config, nativeConfig, launch } = this.sessionLaunch(params);
     let relay: GianStdioRelay | undefined;
-    if (admitted.length && !this.negotiated?.agentCapabilities?.mcpCapabilities?.http) {
-      if (!this.stdioRelay || !await this.canRelay()) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Runtime did not advertise HTTP MCP.');
-      relay = await createGianStdioRelay(admitted, this.stdioRelay.entry, this.relayName(native.id));
+    if (admitted.length && !this.nativeHttpAllowed()) {
+      if (!this.stdioRelay || !await this.canRelay()) throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'Runtime did not advertise HTTP MCP or is not a relay-qualified agy.');
+      const scoped = this.negotiated?.agentCapabilities?.mcpCapabilities?.http === true;
+      relay = await createGianStdioRelay(admitted, this.stdioRelay.entry, scoped ? 'gian' : this.relayName(native.id),
+        scoped ? this.scopedRelayPolicy(id, false, () => relay) : undefined);
     }
     if (this.catalogClosed) {
       await relay?.close();
@@ -957,7 +1006,7 @@ export class AntigravityProtocolV2Adapter {
         ...(typeof native.id === 'string'
           ? { nativeSessionId: native.id, resumeMode: replay ? 'load' as const : 'resume' as const, ...(replay ? { collectHistory: true } : {}) }
           : {}),
-      });
+      }, this.cliModels.usesBoundAgy ? (options, config) => this.targetOptions(options, config) : undefined);
       if (relay && session.record) {
         const nativeId = session.record.nativeSessionId;
         this.relayAttaches.set(nativeId, (this.relayAttaches.get(nativeId) ?? 0) + 1);
@@ -1035,7 +1084,7 @@ export class AntigravityProtocolV2Adapter {
     return { accepted: true, turnId };
   }
 
-  private async startTurn(params: JsonRecord) {
+  private async startTurn(params: JsonRecord): Promise<{ accepted: true; turnId: string }> {
     const session = this.requireStream(params);
     const turnId = text(params.turnId, 'turnId');
     const signature = fingerprint({ input: params.input, config: params.config });
@@ -1047,12 +1096,26 @@ export class AntigravityProtocolV2Adapter {
     if (session.turns.size >= MAX_LEDGER_ENTRIES) throw new ProtocolError('RUNTIME_ERROR', 'Session turn ledger is full; reattach before continuing.');
     if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
     const items = parseInputItems(params.input, this.promptSupport(), session.record?.cwd);
-    const config = this.turnConfig(session.record?.configOptions ?? [], record(params.config) as ConfigValues);
+    const native = session.record?.configOptions ?? [];
+    const requested = record(params.config) as ConfigValues;
+    let target = native;
+    if (this.cliModels.usesBoundAgy && switchesLiveModel(native, requested)) {
+      target = await this.targetOptions(native, requested);
+      if (session.turns.has(turnId)) return this.startTurn(params);
+      if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
+      if (session.record?.configOptions !== native && fingerprint(session.record?.configOptions ?? []) !== fingerprint(native)) {
+        throw new ProtocolError('CONFLICT', 'Native configuration changed; refresh it before sending.');
+      }
+    }
+    const selection = this.turnConfig(target, requested);
+    const config = target === native ? selection : defaultTargetThinking(target, selection);
     session.projection = createProjectionContext(session.id, turnId, session.record?.cwd);
     session.admission = { turnId, events: [] };
     const outcome = Promise.resolve().then(async () => {
       const prompt = await toPromptBlocks(items);
-      await this.service.startTurn({ sessionId: session.id, turnId, prompt, config });
+      await this.service.startTurn({
+        sessionId: session.id, turnId, prompt, config, ...(target !== native ? { targetOptions: target } : {}),
+      });
       const early = session.admission?.events ?? [];
       session.admission = null;
       this.emit('turn.started', session, turnId, {});
@@ -1078,17 +1141,17 @@ export class AntigravityProtocolV2Adapter {
     this.validateBinding(native, supplied, 'turn');
     const model = toGianConfigOptions(native).find((option) => option.role === 'model');
     if (!model) {
-      throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Gemini model before sending a prompt.');
+      throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Antigravity model before sending a prompt.');
     }
     if (!Object.hasOwn(supplied, model.id)) {
-      if (typeof model.defaultValue !== 'string' || !model.defaultValue.startsWith('gemini')) {
-        throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Gemini model before sending a prompt.');
+      if (typeof model.defaultValue !== 'string' || !isSupportedAgyModel(model.defaultValue, this.cliModels.usesBoundAgy)) {
+        throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Antigravity model before sending a prompt.');
       }
       return supplied;
     }
     const explicit = supplied[model.id];
-    if (typeof explicit !== 'string' || !explicit.startsWith('gemini')) {
-      throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Gemini model before sending a prompt.');
+    if (typeof explicit !== 'string' || !isSupportedAgyModel(explicit, this.cliModels.usesBoundAgy)) {
+      throw new ProtocolError('CONFIG_REQUIRED', 'Choose an advertised Antigravity model before sending a prompt.');
     }
     return supplied;
   }

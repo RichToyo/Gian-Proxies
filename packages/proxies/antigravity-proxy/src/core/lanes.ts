@@ -5,6 +5,7 @@ import type {
   AutoAllowPolicy,
   CreateServiceSession,
   NativeHistory,
+  ResolveTargetOptions,
   ServiceEvent,
   ServiceSession,
   StartServiceTurn,
@@ -48,6 +49,7 @@ export class AntigravityLaneRouter implements AntigravityService {
   private readonly routes = new Map<string, Lane>();
   private sink: ((event: ServiceEvent) => void) | null = null;
   private autoAllow: AutoAllowPolicy | null = null;
+  private pinnedChecker: ((sessionId: string) => boolean) | null = null;
   private closed = false;
 
   constructor(private readonly createLane: (profile: AgyLaunchProfile) => AgyLaneService) {}
@@ -56,16 +58,25 @@ export class AntigravityLaneRouter implements AntigravityService {
     this.sink = sink;
   }
 
+  async approveRelayCall(id: string, tool: string, args: unknown, signal: AbortSignal): Promise<boolean> {
+    return await this.routed(id).service.approveRelayCall?.(id, tool, args, signal) === true;
+  }
+
   setAutoAllow(policy: AutoAllowPolicy | null): void {
     this.autoAllow = policy;
     for (const lane of this.lanes.values()) lane.service.setAutoAllow?.(policy);
+  }
+
+  setPinnedChecker(checker: ((sessionId: string) => boolean) | null): void {
+    this.pinnedChecker = checker;
+    for (const lane of this.lanes.values()) lane.service.setPinnedChecker?.(checker);
   }
 
   initialize(launch?: AgyLaunchProfile): Promise<InitializeResponse> {
     return this.lane(launch).service.initialize();
   }
 
-  async createSession(params: CreateServiceSession): Promise<ServiceSession> {
+  async createSession(params: CreateServiceSession, resolveTargetOptions?: ResolveTargetOptions): Promise<ServiceSession> {
     const lane = this.lane(params.launch);
     const { launch: _launch, ...rest } = params;
     // Routed before the create so a process exit during it names the session.
@@ -73,7 +84,7 @@ export class AntigravityLaneRouter implements AntigravityService {
     lane.pending += 1;
     let failed = false;
     try {
-      return await lane.service.createSession(rest);
+      return await lane.service.createSession(rest, resolveTargetOptions);
     } catch (error) {
       failed = true;
       throw error;
@@ -144,6 +155,7 @@ export class AntigravityLaneRouter implements AntigravityService {
     const lane: Lane = { key, service, sessions: new Set(), pending: 0 };
     service.setEventSink(event => this.forward(lane, event));
     if (this.autoAllow) service.setAutoAllow?.(this.autoAllow);
+    if (this.pinnedChecker) service.setPinnedChecker?.(this.pinnedChecker);
     this.lanes.set(key, lane);
     return lane;
   }

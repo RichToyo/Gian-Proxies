@@ -175,6 +175,49 @@ test('a relay knows exactly the agy names of the tools its own channel listed fr
       await assert.rejects(createGianStdioRelay([localDescriptor(url)],runtimeEntry,name),/server name/);
   });
 
+test('scoped MCP aliases round-trip only listed calls for the bound conversation', async t => {
+  const calls: unknown[] = [];
+  const long = 'long_' + 'a'.repeat(38);
+  const host = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const part of req) chunks.push(part);
+    const msg = JSON.parse(Buffer.concat(chunks).toString());
+    if (msg.method === 'tools/call') calls.push(msg.params);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      jsonrpc: '2.0', id: msg.id, result: msg.method === 'tools/list' ? { tools: [{ name: long }, { name: 'gian_call' }] } : { ok: true },
+    }));
+  });
+  host.listen(0, '127.0.0.1'); await once(host, 'listening');
+  t.after(() => host.close());
+  const addr = host.address(); assert.ok(addr && typeof addr === 'object');
+  const relay = await createGianStdioRelay([localDescriptor('http://127.0.0.1:' + addr.port + '/internal/mcp')],
+    runtimeEntry, 'gian', async id => id === 'current');
+  t.after(() => relay.close());
+  await assert.rejects(relay.branch(), /policy/);
+  const server = relay.server; assert.ok('env' in server);
+  const env = Object.fromEntries(server.env.map(x => [x.name, x.value]));
+  const sock = connect(env.GIAN_ACP_CHANNEL!);
+  await once(sock, 'connect');
+  const lines = createInterface({ input: sock })[Symbol.asyncIterator]();
+  sock.write(env.GIAN_ACP_CHANNEL_KEY + '\n');
+  const rpc = async (method: string, params = {}) => {
+    sock.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n');
+    return JSON.parse((await lines.next()).value!);
+  };
+  const names = (await rpc('tools/list')).result.tools.map((x: { name: string }) => x.name);
+  assert.equal(names[1], 'mcp_gian_gian_call');
+  assert.ok(('mcp_' + server.name + '_' + names[0]).length <= 64);
+  const call = (name: string, id?: string) => rpc('tools/call', { name, arguments: { a: 1 }, _meta: { 'antigravity.google/conversation_id': id } });
+  assert.ok((await call(names[0])).error);
+  assert.ok((await call(names[1], 'retired')).error);
+  assert.ok((await call('gian_call', 'current')).error);
+  assert.ok((await rpc('resources/read')).error);
+  assert.deepEqual(calls, []);
+  assert.ok((await call(names[0], 'current')).result.ok);
+  assert.deepEqual(calls, [{ name: long, arguments: { a: 1 } }]);
+  sock.destroy();
+});
+
 test('a relay build qualifies by its exact bytes and the ACP version they report',
   {skip:process.platform!=='darwin'||process.arch!=='arm64'}, async (t) => {
     const folder=await mkdtemp(join(tmpdir(),'gian-agy-build-'));

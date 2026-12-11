@@ -6,8 +6,7 @@ not `agy --print`.
 The Proxy uses `gian.proxy/2.2` or `2.3` toward Host and ACP 1 toward the
 official server. One Proxy serves one Agent/Runtime binding, with one agy
 ACP process per permission profile (see Permission options); upstream owns a
-separate local harness for each native session. Only native Gemini model
-choices are offered. Unsupported capabilities are not advertised.
+separate local harness for each native session. Bound agy offers the account's Gemini and Claude models. Unsupported capabilities are not advertised.
 
 ## Runtime
 
@@ -55,7 +54,7 @@ never copied into it. On macOS, Keychain credentials are not isolated merely
 by changing the filesystem HOME.
 
 The installed `agy --output-format json models` query supplies the cold
-Gemini catalog only when `HOME` is the OS account home. When the Runtime is
+catalog only when `HOME` is the OS account home. When the Runtime is
 `agy`, that same binary answers the query, so it always describes the
 session's account and an Agent HOME does not block it. For a legacy `.par`
 Runtime the helper is `~/.local/bin/agy`, then `/opt/homebrew/bin/agy`, then
@@ -65,6 +64,13 @@ before the CLI starts, because that server may hold a different login. The
 Proxy does not point the CLI at another account and does not read CLI
 credential files. A missing CLI is an unavailable catalog, not an empty one.
 The query does not create an ACP session or send a prompt.
+
+For a model switch on a bound `agy` Runtime, the CLI's advertised variants
+provide the target Thinking levels before send without reconfiguring the
+live ACP session. The Proxy prefers Medium when advertised, otherwise the
+first supported level, instead of copying the previous model's Thinking.
+Explicit choices must match the target and are checked again against ACP
+after selecting the model, before the prompt is sent.
 
 ## Account quota
 
@@ -117,14 +123,10 @@ Those checks establish executable/protocol readiness, not successful login.
 
 ## Session-scoped Gian tools
 
-A runtime that advertises native HTTP MCP receives the original ACP HTTP
-descriptor. agy does not (1.5.24 included), so Gian reaches it through a
-session-scoped ACP stdio relay instead, on qualified macOS arm64 builds only:
-`src/runtime/qualified-agy.json` lists each build by its archive version, the
-version its ACP handshake reports and the SHA-256 of the executable (1.5.20,
-which reports 1.5.21, and 1.5.24). The Proxy advertises
-`integration.mcp.streamableHttp`, which bots need, only when the running agy
-reports a listed ACP version and its executable has that build's digest.
+The legacy standalone server can accept native HTTP MCP. A bound agy CLI
+never receives the Host HTTP descriptor, even when it advertises HTTP. Only
+the exact macOS arm64 builds in `src/runtime/qualified-agy.json` qualify:
+both the ACP version and executable SHA-256 must match.
 
 The fixed helper is part of the Proxy entrypoint, including the single-file
 distribution. The Proxy holds the Host bearer in memory and forwards bounded
@@ -135,6 +137,17 @@ channel. This does not install global MCP configuration, grant standing
 Provider approvals (each Gian tool call is allowed once, see below), or enable
 arbitrary MCP commands. Unqualified runtimes without native HTTP support
 remain unsupported.
+
+For 1.5.27 and 1.5.28 the Proxy uses agy's per-session workers and private Gemini
+configuration for MCP discovery, while preserving account sign-in, native
+history and permission profiles. agy uses bare MCP names and writes schemas
+by server name. Each attachment has a distinct cache key. The relay lists
+namespaced tools, maps calls back to the names actually listed by the Host,
+and checks the live conversation and turn before forwarding. Long names
+are shortened to fit agy's tool-name limit. A regular fork gets no channel;
+a Side Chat gets a revocable branch and must obtain owner approval for each
+call, including after resume and when agy does not ask. This isolates MCP
+registration and calls; it is not an OS filesystem sandbox.
 
 How agy 1.5.24 handles those channels (checked with real sessions):
 
@@ -189,8 +202,8 @@ request carries only an admitted bearer on the Host path; and that closing
 retires every channel.
 
 For a deliberately fenced local evaluation, `GIAN_AGY_SUBSCRIPTION_ONLY=1`
-requires the build audited for it (the `subscriptionOnly` entry, the 1.5.20
-archive) and launches ACP with its transient
+requires an exact billing-qualified binary (1.5.20 archive, 1.5.27, or 1.5.28) and
+launches ACP with its transient
 `useG1Credits: false` setting. Alternate API/Vertex credentials are rejected;
 the existing global billing setting is not changed.
 
@@ -351,6 +364,12 @@ HOME, with a scripted model gateway):
   (bots never ask) and agy's own working directory; publication requires
   successful independent hosted qualification and an exact signed Catalog
   combination.
+  Candidate 0.1.8 uses 1.5.28, adds the bound CLI's Claude models, releases
+  native session slots on confirmed `session/close` and failed attach cleanup,
+  and hibernates idle sessions at capacity when the runtime supports both
+  `session/close` and `session/resume`. The 1.5.27/1.5.28 subscription-only
+  evaluation retains its audited launch and does not advertise the worker-only
+  Gian tool relay.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,
   SHA-256 and SHA-512, checks that it holds exactly the pinned `antigravity`

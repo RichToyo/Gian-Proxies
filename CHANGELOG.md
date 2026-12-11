@@ -1,5 +1,13 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.8 candidate - 2026-12-11
+
+- Select Antigravity alone on Catalog 84. Keep the signed base and its other providers unchanged.
+- Pin agy 1.5.28 (`1.5.28-5974023193100288`) and offer the bound CLI's advertised Gemini and Claude models and Thinking levels.
+- Release native session slots on confirmed ACP `session/close` and failed attach cleanup instead of retaining closed native sessions toward the 32-session cap; transparently hibernate least-recently-used idle sessions when the runtime supports `session/close` and `session/resume` and capacity is reached, auto-resuming them on demand without interrupting active turns, replay, fork, or Side Chat parents.
+- Keep Host credentials out of native HTTP MCP. Revoke the private channel and its Side Chat branches on detach; check Side Chat approval at the relay before forwarding.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Runtime CLI refresh batch - 2026-12-11
 
 - **Kimi Proxy 0.5.6 candidate**: Upgrade managed Kimi Code Runtime from `2.9.1` to `2.10.0` (`3c5d3193…`, 61719224 bytes) and add `2.10.0` to `SUPPORTED_KIMI_VERSIONS`. No Proxy code change; the per-session `kimi acp` Gian-tools lane and `kimi web` path from 0.5.4 are unchanged.

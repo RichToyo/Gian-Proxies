@@ -1,16 +1,16 @@
 # Antigravity
 
-Antigravity Proxy 0.1.7 connects Gian to the ACP server built into Google's
-official Antigravity CLI (`agy acp`). The managed Runtime is agy 1.5.24,
+The Antigravity Proxy connects Gian to the ACP server built into Google's
+official Antigravity CLI (`agy acp`). The managed Runtime is agy 1.5.28,
 Google's release binary installed as `agy`. The Proxy version and the
 Runtime version are independent.
 
 Sessions, the model list and quota all run the same `agy` and use your own
-agy sign-in: sign in once with `agy` in Terminal and Gian reuses it. Only
-actually advertised Gemini models are exposed. Gian projects supported native
-variants into separate Model and Thinking controls and forwards the exact
-advertised native model ID. Mode is also native: the Proxy does not replace
-it with a Host permission preset.
+agy sign-in: sign in once with `agy` in Terminal and Gian reuses it. The
+bound CLI exposes only the Gemini and Claude models the account advertises.
+Gian projects supported native variants into separate Model and Thinking
+controls and forwards the exact advertised native model ID. Mode is also
+native: the Proxy does not replace it with a Host permission preset.
 
 Three Agent options set agy's own permissions for new chats: Terminal
 sandbox, Tool permission (Ask, Run sandboxed without asking or Never ask) and
@@ -26,8 +26,10 @@ use the ACP connection, as do forking a conversation from its latest turn
 and Side Chat. Bots and their Workers get Gian tools through a session-scoped
 relay on qualified agy builds; a conversation with Gian tools cannot be
 forked. Forking from an earlier turn and billing-token totals are not
-advertised. Native global MCP configuration can supplement Gian's
-per-session MCP descriptors; this is not an isolation guarantee.
+advertised. The managed 1.5.28 Runtime uses isolated workers and private
+MCP discovery rather than the account's global MCP configuration. Side Chats
+ask before forwarding Gian tool calls and lose the tools when the parent
+closes. These controls are not a filesystem sandbox.
 
 Installable Proxy/Runtime URLs, digests and certificate
 identity come from hosted qualification and the signed Catalog. App/Desktop

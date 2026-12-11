@@ -94,6 +94,8 @@ export interface CreateServiceSession {
   launch?: AgyLaunchProfile;
 }
 
+export type ResolveTargetOptions = (native: SessionConfigOption[], config: ConfigValues) => Promise<SessionConfigOption[]>;
+
 /** The conversation agy replayed while loading a native session. */
 export interface NativeHistory {
   notifications: SessionNotification[];
@@ -106,6 +108,8 @@ export interface StartServiceTurn {
   turnId: string;
   prompt: ContentBlock[];
   config?: ConfigValues;
+  /** Read-only target-model options for preflight; ACP must confirm them after selection. */
+  targetOptions?: SessionConfigOption[];
 }
 
 export type InteractionOutcome = 'submitted' | 'cancelled' | 'expired' | 'turn_ended' | 'runtime_ended';
@@ -151,10 +155,13 @@ export type AutoAllowPolicy = (sessionId: string, request: RequestPermissionRequ
 
 export interface AntigravityService {
   setEventSink(sink: (event: ServiceEvent) => void): void;
+  approveRelayCall?(sessionId: string, tool: string, args: unknown, signal: AbortSignal): Promise<boolean>;
   setAutoAllow?(policy: AutoAllowPolicy | null): void;
+  /** True when an attached session should not be hibernated at capacity (e.g. a parent with a live Side Chat). */
+  setPinnedChecker?(checker: ((sessionId: string) => boolean) | null): void;
   /** Starts the agy process for `launch` (by default the plain one). */
   initialize(launch?: AgyLaunchProfile): Promise<InitializeResponse>;
-  createSession(params: CreateServiceSession): Promise<ServiceSession>;
+  createSession(params: CreateServiceSession, resolveTargetOptions?: ResolveTargetOptions): Promise<ServiceSession>;
   getSession(sessionId: string): ServiceSession;
   startTurn(params: StartServiceTurn): Promise<{ turnId: string }>;
   interruptTurn(sessionId: string, turnId?: string): Promise<void>;

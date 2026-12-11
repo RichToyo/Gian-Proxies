@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { connect, createServer, type Socket } from 'node:net';
@@ -114,13 +114,15 @@ export interface GianStdioRelay {
   listsTool(agyName: string): boolean;
   /** A new private channel to the same admitted destination, for a Side
    *  Chat of the session. Closing this relay closes its branches too. */
-  branch(): Promise<GianStdioRelay>;
+  branch(policy?: RelayPolicy): Promise<GianStdioRelay>;
   close(): Promise<void>;
 }
+export type RelayPolicy = (nativeId: string, tool: string, args: unknown, signal: AbortSignal) => Promise<boolean>;
 export async function createGianStdioRelay(
   servers: HttpMcp[],
   proxyEntry: string,
   serverName = 'gian',
+  policy?: RelayPolicy,
 ): Promise<GianStdioRelay> {
   if (!SERVER.test(serverName)) throw new Error('Invalid local Gian MCP server name.');
   const destination = target(servers);
@@ -134,17 +136,32 @@ export async function createGianStdioRelay(
   /** The Host's tools as agy names them (`mcp_<server>_<tool>`), from the
    *  Host's own replies on this channel. */
   const listed = new Set<string>();
-  const remember = (reply: string, fresh: boolean): void => {
+  // agy 1.5.27 writes each server's schemas to <account>/mcp/<server>.
+  // The disk key is per attachment, not its bearer or its public tool name.
+  const cacheName = policy ? 'gian_' + randomBytes(8).toString('hex') : serverName;
+  const aliases = new Map<string, string>();
+  const remember = (reply: string, fresh: boolean): string => {
     try {
-      const tools: unknown = JSON.parse(reply)?.result?.tools;
-      if (!Array.isArray(tools)) return;
-      if (fresh) listed.clear();
+      const document = JSON.parse(reply);
+      const tools: unknown = document?.result?.tools;
+      if (!Array.isArray(tools)) return reply;
+      if (fresh) { listed.clear(); aliases.clear(); }
       for (const tool of tools) {
-        if (typeof tool?.name === 'string' && tool.name.length <= 128) listed.add(`mcp_${serverName}_${tool.name}`);
+        if (typeof tool?.name !== 'string' || tool.name.length > 128) continue;
+        let name = `mcp_${serverName}_${tool.name}`;
+        if (policy && /^[a-zA-Z0-9_-]+$/.test(tool.name) && `mcp_${cacheName}_${name}`.length > 64) {
+          name = 'gian_long_' + createHash('sha256').update(tool.name).digest('hex').slice(0, 24);
+        }
+        if (!policy) listed.add(name);
+        if (policy) { aliases.set(name, tool.name); tool.name = name; }
+      }
+      if (policy) {
+        return JSON.stringify(document) + '\n';
       }
     } catch {
       // Not a tool list: nothing to remember.
     }
+    return reply;
   };
   const stop = new AbortController();
   let closing: Promise<void> | undefined,
@@ -187,7 +204,8 @@ export async function createGianStdioRelay(
       const listing = input.method === 'tools/list';
       const fresh = listing && input.params?.cursor === undefined;
       inflight++;
-      const signal = AbortSignal.any([stop.signal, peer.signal, AbortSignal.timeout(TIMEOUT)]);
+      const signal = AbortSignal.any([stop.signal, peer.signal]);
+      const httpSignal = () => AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]);
       const send = (data: string | null) => {
         if (!data || socket.destroyed) return;
         if (socket.writableLength + Buffer.byteLength(data) > REPLY * 2) {
@@ -196,10 +214,22 @@ export async function createGianStdioRelay(
         }
         socket.write(data);
       };
-      void post(destination, bytes, id, signal)
+      const forward = async () => {
+        if (policy && input.method === 'tools/call') {
+          const tool = aliases.get(input.params?.name);
+          const native = input.params?._meta?.['antigravity.google/conversation_id'];
+          if (id === undefined || !tool || typeof native !== 'string' || !await policy(native, tool, input.params.arguments, signal) || signal.aborted)
+            throw new Error('Gian tool call not admitted.');
+          return post(destination, Buffer.from(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call',
+            params: { name: tool, arguments: input.params.arguments } })), id, httpSignal());
+        }
+        if (policy && !['initialize', 'notifications/initialized', 'tools/list', 'ping'].includes(input.method))
+          throw new Error('Unsupported Gian MCP method.');
+        return post(destination, bytes, id, httpSignal());
+      };
+      void forward()
         .then((reply) => {
-          if (listing && reply) remember(reply, fresh);
-          send(reply);
+          send(listing && reply ? remember(reply, fresh) : reply);
         }, () => {
           if (id !== undefined)
             send(
@@ -253,7 +283,7 @@ export async function createGianStdioRelay(
     await chmod(path, 0o600);
     return {
       server: {
-        name: serverName,
+        name: cacheName,
         command: process.execPath,
         args: [proxyEntry, '--gian-mcp-stdio'],
         env: [
@@ -264,9 +294,10 @@ export async function createGianStdioRelay(
         ],
       },
       listsTool: (agyName) => !closing && listed.has(agyName),
-      branch: async () => {
+      branch: async (childPolicy) => {
+        if (policy && !childPolicy) throw new Error('A private branch requires its own policy.');
         if (closing) throw new Error('Local Gian MCP relay is closed.');
-        const child = await createGianStdioRelay(servers, proxyEntry);
+        const child = await createGianStdioRelay(servers, proxyEntry, 'gian', childPolicy);
         if (closing) {
           await child.close();
           throw new Error('Local Gian MCP relay is closed.');

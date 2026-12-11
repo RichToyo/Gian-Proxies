@@ -1,10 +1,12 @@
 # Models, Thinking And Native Mode
 
 Choose Model, Thinking and Mode from the current Proxy catalog. The available
-family/Thinking pairs come only from advertised Gemini native IDs; unsupported
-pairs fail before prompting. The Runtime receives the exact native model
-variant, not a synthetic Thinking setter. Fixed or unknown model variants
-retain their native identity rather than gaining invented levels.
+Gemini and Claude family/Thinking pairs come from the bound CLI's advertised
+IDs; unsupported pairs fail before prompting. On a model switch, Thinking
+defaults to Medium when advertised, otherwise the first supported level,
+rather than reusing the previous model's value. Live ACP sets the exact model
+and its native Thinking option. Fixed or unknown variants do not gain
+invented levels. The legacy standalone Runtime only offers Gemini.
 
 Mode is agy's own: `default` (ask before edits and commands),
 `accept-edits` (approve file edits in the workspace), `auto` (approve edits
