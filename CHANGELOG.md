@@ -1,5 +1,13 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.10 candidate - 2026-12-11
+
+- Select Antigravity alone on Catalog 88 while keeping the pinned agy 1.5.29 compatibility baseline (`1.5.29-4984632496750592`) and all other providers unchanged.
+- Bound `session.create` end-to-end (26s, safely under Host's 30s RPC timeout) across native attach, cold-start model/mode hydration, and fresh-worker retry; cleanly reap late-settling native sessions without stopping sibling sessions in the shared runtime.
+- Prevent permanent `CONFLICT` wedges after timed-out fresh-native session creates: serialize concurrent in-flight `session.create` calls for the same session id and allow clean takeover of an orphaned never-used attachment when only the ephemeral `hostServices` Authorization bearer token rotated, while preserving strict `CONFLICT` checks for all parameter changes and post-turn reuses.
+- Harden cold catalog queries against transient `agy models` TLS timeouts: cap production `cliModels` queries at 22s, isolate `account.quota.read` and sessionless `catalog.*` lanes from each other, fall back to a verified warm catalog on transient `timeout` only (never across helper/home changes or non-timeout errors), and avoid holding the global notification barrier on read-only sessionless queries.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Antigravity Proxy 0.1.9 candidate - 2026-12-11
 
 - Select Antigravity alone on Catalog 87 while upgrading the pinned managed Antigravity CLI Runtime from agy 1.5.28 to agy 1.5.29 (`1.5.29-4984632496750592`), keeping all other providers unchanged.

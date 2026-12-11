@@ -43,6 +43,14 @@ import { ProtocolError, RpcError, standardError, type WireRequest } from '../tra
 const PLUGIN_ID = 'io.gian.antigravity';
 const MAX_LEDGER_ENTRIES = 10_000;
 const MAX_QUEUED_NOTIFICATIONS = 4096;
+/** Read-only sessionless queries that never emit notifications and must not
+ *  hold the global notification barrier for active sessions. */
+const READ_ONLY_GLOBAL_METHODS = new Set([
+  'catalog.list',
+  'catalog.resolve',
+  'account.quota.read',
+  'session.native.list',
+]);
 /** Successful non-empty CLI catalogs only. Failures are not cached. */
 export const ANTIGRAVITY_COLD_CATALOG_TTL_MS = 30_000;
 const CATALOG_CLOSED = 'Antigravity catalog is closed.';
@@ -58,6 +66,12 @@ interface AttachedSession {
   sequence: number;
   config: ConfigValues;
   createFingerprint: string;
+  /** Same creation parameters with ephemeral `hostServices` Authorization headers
+   *  normalized, so an orphaned never-used attachment can be taken over cleanly
+   *  when Host revokes its timed-out bearer token and retries `session.create`. */
+  credentialAgnosticFingerprint?: string;
+  /** In-flight `session.create` promise, awaited by concurrent retries for the same id. */
+  creating?: Promise<unknown>;
   record: ServiceSession | null;
   turns: Map<string, { fingerprint: string; outcome: Promise<{ accepted: true; turnId: string }> }>;
   responses: Map<string, string>;
@@ -143,6 +157,27 @@ function canonical(value: unknown): unknown {
 
 function fingerprint(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+}
+
+function withoutRotatedHostServiceAuth(params: JsonRecord): unknown {
+  if (!Array.isArray(params.hostServices)) return params;
+  return {
+    ...params,
+    hostServices: params.hostServices.map((entry) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const item = entry as JsonRecord;
+      const transport = item.transport;
+      if (!transport || typeof transport !== 'object' || Array.isArray(transport)) return entry;
+      const t = transport as JsonRecord;
+      const headers = t.headers;
+      if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return entry;
+      const normalizedHeaders: JsonRecord = {};
+      for (const [key, value] of Object.entries(headers as JsonRecord)) {
+        normalizedHeaders[key] = key.toLowerCase() === 'authorization' ? '[ROTATED_AUTH]' : value;
+      }
+      return { ...item, transport: { ...t, headers: normalizedHeaders } };
+    }),
+  };
 }
 
 function record(value: unknown): JsonRecord {
@@ -309,12 +344,17 @@ export class AntigravityProtocolV2Adapter {
     request: WireRequest,
     respond: (result: unknown, error?: unknown) => void,
   ): Promise<void> {
-    const scope = typeof request.params.sessionId === 'string' ? request.params.sessionId : '';
+    const hasSessionScope = typeof request.params.sessionId === 'string';
+    const scope = hasSessionScope ? (request.params.sessionId as string) : '';
+    const holdBarrier = hasSessionScope || !READ_ONLY_GLOBAL_METHODS.has(request.method);
     const token = Symbol(request.id);
-    const barriers = this.barriers.get(scope) ?? new Set<symbol>();
-    barriers.add(token);
-    this.barriers.set(scope, barriers);
-    this.activeBarriers.add(token);
+    let barriers: Set<symbol> | undefined;
+    if (holdBarrier) {
+      barriers = this.barriers.get(scope) ?? new Set<symbol>();
+      barriers.add(token);
+      this.barriers.set(scope, barriers);
+      this.activeBarriers.add(token);
+    }
     try {
       const result = await this.handle(request);
       if (this.fatalError && request.method !== 'shutdown' && request.method !== 'turn.start') throw this.fatalError;
@@ -323,10 +363,12 @@ export class AntigravityProtocolV2Adapter {
     } catch (error) {
       respond(undefined, error);
     } finally {
-      barriers.delete(token);
-      this.activeBarriers.delete(token);
-      if (barriers.size === 0) this.barriers.delete(scope);
-      this.flushNotifications();
+      if (barriers) {
+        barriers.delete(token);
+        this.activeBarriers.delete(token);
+        if (barriers.size === 0) this.barriers.delete(scope);
+        this.flushNotifications();
+      }
     }
   }
 
@@ -793,6 +835,7 @@ export class AntigravityProtocolV2Adapter {
   private async loadColdCatalog(): Promise<SessionConfigOption[]> {
     if (this.catalogClosed) throw new ProtocolError('CANCELLED', CATALOG_CLOSED);
     const cached = this.cold;
+    let fallback: ColdCatalog | null = null;
     if (cached !== null && this.now() - cached.fetchedAt < this.catalogTtlMs) {
       let matches = false;
       try {
@@ -810,6 +853,7 @@ export class AntigravityProtocolV2Adapter {
       if (matches) return cached.native;
       this.cold = null;
     } else if (cached !== null) {
+      fallback = cached;
       this.cold = null;
     }
     if (this.catalogClosed) throw new ProtocolError('CANCELLED', CATALOG_CLOSED);
@@ -824,6 +868,22 @@ export class AntigravityProtocolV2Adapter {
       this.cold = { fetchedAt: this.now(), helper: result.helper, native };
       return native;
     } catch (error) {
+      if (
+        fallback !== null
+        && !this.catalogClosed
+        && error instanceof AntigravityCliModelsError
+        && error.failure === 'timeout'
+      ) {
+        try {
+          const matches = await this.helperStillCurrent(fallback.helper);
+          if (matches && !this.catalogClosed) {
+            this.cold = fallback;
+            return fallback.native;
+          }
+        } catch {
+          // Helper or home changed; do not serve stale options.
+        }
+      }
       this.cold = null;
       if (this.catalogClosed && !(error instanceof ProtocolError)) {
         throw new ProtocolError('CANCELLED', CATALOG_CLOSED);
@@ -954,12 +1014,38 @@ export class AntigravityProtocolV2Adapter {
       throw new ProtocolError('CAPABILITY_NOT_SUPPORTED', 'This Antigravity runtime cannot load native history.');
     }
     if (this.sidechats.has(id)) throw new ProtocolError('SESSION_NOT_FOUND', 'Session not found.');
+    while (this.sessions.get(id)?.creating) {
+      await this.sessions.get(id)?.creating?.catch(() => undefined);
+    }
     const signature = fingerprint(params);
+    const credentialAgnosticSignature = fingerprint(withoutRotatedHostServiceAuth(params));
     const existing = this.sessions.get(id);
-    if (existing?.record && typeof native.id === 'string' && native.id === existing.record.nativeSessionId
+    let takenOver = false;
+    const sameLiveNative = Boolean(
+      existing?.record
+      && typeof native.id === 'string'
+      && native.id === existing.record.nativeSessionId
       && resolve(cwd) === resolve(existing.record.cwd)
-      && existing.record.state !== 'stale' && existing.record.state !== 'closed') {
+      && existing.record.state !== 'stale'
+      && existing.record.state !== 'closed',
+    );
+    // If a prior create completed after Host timed out and revoked its ephemeral
+    // MCP bearer token, the orphaned attachment has never run a turn and differs
+    // only in the rotated Authorization header. Take it over cleanly instead of
+    // permanently wedging the session with CONFLICT.
+    const orphanedCredentialRetry = Boolean(
+      existing?.record
+      && !existing.hostClosed
+      && existing.record.state === 'idle'
+      && existing.turns.size === 0
+      && existing.projection === null
+      && existing.admission === null
+      && existing.createFingerprint !== signature
+      && existing.credentialAgnosticFingerprint === credentialAgnosticSignature,
+    );
+    if (existing && (sameLiveNative || orphanedCredentialRetry)) {
       await this.takeOver(existing);
+      takenOver = true;
     }
     if (existing) {
       const canReattach = existing.record
@@ -968,7 +1054,7 @@ export class AntigravityProtocolV2Adapter {
         && resolve(cwd) === resolve(existing.record.cwd);
       // A successful Host close ends create idempotency for that stream.
       // Rotation opens a new native session under the same conversation id.
-      if (!canReattach && !existing.hostClosed) {
+      if (!canReattach && !existing.hostClosed && !takenOver) {
         if (existing.record?.state === 'stale') throw new ProtocolError('SESSION_STALE', 'Reattach with the exact native session id before continuing.');
         if (existing.createFingerprint !== signature) throw new ProtocolError('CONFLICT', 'Session id was reused with different creation parameters.');
         return { session: this.snapshot(existing) };
@@ -996,10 +1082,11 @@ export class AntigravityProtocolV2Adapter {
     const session: AttachedSession = {
       id, streamId: randomUUID(), sequence: 0, config,
       ...(relay ? { relay } : {}), ...(admitted.length ? { gianTools: true } : {}), ...(launch ? { launch } : {}),
-      createFingerprint: signature, record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
+      createFingerprint: signature,
+      credentialAgnosticFingerprint: credentialAgnosticSignature,
+      record: null, turns: new Map(), responses: new Map(), projection: null, admission: null,
     };
-    this.sessions.set(id, session);
-    try {
+    const creating = (async () => {
       session.record = await this.service.createSession({
         sessionId: id, cwd, config: nativeConfig, mcpServers: relay ? [relay.server] : admitted, ...(launch ? { launch } : {}),
         // Replay loads the native session so agy streams its history back;
@@ -1020,11 +1107,20 @@ export class AntigravityProtocolV2Adapter {
         }), history?.truncated === true)
         : emptyLog(session.streamId);
       return { session: this.snapshot(session) };
+    })();
+    session.creating = creating;
+    this.sessions.set(id, session);
+    try {
+      return await creating;
     } catch (error) {
       await relay?.close();
-      this.sessions.delete(id);
-      this.outboxes.delete(id);
+      if (this.sessions.get(id) === session) {
+        this.sessions.delete(id);
+        this.outboxes.delete(id);
+      }
       throw error;
+    } finally {
+      if (session.creating === creating) delete session.creating;
     }
   }
 

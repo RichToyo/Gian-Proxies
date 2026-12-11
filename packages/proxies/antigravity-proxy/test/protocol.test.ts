@@ -2260,3 +2260,157 @@ test('degraded cold-start mode list does not downgrade remembered liveMode', asy
   const modeOpt = listed.configOptions.find((o) => o.id === 'mode');
   assert.deepEqual(modeOpt?.choices?.map((c) => c.value).sort(), ['accept-edits', 'auto', 'default', 'plan']);
 });
+
+test('orphaned fresh-native create with rotated hostServices bearer token is taken over cleanly while genuine CONFLICT stays strict', async () => {
+  const service = new SlowCloseService();
+  const h = await validatedHost(service);
+  const makeHostService = (token: string, url = 'http://127.0.0.1:8990/mcp') => [{
+    id: 'gian',
+    protocol: 'mcp' as const,
+    transport: {
+      type: 'streamable-http' as const,
+      url,
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  }];
+  const base = { sessionId: 'bot-rotate', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  const first = resultSchemas['session.create'].parse(await h.send('session.create', {
+    ...base, hostServices: makeHostService('token-revoked-1'),
+  })).session;
+  assert.equal(service.creates, 1);
+
+  // Even with zero turns started, changing endpoint URL or workspace roots MUST still reject with CONFLICT.
+  await assert.rejects(
+    h.send('session.create', { ...base, hostServices: makeHostService('token-2', 'http://127.0.0.1:9999/mcp') }),
+    /different creation parameters/,
+  );
+  await assert.rejects(
+    h.send('session.create', {
+      ...base, workspace: { cwd: '/tmp', roots: ['/tmp', '/extra'] }, hostServices: makeHostService('token-2'),
+    }),
+    /different creation parameters/,
+  );
+
+  // Identical creation parameters except rotated MCP bearer token while 0 turns ever started -> clean takeover.
+  const recovered = resultSchemas['session.create'].parse(await h.send('session.create', {
+    ...base, hostServices: makeHostService('token-fresh-2'),
+  })).session;
+  assert.notEqual(recovered.streamId, first.streamId);
+  assert.equal(service.closeCalls, 1);
+  assert.equal(service.creates, 2);
+
+  // Once a turn has started on the active stream, reusing sessionId without nativeSession.id MUST still CONFLICT.
+  await h.send('turn.start', {
+    sessionId: 'bot-rotate', streamId: recovered.streamId, turnId: 't1',
+    input: [{ type: 'text', text: 'hello' }], config: {},
+  });
+  service.getSession('bot-rotate').state = 'idle';
+  service.getSession('bot-rotate').activeTurnId = null;
+  service.sink({ kind: 'turn.completed', sessionId: 'bot-rotate', turnId: 't1', response: { stopReason: 'end_turn' } });
+  await assert.rejects(
+    h.send('session.create', { ...base, hostServices: makeHostService('token-after-turn-3') }),
+    /different creation parameters/,
+  );
+});
+
+test('concurrent session.create for the same sessionId awaits in-flight settlement before retrying or returning idempotently', async () => {
+  const f = await fixture();
+  const base = { sessionId: 'race-1', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  const origCreate = f.service.createSession.bind(f.service);
+  let releaseFirst!: () => void;
+  const gate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let attempt = 0;
+  f.service.createSession = async (params) => {
+    attempt += 1;
+    if (attempt === 1) {
+      await gate;
+      throw new ProtocolError('RUNTIME_UNAVAILABLE', 'cold start timed out', true);
+    }
+    return origCreate(params);
+  };
+  const first = f.adapter.handle(request('session.create', base));
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = f.adapter.handle(request('session.create', base));
+  releaseFirst();
+  await assert.rejects(first, /cold start timed out/);
+  const created = resultSchemas['session.create'].parse(await second).session;
+  assert.equal(created.id, 'race-1');
+  assert.equal(created.nativeSession?.id, 'native-race-1');
+  assert.equal(attempt, 2);
+
+  // Also verify identical concurrent retry when first create succeeds returns the populated idempotent snapshot.
+  const base2 = { sessionId: 'race-2', workspace: { cwd: '/tmp', roots: ['/tmp'] }, config: {} };
+  let releaseOk!: () => void;
+  const gateOk = new Promise<void>((resolve) => { releaseOk = resolve; });
+  let okAttempt = 0;
+  f.service.createSession = async (params) => {
+    okAttempt += 1;
+    if (okAttempt === 1) await gateOk;
+    return origCreate(params);
+  };
+  const p1 = f.adapter.handle(request('session.create', base2));
+  await new Promise((resolve) => setImmediate(resolve));
+  const p2 = f.adapter.handle(request('session.create', base2));
+  releaseOk();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  const s1 = resultSchemas['session.create'].parse(r1).session;
+  const s2 = resultSchemas['session.create'].parse(r2).session;
+  assert.equal(s1.streamId, s2.streamId);
+  assert.equal(s2.nativeSession?.id, 'native-race-2');
+  assert.equal(okAttempt, 1);
+});
+
+test('cold catalog falls back to verified warm cache on transient timeout without masking helper or home changes', async (t) => {
+  let clock = 1_000;
+  const cli = await cliDouble(modelsDocument([
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  ]));
+  t.after(() => cli.dispose());
+  const f = await fixture({
+    ...cli.options,
+    cliModels: { ...cli.options.cliModels, timeoutMs: 180, stopMs: 500 },
+    catalogTtlMs: ANTIGRAVITY_COLD_CATALOG_TTL_MS,
+    now: () => clock,
+  });
+  const warm = resultSchemas['catalog.list'].parse(await f.adapter.handle(request('catalog.list', {})));
+  assert.equal(await cli.count(), 1);
+
+  // Expire TTL and simulate a transient network stall causing CLI timeout -> fallback keeps catalog working.
+  clock += ANTIGRAVITY_COLD_CATALOG_TTL_MS + 5_000;
+  cli.env.FAKE_AGY_CLI_DELAY_MS = '5000';
+  const fallback = resultSchemas['catalog.list'].parse(await f.adapter.handle(request('catalog.list', {})));
+  assert.equal(fallback.catalogRevision, warm.catalogRevision);
+  assert.equal(await cli.count(), 2);
+
+  // If HOME changes before a timed-out refresh, stale fallback MUST NOT be served.
+  const otherHome = join(cli.root, 'other-home-timeout');
+  await mkdir(otherHome, { recursive: true });
+  cli.env.HOME = otherHome;
+  await assert.rejects(f.adapter.handle(request('catalog.list', {})), /default Gemini home/);
+});
+
+test('slow read-only global catalog or quota queries do not block live session notifications', async (t) => {
+  const cli = await cliDouble(modelsDocument([
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  ]), { FAKE_AGY_CLI_DELAY_MS: '300' });
+  t.after(() => cli.dispose());
+  const f = await fixture({
+    ...cli.options,
+    cliModels: { ...cli.options.cliModels, timeoutMs: 2_000, stopMs: 500 },
+  });
+  const live = await f.create('live-stream');
+  f.events.length = 0;
+
+  // Launch a slow global catalog.list via dispatch (which would previously hold the '' barrier).
+  let catalogResolved = false;
+  const pendingCatalog = f.adapter.dispatch(request('catalog.list', {}), () => { catalogResolved = true; });
+  await waitForCount(cli, 1);
+  assert.equal(catalogResolved, false);
+
+  // Emit a live session update while catalog.list is still in flight -> must flush immediately.
+  f.service.sink({ kind: 'session.changed', session: f.service.getSession(live.id) });
+  assert.equal(f.events.some((event) => event.method === 'session.updated' && event.params.sessionId === live.id), true);
+  assert.equal(catalogResolved, false, 'notification flushed before slow global catalog query finished');
+  await pendingCatalog;
+  assert.equal(catalogResolved, true);
+});

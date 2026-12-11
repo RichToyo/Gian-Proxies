@@ -23,6 +23,11 @@ import { ProtocolError, standardError, validateRequest } from '../transport/prot
 
 const PLUGIN_ID = 'io.gian.antigravity';
 
+/** Production `agy models` query budget: stays below Host's 30s
+ *  `PROXY_SESSION_RPC_TIMEOUT_MS` while still allowing one 10s TLS timeout
+ *  plus retry round-trip. */
+const PRODUCTION_CLI_MODELS_TIMEOUT_MS = 22_000;
+
 /** Requests that answer a runtime blocked inside a session request, so they
  *  never queue behind that session. */
 const OVERTAKE_METHODS = new Set(['interaction.respond', 'turn.interrupt', 'shutdown']);
@@ -102,7 +107,14 @@ async function main(): Promise<void> {
     overtakeMethods: OVERTAKE_METHODS,
     barrierMethods: BARRIER_METHODS,
     // Requests are serialized per session; different sessions run side by side.
-    laneKey: (request) => (typeof request.params.sessionId === 'string' ? request.params.sessionId : ''),
+    // Quota and sessionless catalog probes run in their own lanes so a slow
+    // 24s quota read never blocks `catalog.resolve` past Host's 30s timeout.
+    laneKey: (request) => {
+      if (request.method === 'account.quota.read') return '__quota__';
+      if (typeof request.params.sessionId === 'string') return request.params.sessionId;
+      if (request.method === 'catalog.list' || request.method === 'catalog.resolve') return '__catalog__';
+      return '';
+    },
     // An adapter whose request task rejects instead of answering is broken:
     // retire the owned runtime rather than keep serving.
     failClosedOnDispatchRejection: true,
@@ -125,7 +137,7 @@ async function main(): Promise<void> {
       // writes, so it emits directly.
       const adapter = new AntigravityProtocolV2Adapter(service, version, emitImmediate, {
         // Models and quota come from the same `agy` binary as the sessions.
-        cliModels: { runtimeBinaryPath: binaryPath },
+        cliModels: { runtimeBinaryPath: binaryPath, timeoutMs: PRODUCTION_CLI_MODELS_TIMEOUT_MS },
         ...(binaryPath ? { stdioRelay: { binaryPath, entry: fileURLToPath(import.meta.url),
           // The 1.5.27 relay was qualified with isolated workers, not with
           // the separate subscription-only launch used for model evaluation.

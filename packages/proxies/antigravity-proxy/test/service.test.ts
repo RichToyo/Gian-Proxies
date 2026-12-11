@@ -330,6 +330,7 @@ function harness(options?: {
   coldStartPollIntervalMs?: number;
   coldStartMaxRetries?: number;
   configRefreshTimeoutMs?: number;
+  sessionCreateTimeoutMs?: number;
 }): Harness {
   const runtime = new FakeRuntime();
   const events: ServiceEvent[] = [];
@@ -346,6 +347,7 @@ function harness(options?: {
     ...(options?.coldStartPollIntervalMs !== undefined ? { coldStartPollIntervalMs: options.coldStartPollIntervalMs } : {}),
     ...(options?.coldStartMaxRetries !== undefined ? { coldStartMaxRetries: options.coldStartMaxRetries } : {}),
     ...(options?.configRefreshTimeoutMs !== undefined ? { configRefreshTimeoutMs: options.configRefreshTimeoutMs } : {}),
+    ...(options?.sessionCreateTimeoutMs !== undefined ? { sessionCreateTimeoutMs: options.sessionCreateTimeoutMs } : {}),
   });
   service.setEventSink((event) => { events.push(event); });
   return { runtime, service, events };
@@ -2357,6 +2359,150 @@ test('cold-start missing model with mcpServers recycles the degraded worker imme
   assert.equal(resumeCalls, 2);
   assert.deepEqual(h.runtime.closedSessions, ['native-mcp-1']);
   assert.equal(h.runtime.configWrites.length, 0, 'recycled degraded MCP worker before polling');
+  assert.equal(s.configOptions.some((o) => o.id === 'model'), true);
+  await h.service.close();
+});
+
+test('session.create timeout fails cleanly below Host budget, preserves siblings, and reaps the late native session', async () => {
+  const h = harness({ allowClaude: true, sessionCreateTimeoutMs: 60 });
+  const sibling = await attach(h, 'sib-1');
+  const origNew = h.runtime.newSession.bind(h.runtime);
+  let releaseLate!: (value: { sessionId: string; configOptions: SessionConfigOption[] }) => void;
+  const lateRpc = new Promise<{ sessionId: string; configOptions: SessionConfigOption[] }>((resolve) => {
+    releaseLate = resolve;
+  });
+  let slowOnce = true;
+  h.runtime.newSession = async (params) => {
+    if (slowOnce) {
+      slowOnce = false;
+      h.runtime.calls.push('newSession');
+      return lateRpc;
+    }
+    return origNew(params);
+  };
+  const eventsBefore = h.events.length;
+  await assert.rejects(
+    () => attach(h, 'slow-1'),
+    (error: unknown) => {
+      const e = proxy(error);
+      assert.equal(e.domainCode, 'RUNTIME_UNAVAILABLE');
+      assert.equal(e.retryable, true);
+      assert.equal(e.details?.reason, 'session_create_timeout');
+      assert.equal(e.details?.resent, false);
+      return true;
+    },
+  );
+  assert.throws(() => h.service.getSession('slow-1'), (error: unknown) => proxy(error).domainCode === 'SESSION_NOT_FOUND');
+  assert.equal(h.events.slice(eventsBefore).some((ev) => 'sessionId' in ev && ev.sessionId === 'slow-1'), false);
+  assert.equal(h.service.getSession(sibling.id).state, 'idle', 'sibling session stays live and runtime was not stopped');
+  assert.equal(h.runtime.stopCount, 0);
+
+  // When agy finishes the timed-out session/new late, the proxy closes it cleanly instead of leaking a worker.
+  releaseLate({ sessionId: 'late-native-worker', configOptions: configOptions('gemini-3.8-flash-high', 'default') });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(h.runtime.closedSessions, ['late-native-worker']);
+
+  // Subsequent retry for the same Gian session id attaches cleanly.
+  const recovered = await attach(h, 'slow-1');
+  assert.equal(recovered.state, 'idle');
+  assert.notEqual(recovered.nativeSessionId, 'late-native-worker');
+  await h.service.close();
+});
+
+test('session.create deadline caps cold-start hydration wait and cleans up degraded workers', async () => {
+  const h = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    sessionCreateTimeoutMs: 90,
+    coldStartModelWaitMs: 5_000,
+    coldStartModeWaitMs: 5_000,
+    coldStartPollIntervalMs: 25,
+    coldStartMaxRetries: 1,
+    maxSessions: 2,
+  });
+  const modeOnly = [selectOption('mode', 'mode', 'default', ['default', 'accept-edits', 'plan'])];
+  const origNew = h.runtime.newSession.bind(h.runtime);
+  h.runtime.newSession = async (params) => {
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    h.runtime.options = modeOnly;
+    return origNew(params);
+  };
+  const started = Date.now();
+  await assert.rejects(
+    () => attach(h, 'bounded-cold'),
+    (error: unknown) => {
+      const e = proxy(error);
+      assert.equal(e.domainCode, 'RUNTIME_UNAVAILABLE');
+      assert.equal(e.retryable, true);
+      return true;
+    },
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 1_000, `expected bounded failure well under coldStartModelWaitMs, got ${elapsed}ms`);
+  assert.throws(() => h.service.getSession('bounded-cold'), (error: unknown) => proxy(error).domainCode === 'SESSION_NOT_FOUND');
+  assert.ok(h.runtime.closedSessions.length >= 1, 'degraded native session was closed');
+  await h.service.close();
+});
+
+test('timed-out resumeSession closes un-reclaimed late attaches without closing a reclaimed retry', async () => {
+  const h = harness({ allowClaude: true, sessionCreateTimeoutMs: 40 });
+  let releaseFirst!: (value: { configOptions: SessionConfigOption[] }) => void;
+  const firstRpc = new Promise<{ configOptions: SessionConfigOption[] }>((resolve) => { releaseFirst = resolve; });
+  let releaseSecond!: (value: { configOptions: SessionConfigOption[] }) => void;
+  const secondRpc = new Promise<{ configOptions: SessionConfigOption[] }>((resolve) => { releaseSecond = resolve; });
+  let calls = 0;
+  h.runtime.resumeSession = async (params) => {
+    h.runtime.calls.push('resumeSession');
+    calls += 1;
+    if (params.sessionId === 'nat-r1' && calls === 1) return firstRpc;
+    if (params.sessionId === 'nat-r2') return secondRpc;
+    return { configOptions: configOptions('gemini-3.8-flash-high', 'default') };
+  };
+
+  // Case 1: nat-r1 times out, retry reclaims nat-r1 before first RPC settles -> late settle must NOT close nat-r1.
+  await assert.rejects(
+    () => attach(h, 'resume-1', { nativeSessionId: 'nat-r1', resumeMode: 'resume' }),
+    (error: unknown) => proxy(error).details?.reason === 'session_create_timeout',
+  );
+  const reclaimed = await attach(h, 'resume-1', { nativeSessionId: 'nat-r1', resumeMode: 'resume' });
+  assert.equal(reclaimed.nativeSessionId, 'nat-r1');
+  releaseFirst({ configOptions: configOptions('gemini-3.8-flash-high', 'default') });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(h.runtime.closedSessions.includes('nat-r1'), false, 'must not close reclaimed native session');
+
+  // Case 2: nat-r2 times out and nobody retries -> late settle closes nat-r2 cleanly.
+  await assert.rejects(
+    () => attach(h, 'resume-2', { nativeSessionId: 'nat-r2', resumeMode: 'resume' }),
+    (error: unknown) => proxy(error).details?.reason === 'session_create_timeout',
+  );
+  releaseSecond({ configOptions: configOptions('gemini-3.8-flash-high', 'default') });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(h.runtime.closedSessions.includes('nat-r2'), true, 'un-reclaimed late resume must be closed');
+  await h.service.close();
+});
+
+test('best-effort cold-start mode wait never discards an already-hydrated session near create deadline', async () => {
+  const h = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    sessionCreateTimeoutMs: 120,
+    coldStartModelWaitMs: 500,
+    coldStartModeWaitMs: 500,
+    coldStartPollIntervalMs: 20,
+  });
+  const missingAuto: SessionConfigOption[] = configOptions('gemini-3.8-flash-high', 'default').map((o) => (
+    o.id === 'mode' && o.type === 'select'
+      ? { ...o, options: o.options.filter((c) => 'value' in c && c.value !== 'auto') } as SessionConfigOption
+      : o
+  ));
+  const origNew = h.runtime.newSession.bind(h.runtime);
+  h.runtime.newSession = async (params) => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    h.runtime.options = missingAuto;
+    return origNew(params);
+  };
+  const s = await attach(h, 'hydrated-near-deadline');
+  assert.equal(s.state, 'idle');
   assert.equal(s.configOptions.some((o) => o.id === 'model'), true);
   await h.service.close();
 });

@@ -72,6 +72,16 @@ const DEFAULT_COLD_START_MODE_WAIT_MS = 5_000;
 const DEFAULT_COLD_START_POLL_INTERVAL_MS = 1_500;
 const DEFAULT_COLD_START_MAX_RETRIES = 1;
 const DEFAULT_CONFIG_REFRESH_TIMEOUT_MS = 10_000;
+/** End-to-end budget for `session.create` (attach + cold-start hydration + config apply).
+ *  Stays safely below Host's 30s `PROXY_SESSION_RPC_TIMEOUT_MS` while still allowing
+ *  a cold-started `agy` worker to recover from two 10s TLS timeouts (~22s) without
+ *  failing after Host timed out and leaving an orphaned session in the shared Proxy. */
+const DEFAULT_SESSION_CREATE_TIMEOUT_MS = 26_000;
+/** Minimum remaining budget required before starting a fresh-worker cold-start retry. */
+const MIN_COLD_START_RETRY_BUDGET_MS = 2_000;
+/** Reserve left for post-hydration config resolution/writes so the optional best-effort
+ *  mode grace wait never exhausts `createDeadline` on an already-hydrated session. */
+const MODE_HYDRATION_DEADLINE_RESERVE_MS = 3_000;
 /** Per-native queue. The next update invalidates the stream instead of dropping a prefix. */
 export const MAX_BUFFER_PER_NATIVE = 200;
 /** Process-wide queue. Overflow invalidates the stream that could not be stored. */
@@ -158,6 +168,7 @@ export interface AntigravityProxyServiceOptions {
   coldStartPollIntervalMs?: number;
   coldStartMaxRetries?: number;
   configRefreshTimeoutMs?: number;
+  sessionCreateTimeoutMs?: number;
   now?: () => Date;
 }
 
@@ -190,6 +201,7 @@ export class AntigravityProxyService implements AntigravityService {
   private readonly coldStartPollIntervalMs: number;
   private readonly coldStartMaxRetries: number;
   private readonly configRefreshTimeoutMs: number;
+  private readonly sessionCreateTimeoutMs: number;
   private readonly now: () => Date;
   private sink: ((event: ServiceEvent) => void) | null = null;
   private autoAllow: AutoAllowPolicy | null = null;
@@ -245,6 +257,9 @@ export class AntigravityProxyService implements AntigravityService {
     );
     this.configRefreshTimeoutMs = finiteDuration(
       options.configRefreshTimeoutMs, DEFAULT_CONFIG_REFRESH_TIMEOUT_MS, 'configRefreshTimeoutMs',
+    );
+    this.sessionCreateTimeoutMs = finiteDuration(
+      options.sessionCreateTimeoutMs, DEFAULT_SESSION_CREATE_TIMEOUT_MS, 'sessionCreateTimeoutMs',
     );
     this.now = options.now ?? (() => new Date());
     this.runtime.setPermissionHandler((request) => this.onPermission(request));
@@ -339,7 +354,7 @@ export class AntigravityProxyService implements AntigravityService {
     const mode = params.resumeMode ?? (restoring ? 'load' : undefined);
     const session = this.blankSession(sessionId, cwd, params.mcpServers ?? []);
     this.sessions.set(sessionId, session);
-    const attachState = { reservedNew: false, ownedNative: false };
+    const attachState = { reservedNew: false, ownedNative: false, timedOutInAttach: false };
     const attachParams = {
       sessionId,
       cwd,
@@ -351,13 +366,16 @@ export class AntigravityProxyService implements AntigravityService {
       forkFrom,
       mcpServers: params.mcpServers,
     };
+    const createDeadline = this.sessionCreateTimeoutMs > 0
+      ? Date.now() + this.sessionCreateTimeoutMs
+      : null;
     try {
-      const responseConfig = await this.attachNative(session, attachParams, attachState);
+      const responseConfig = await this.attachNative(session, attachParams, attachState, createDeadline);
       this.assertAttachCurrent(session);
       this.adoptConfigOptions(session, responseConfig ?? []);
       this.drainAttach(session);
       this.assertAttachCurrent(session);
-      await this.hydrateColdStartConfig(session, attachParams, attachState, params.config);
+      await this.hydrateColdStartConfig(session, attachParams, attachState, params.config, createDeadline);
       this.assertAttachCurrent(session);
       // Options exist only after the native create/load/resume response.
       const config = { ...params.config };
@@ -368,7 +386,9 @@ export class AntigravityProxyService implements AntigravityService {
           || option.options.some(choice => 'value' in choice && choice.value === 'default'))
       ))) config.mode = 'default';
       const native = session.configOptions;
-      const target = resolveTargetOptions ? await resolveTargetOptions(native, config) : native;
+      const target = resolveTargetOptions
+        ? await this.awaitWithinCreateDeadline(resolveTargetOptions(native, config), createDeadline)
+        : native;
       this.assertAttachCurrent(session);
       if (target === native) await this.applyStringConfig(session, config);
       else await this.applyStringConfig(session, defaultTargetThinking(target, config), target);
@@ -389,7 +409,10 @@ export class AntigravityProxyService implements AntigravityService {
         : wrapRuntime(error, 'Native session attach failed.');
       const enriched = annotateNative(proxyError, session.nativeSessionId);
       if (this.runtimeStopped || isDead(session)) throw enriched;
-      const nativeClosed = attachState.ownedNative && session.nativeSessionId
+      // If we timed out while the native attach RPC itself was still pending,
+      // the late-settlement handler closes the native session once agy finishes
+      // opening it; skip closeNative here so we do not stall an extra 3s.
+      const nativeClosed = !attachState.timedOutInAttach && attachState.ownedNative && session.nativeSessionId
         ? await this.closeNative(session)
         : false;
       this.abandonCreate(session, attachState.reservedNew, attachState.ownedNative, nativeClosed);
@@ -2002,25 +2025,64 @@ export class AntigravityProxyService implements AntigravityService {
       forkFrom: string;
       mcpServers: McpServer[] | undefined;
     },
-    state: { reservedNew: boolean; ownedNative: boolean },
+    state: { reservedNew: boolean; ownedNative: boolean; timedOutInAttach: boolean },
+    deadline: number | null = null,
   ): Promise<SessionConfigOption[] | null | undefined> {
+    const attachGeneration = session.generation;
     if (params.restoring) {
       if (!this.nativeOwners.has(params.nativeSessionId)) {
         await this.ensureCapacity(params.sessionId, params.nativeSessionId);
         this.assertAttachCurrent(session);
         this.assertAdmitting();
       }
+      this.assertWithinCreateDeadline(deadline);
       this.holdNative(params.nativeSessionId, params.sessionId);
       state.ownedNative = true;
       session.nativeSessionId = params.nativeSessionId;
       this.pendingReplay.add(params.nativeSessionId);
       const collect = params.mode === 'load' && params.collectHistory;
       if (collect) this.historyCollectors.set(params.nativeSessionId, { notifications: [], truncated: false, bytes: 0 });
+      const onLateRestoreSettled = (succeeded: boolean) => {
+        if (this.runtimeStopped || this.generation !== attachGeneration) return;
+        const retained = retainedKey(params.nativeSessionId);
+        const currentOwner = this.nativeOwners.get(params.nativeSessionId);
+        // If a subsequent attach already reclaimed this native id, leave it alone.
+        if (currentOwner !== undefined && currentOwner !== retained) return;
+        this.pendingReplay.delete(params.nativeSessionId);
+        this.historyCollectors.delete(params.nativeSessionId);
+        this.discardNativeBuffer(params.nativeSessionId);
+        if (!succeeded) {
+          if (currentOwner === retained) this.nativeOwners.delete(params.nativeSessionId);
+          this.retained.delete(params.nativeSessionId);
+          return;
+        }
+        void this.runtime.closeSession(params.nativeSessionId).then((closed) => {
+          if (!closed || this.runtimeStopped || this.generation !== attachGeneration) return;
+          if (this.nativeOwners.get(params.nativeSessionId) === retained) {
+            this.nativeOwners.delete(params.nativeSessionId);
+            this.retained.delete(params.nativeSessionId);
+          }
+        }, () => undefined);
+      };
       if (params.mode === 'resume') {
-        const response = await this.runtime.resumeSession(resumeRequest(params.nativeSessionId, params.cwd, params.mcpServers));
+        const rpc = this.runtime.resumeSession(resumeRequest(params.nativeSessionId, params.cwd, params.mcpServers));
+        const response = await this.awaitWithinCreateDeadline(
+          rpc,
+          deadline,
+          () => { state.timedOutInAttach = true; },
+          () => onLateRestoreSettled(true),
+          () => onLateRestoreSettled(false),
+        );
         return response.configOptions;
       }
-      const response = await this.runtime.loadSession(loadRequest(params.nativeSessionId, params.cwd, params.mcpServers));
+      const rpc = this.runtime.loadSession(loadRequest(params.nativeSessionId, params.cwd, params.mcpServers));
+      const response = await this.awaitWithinCreateDeadline(
+        rpc,
+        deadline,
+        () => { state.timedOutInAttach = true; },
+        () => onLateRestoreSettled(true),
+        () => onLateRestoreSettled(false),
+      );
       const collected = this.historyCollectors.get(params.nativeSessionId);
       this.historyCollectors.delete(params.nativeSessionId);
       if (collect && collected) {
@@ -2028,6 +2090,15 @@ export class AntigravityProxyService implements AntigravityService {
       }
       return response.configOptions;
     }
+    const onLateCreated = (lateResponse: { sessionId?: unknown } | undefined) => {
+      const lateId = typeof lateResponse?.sessionId === 'string' && lateResponse.sessionId.length > 0
+        ? lateResponse.sessionId
+        : '';
+      if (!lateId || this.runtimeStopped || this.generation !== attachGeneration) return;
+      if (this.nativeOwners.has(lateId)) return;
+      this.discardNativeBuffer(lateId);
+      void this.runtime.closeSession(lateId).catch(() => undefined);
+    };
     if (params.forking) {
       const source = this.assertForkSourceIdle(params.forkFrom);
       await this.ensureNativeLive(source);
@@ -2037,13 +2108,20 @@ export class AntigravityProxyService implements AntigravityService {
       await this.ensureCapacity(params.sessionId, params.forkFrom);
       this.assertAttachCurrent(session);
       this.assertAdmitting();
+      this.assertWithinCreateDeadline(deadline);
       this.reserveNewNative();
       state.reservedNew = true;
-      const response = await this.runtime.forkSession({
+      const rpc = this.runtime.forkSession({
         sessionId: params.forkFrom,
         cwd: params.cwd,
         mcpServers: params.mcpServers ?? [],
       });
+      const response = await this.awaitWithinCreateDeadline(
+        rpc,
+        deadline,
+        () => { state.timedOutInAttach = true; },
+        onLateCreated,
+      );
       const createdId = nativeIdFromNew(response);
       this.claimReservedNative(createdId, params.sessionId);
       state.reservedNew = false;
@@ -2054,12 +2132,19 @@ export class AntigravityProxyService implements AntigravityService {
     await this.ensureCapacity(params.sessionId);
     this.assertAttachCurrent(session);
     this.assertAdmitting();
+    this.assertWithinCreateDeadline(deadline);
     this.reserveNewNative();
     state.reservedNew = true;
-    const response = await this.runtime.newSession({
+    const rpc = this.runtime.newSession({
       cwd: params.cwd,
       mcpServers: params.mcpServers ?? [],
     });
+    const response = await this.awaitWithinCreateDeadline(
+      rpc,
+      deadline,
+      () => { state.timedOutInAttach = true; },
+      onLateCreated,
+    );
     const createdId = nativeIdFromNew(response);
     this.claimReservedNative(createdId, params.sessionId);
     state.reservedNew = false;
@@ -2068,11 +2153,70 @@ export class AntigravityProxyService implements AntigravityService {
     return response.configOptions;
   }
 
+  private sessionCreateTimeoutError(): AntigravityProxyError {
+    return this.error(
+      'RUNTIME_UNAVAILABLE',
+      'Antigravity did not finish creating the session in time. Retry in a moment.',
+      true,
+      { reason: 'session_create_timeout', resent: false },
+    );
+  }
+
+  private remainingCreateMs(deadline: number | null): number | null {
+    if (deadline === null) return null;
+    return Math.max(0, deadline - Date.now());
+  }
+
+  private assertWithinCreateDeadline(deadline: number | null): void {
+    if (deadline !== null && Date.now() >= deadline) {
+      throw this.sessionCreateTimeoutError();
+    }
+  }
+
+  private async awaitWithinCreateDeadline<T>(
+    promise: Promise<T>,
+    deadline: number | null,
+    onTimeout?: () => void,
+    onLateResolve?: (value: T) => void,
+    onLateReject?: () => void,
+  ): Promise<T> {
+    if (deadline === null) return promise;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      onTimeout?.();
+      void promise.then((value) => { onLateResolve?.(value); }, () => { onLateReject?.(); });
+      throw this.sessionCreateTimeoutError();
+    }
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            onTimeout?.();
+            reject(this.sessionCreateTimeoutError());
+          }, remaining);
+          unrefTimer(timer);
+        }),
+      ]);
+    } catch (error) {
+      if (timedOut) {
+        void promise.then((value) => { onLateResolve?.(value); }, () => { onLateReject?.(); });
+      }
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   private async hydrateColdStartConfig(
     session: InternalSession,
     attachParams: Parameters<AntigravityProxyService['attachNative']>[1],
-    attachState: { reservedNew: boolean; ownedNative: boolean },
+    attachState: { reservedNew: boolean; ownedNative: boolean; timedOutInAttach: boolean },
     requestedConfig: ConfigValues | undefined,
+    deadline: number | null = null,
   ): Promise<void> {
     if (!this.shouldGuardColdStartConfig()) return;
     if (!hasUsableModelOption(session.configOptions, this.allowClaude)) {
@@ -2087,23 +2231,30 @@ export class AntigravityProxyService implements AntigravityService {
         const deferWaitUntilFreshWorker = hasMcp && canRetryFreshWorker;
         if (!deferWaitUntilFreshWorker && this.coldStartModelWaitMs > 0) {
           const canProbe = selectConfigProbe(session.configOptions) !== null;
-          const waitBudget = !canProbe && canRetryFreshWorker
+          const baseBudget = !canProbe && canRetryFreshWorker
             ? Math.min(this.coldStartModelWaitMs, this.coldStartPollIntervalMs * 2)
             : this.coldStartModelWaitMs;
-          await this.waitForConfigCondition(
-            session,
-            waitBudget,
-            () => hasUsableModelOption(session.configOptions, this.allowClaude),
-          );
+          const remaining = this.remainingCreateMs(deadline);
+          const waitBudget = remaining === null ? baseBudget : Math.min(baseBudget, remaining);
+          if (waitBudget > 0) {
+            await this.waitForConfigCondition(
+              session,
+              waitBudget,
+              () => hasUsableModelOption(session.configOptions, this.allowClaude),
+            );
+          }
         }
         if (hasUsableModelOption(session.configOptions, this.allowClaude)) break;
         if (!canRetryFreshWorker) break;
+        const remainingBeforeRetry = this.remainingCreateMs(deadline);
+        if (remainingBeforeRetry !== null && remainingBeforeRetry < MIN_COLD_START_RETRY_BUDGET_MS) break;
         const closed = await this.closeNative(session);
         if (attachParams.restoring && !closed) break;
         this.releaseDegradedNativeForRetry(session, attachState, closed);
         this.assertAttachCurrent(session);
         this.assertAdmitting();
-        const retryConfig = await this.attachNative(session, attachParams, attachState);
+        this.assertWithinCreateDeadline(deadline);
+        const retryConfig = await this.attachNative(session, attachParams, attachState, deadline);
         this.assertAttachCurrent(session);
         this.adoptConfigOptions(session, retryConfig ?? []);
         this.drainAttach(session);
@@ -2120,11 +2271,17 @@ export class AntigravityProxyService implements AntigravityService {
       }
     }
     if (this.coldStartModeWaitMs > 0 && needsModeHydration(session.configOptions, requestedConfig)) {
-      await this.waitForConfigCondition(
-        session,
-        this.coldStartModeWaitMs,
-        () => !needsModeHydration(session.configOptions, requestedConfig),
-      );
+      const remaining = this.remainingCreateMs(deadline);
+      const modeBudget = remaining === null
+        ? this.coldStartModeWaitMs
+        : Math.min(this.coldStartModeWaitMs, Math.max(0, remaining - MODE_HYDRATION_DEADLINE_RESERVE_MS));
+      if (modeBudget > 0) {
+        await this.waitForConfigCondition(
+          session,
+          modeBudget,
+          () => !needsModeHydration(session.configOptions, requestedConfig),
+        );
+      }
     }
   }
 
