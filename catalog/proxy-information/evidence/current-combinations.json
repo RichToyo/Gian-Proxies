@@ -1,6 +1,6 @@
 {
-  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.88.0",
-  "sequence": 88,
+  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.89.0",
+  "sequence": 89,
   "sourceId": "gian-official",
   "plugins": [
     {
@@ -168,22 +168,22 @@
     {
       "id": "io.gian.antigravity",
       "displayName": "Antigravity",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "protocolRange": ">=2.2 <3.0",
       "processScope": "shared",
       "combination": {
         "certificate": {
-          "id": "proxies-bd5c7be4c36253de66e54c6ed1bb625d476187ac-48790170249-1",
-          "sha256": "c820fc965353018704948a24a4223b4ed9ba384d2cf81fbb85b9c033f7b60682"
+          "id": "proxies-905a466298c2a109e302d6d24a68ee7353095f90-48824720838-1",
+          "sha256": "35112c2d4bba8e51fdc5c194ac791f4755847b1edcbef26a2c4fb8cc2cced80f"
         },
         "companions": [],
-        "generationId": "antigravity-0.1.9-runtime-1.5.29",
+        "generationId": "antigravity-0.1.10-runtime-1.5.29",
         "runtime": {
           "kind": "native-binary",
           "runtimeId": "antigravity-acp",
           "version": "1.5.29",
           "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-runtime-antigravity-1.5.29-darwin-arm64.tar.gz",
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.10/gian-runtime-antigravity-1.5.29-darwin-arm64.tar.gz",
             "sha256": "1089e13cac8183d00798b19531d5884ee0c6fac0e09e7a328dd4d1b755e7649c",
             "size": 97118472
           },

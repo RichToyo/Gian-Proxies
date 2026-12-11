@@ -2,7 +2,7 @@
 
 ## 1. What it does in Gian
 
-The Antigravity Integration connects the ACP server built into Google's official Antigravity CLI (`agy acp`) to Gian: create and manage Antigravity sessions in Gian, send text tasks, and review tool activity and approval requests. Proxy 0.1.9 pairs with the managed agy CLI 1.5.29; the Proxy and upstream Runtime versions are independent. Sessions, the model list and quota use your own agy sign-in.
+The Antigravity Integration connects the ACP server built into Google's official Antigravity CLI (`agy acp`) to Gian: create and manage Antigravity sessions in Gian, send text tasks, and review tool activity and approval requests. Proxy 0.1.10 pairs with the managed agy CLI 1.5.29; the Proxy and upstream Runtime versions are independent. Sessions, the model list and quota use your own agy sign-in.
 
 ## 2. Capabilities and limitations
 
