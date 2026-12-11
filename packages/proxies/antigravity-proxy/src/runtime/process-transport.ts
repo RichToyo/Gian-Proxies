@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { Readable, Writable, Transform } from 'node:stream';
 
@@ -79,6 +79,23 @@ export interface AntigravityProcessTransport {
  * group reap finishes. This never uses a provider-wide pkill. Windows cannot
  * address the group and can only signal the leader handle.
  */
+/**
+ * Build `--process-per-session` directory flags for qualified `agy` builds.
+ * `agy`'s CLI launcher requires `--gemini-dir` to be an absolute path
+ * (otherwise it logs a warning and falls back to `~/.gemini`), whereas its
+ * language server requires `--app-data-dir` to remain relative to
+ * `--gemini-dir`.
+ */
+export function isolatedWorkerDirArgs(configRoot: string, home: string): string[] {
+  const resolvedConfigRoot = resolve(configRoot);
+  const resolvedAppDataDir = resolve(home, '.gemini', 'antigravity-cli');
+  return [
+    '--process-per-session',
+    '--gemini-dir', resolvedConfigRoot,
+    '--app-data-dir', relative(resolvedConfigRoot, resolvedAppDataDir),
+  ];
+}
+
 export async function spawnAntigravityProcess(
   client: Client,
   options: {
@@ -129,11 +146,9 @@ export async function spawnAntigravityProcess(
     // Separate MCP discovery from account sign-in and native history. Each
     // session's worker is given just its own ACP server descriptors.
     const home = childEnv.HOME || homedir();
-    configRoot = await mkdtemp(join(tmpdir(), 'gian-agy-config-'));
+    configRoot = resolve(await mkdtemp(join(tmpdir(), 'gian-agy-config-')));
     if (!args.includes('--include-default-customizations=false')) args.push('--include-default-customizations=false');
-    args.push('--process-per-session',
-      '--gemini-dir', relative(home, configRoot),
-      '--app-data-dir', relative(configRoot, join(home, '.gemini/antigravity-cli')));
+    args.push(...isolatedWorkerDirArgs(configRoot, home));
   }
   const child = spawn(options.binaryPath, args, {
     cwd: options.cwd,

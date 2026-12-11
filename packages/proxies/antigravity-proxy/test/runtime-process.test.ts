@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { execPath } from 'node:process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ import type { RuntimeStopped } from '../src/contracts.js';
 import { AntigravityCleanupError, AntigravityRuntimeError } from '../src/runtime/errors.js';
 import { harnessBasenames, serverBasenames } from '../src/runtime/layout.js';
 import {
+  isolatedWorkerDirArgs,
   stopOwnedProcess,
   type AntigravityProcessExit,
 } from '../src/runtime/process-transport.js';
@@ -308,6 +309,27 @@ test('stop returns when the owned exit settles and still reports a reap failure'
     ),
     /group still has descendants/,
   );
+});
+
+test('isolatedWorkerDirArgs passes an absolute --gemini-dir and a relative --app-data-dir resolving to ~/.gemini/antigravity-cli', () => {
+  const home = '/Users/example';
+  const configRoot = '/var/folders/16/abc/T/gian-agy-config-123';
+  const args = isolatedWorkerDirArgs(configRoot, home);
+  assert.equal(args[0], '--process-per-session');
+  assert.equal(args[1], '--gemini-dir');
+  const geminiDir = args[2]!;
+  assert.equal(args[3], '--app-data-dir');
+  const appDataDir = args[4]!;
+  assert.equal(isAbsolute(geminiDir), true);
+  assert.equal(geminiDir, resolve(configRoot));
+  assert.equal(isAbsolute(appDataDir), false);
+  assert.equal(resolve(geminiDir, appDataDir), resolve(home, '.gemini', 'antigravity-cli'));
+
+  // Relative configRoot inputs are also normalized to an absolute --gemini-dir.
+  const relArgs = isolatedWorkerDirArgs('relative/gian-agy-config', home);
+  assert.equal(isAbsolute(relArgs[2]!), true);
+  assert.equal(isAbsolute(relArgs[4]!), false);
+  assert.equal(resolve(relArgs[2]!, relArgs[4]!), resolve(home, '.gemini', 'antigravity-cli'));
 });
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {

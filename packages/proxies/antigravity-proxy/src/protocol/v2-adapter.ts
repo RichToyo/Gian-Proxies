@@ -16,8 +16,9 @@ import {
   AGY_OPTION_IDS, agyLaunchProfile, agyPermissionOptions, agySettingsFromConfig, splitAgyConfig, type AgyLaunchProfile,
 } from '../core/agy-options.js';
 import {
-  coldModeOption, defaultTargetThinking, isSupportedAgyModel, preferredThinking, resolveConfigValues, switchesLiveModel,
-  toGianConfigOptions, validateConfigValues, withTargetThinking,
+  advertisedModeValues, coldModeOption, ConfigValidationError, defaultTargetThinking, hasUsableModelOption,
+  isSupportedAgyModel, preferredThinking, resolveConfigValues, switchesLiveModel, toGianConfigOptions,
+  validateConfigValues, withTargetThinking,
 } from '../core/catalog.js';
 import { completeTurnProjection, createProjectionContext, projectSessionUpdate } from '../core/events.js';
 import { parseInputItems, toPromptBlocks, type PromptItem, type PromptSupport } from '../core/input.js';
@@ -1042,10 +1043,20 @@ export class AntigravityProtocolV2Adapter {
   }
 
   /** A live session's modes are the modes this agy has; the cold catalog
-   *  offers them from then on. */
+   *  offers them from then on. Never downgrade an already-observed richer mode
+   *  set (e.g., when a cold-started worker temporarily omits `auto`). */
   private rememberLiveMode(options: readonly SessionConfigOption[]): void {
+    if (!hasUsableModelOption(options, this.cliModels.usesBoundAgy)) return;
     const mode = options.find(option => option.id === 'mode' && option.type === 'select');
-    if (mode) this.liveMode = structuredClone(mode);
+    if (!mode || mode.type !== 'select') return;
+    if (this.liveMode && this.liveMode.type === 'select') {
+      const currentValues = new Set(advertisedModeValues([this.liveMode]));
+      const nextValues = new Set(advertisedModeValues([mode]));
+      if (nextValues.size < currentValues.size && [...nextValues].every(value => currentValues.has(value))) {
+        return;
+      }
+    }
+    this.liveMode = structuredClone(mode);
   }
 
   /**
@@ -1096,18 +1107,10 @@ export class AntigravityProtocolV2Adapter {
     if (session.turns.size >= MAX_LEDGER_ENTRIES) throw new ProtocolError('RUNTIME_ERROR', 'Session turn ledger is full; reattach before continuing.');
     if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
     const items = parseInputItems(params.input, this.promptSupport(), session.record?.cwd);
-    const native = session.record?.configOptions ?? [];
     const requested = record(params.config) as ConfigValues;
-    let target = native;
-    if (this.cliModels.usesBoundAgy && switchesLiveModel(native, requested)) {
-      target = await this.targetOptions(native, requested);
-      if (session.turns.has(turnId)) return this.startTurn(params);
-      if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
-      if (session.record?.configOptions !== native && fingerprint(session.record?.configOptions ?? []) !== fingerprint(native)) {
-        throw new ProtocolError('CONFLICT', 'Native configuration changed; refresh it before sending.');
-      }
-    }
-    const selection = this.turnConfig(target, requested);
+    const prepared = await this.prepareTurnConfig(session, params, turnId, requested);
+    if ('duplicate' in prepared) return this.startTurn(params);
+    const { native, target, selection } = prepared;
     const config = target === native ? selection : defaultTargetThinking(target, selection);
     session.projection = createProjectionContext(session.id, turnId, session.record?.cwd);
     session.admission = { turnId, events: [] };
@@ -1133,6 +1136,65 @@ export class AntigravityProtocolV2Adapter {
     });
     session.turns.set(turnId, { fingerprint: signature, outcome });
     return outcome;
+  }
+
+  private async prepareTurnConfig(
+    session: AttachedSession,
+    params: JsonRecord,
+    turnId: string,
+    requested: ConfigValues,
+  ): Promise<{ duplicate: true } | { native: SessionConfigOption[]; target: SessionConfigOption[]; selection: ConfigValues }> {
+    const evaluate = async (
+      native: SessionConfigOption[],
+    ): Promise<{ duplicate: true } | { native: SessionConfigOption[]; target: SessionConfigOption[]; selection: ConfigValues }> => {
+      let target = native;
+      if (this.cliModels.usesBoundAgy && switchesLiveModel(native, requested)) {
+        target = await this.targetOptions(native, requested);
+        if (session.turns.has(turnId)) return { duplicate: true };
+        if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
+        if (session.record?.configOptions !== native && fingerprint(session.record?.configOptions ?? []) !== fingerprint(native)) {
+          throw new ProtocolError('CONFLICT', 'Native configuration changed; refresh it before sending.');
+        }
+      }
+      const selection = this.turnConfig(target, requested);
+      return { native, target, selection };
+    };
+    const initialNative = session.record?.configOptions ?? [];
+    try {
+      return await evaluate(initialNative);
+    } catch (error) {
+      if (!this.service.refreshSessionConfig || !this.shouldRefreshTurnConfig(initialNative, requested, error)) {
+        throw error;
+      }
+      const refreshed = await this.service.refreshSessionConfig(session.id);
+      if (session.retired || session.hostClosed || session.streamId !== params.streamId) {
+        throw new ProtocolError('SESSION_STALE', 'Session stream has changed.');
+      }
+      if (session.turns.has(turnId)) return { duplicate: true };
+      if (session.projection) throw new ProtocolError('SESSION_BUSY', 'A turn is already active in this session.');
+      session.record = refreshed;
+      this.rememberLiveMode(refreshed.configOptions);
+      return evaluate(refreshed.configOptions);
+    }
+  }
+
+  private shouldRefreshTurnConfig(
+    native: readonly SessionConfigOption[],
+    requested: ConfigValues,
+    error: unknown,
+  ): boolean {
+    if (!hasUsableModelOption(native, this.cliModels.usesBoundAgy)) return true;
+    if (error instanceof ProtocolError && error.domainCode === 'CONFIG_REQUIRED') return true;
+    if (error instanceof ConfigValidationError) {
+      if (error.code === 'unknown_config' && (error.configId === 'model' || error.configId === 'mode' || error.configId === 'thinking')) {
+        return true;
+      }
+      if (error.code === 'invalid_config_value' && error.configId === 'mode'
+        && requested.mode === 'auto' && !advertisedModeValues(native).includes('auto')) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private turnConfig(native: SessionConfigOption[], config: ConfigValues): ConfigValues {

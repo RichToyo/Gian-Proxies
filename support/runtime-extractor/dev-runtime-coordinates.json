@@ -78,7 +78,7 @@
   {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
-    "version": "1.5.28",
+    "version": "1.5.29",
     "format": "tar.gz",
     "entryRelativePath": "agy",
     "probe": {
@@ -86,11 +86,11 @@
     },
     "build": {
       "kind": "antigravity-cli",
-      "sourceSha256": "ea9343acb68580aa320251fc4d9573fcea11d88871b7f0fb55e42037650941ca"
+      "sourceSha256": "66fd36a9d337ab7328d1c5fc617724c2bc1e4cd42918c4cb59dcaa8e4c26e664"
     },
     "asset": {
-      "sha256": "8146980013e86eed33ec0ab876abfa45b4b70bb3855f0ed7996b33e8ab82a98c",
-      "size": 93144385
+      "sha256": "1089e13cac8183d00798b19531d5884ee0c6fac0e09e7a328dd4d1b755e7649c",
+      "size": 97118472
     }
   }
 ]

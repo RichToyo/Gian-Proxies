@@ -163,6 +163,8 @@ export interface AntigravityService {
   initialize(launch?: AgyLaunchProfile): Promise<InitializeResponse>;
   createSession(params: CreateServiceSession, resolveTargetOptions?: ResolveTargetOptions): Promise<ServiceSession>;
   getSession(sessionId: string): ServiceSession;
+  /** Re-sync the live session's configOptions from the native runtime (bounded, no-op probe). */
+  refreshSessionConfig?(sessionId: string): Promise<ServiceSession>;
   startTurn(params: StartServiceTurn): Promise<{ turnId: string }>;
   interruptTurn(sessionId: string, turnId?: string): Promise<void>;
   /** Send a message into the running turn (`turn.steer`). */

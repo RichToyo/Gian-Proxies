@@ -91,6 +91,18 @@ class FakeService implements AntigravityService {
     if (!session) throw new Error('not found');
     return session;
   }
+  refreshes = 0;
+  onRefresh: ((session: ServiceSession) => SessionConfigOption[] | void) | null = null;
+  async refreshSessionConfig(id: string): Promise<ServiceSession> {
+    this.refreshes += 1;
+    const session = this.getSession(id);
+    const updated = this.onRefresh?.(session);
+    if (updated) {
+      session.configOptions = structuredClone(updated);
+      this.sink({ kind: 'session.changed', session: structuredClone(session) });
+    }
+    return structuredClone(session);
+  }
   async startTurn(input: StartServiceTurn): Promise<{ turnId: string }> {
     this.starts += 1;
     this.lastPrompt = input.prompt;
@@ -2169,4 +2181,82 @@ test('without permission options the agy option ids stay unknown and no process 
   assert.equal(f.service.lastCreate?.launch, undefined);
   const catalog = f.adapter['catalog']([]) as { configOptions: Array<{ id: string }> };
   assert.equal(catalog.configOptions.some(option => AGY_OPTION_IDS.includes(option.id)), false);
+});
+
+test('turn.start refreshes degraded configOptions once for missing model or mode auto while rejecting truly invalid values', async () => {
+  const f = await fixture();
+  const modeOnly: SessionConfigOption[] = [{
+    id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'default',
+    options: [
+      { value: 'default', name: 'Default' },
+      { value: 'accept-edits', name: 'Accept edits' },
+      { value: 'plan', name: 'Plan' },
+    ],
+  }];
+  // Case A: session attached with missing model, then refresh restores full options.
+  f.service.optionsFor = () => modeOnly;
+  const s1 = await f.create('missing-model');
+  f.service.onRefresh = () => configOptions('gemini-3.8-flash-high', 'default');
+  await f.adapter.handle(request('turn.start', {
+    sessionId: 'missing-model', streamId: s1.streamId, turnId: 't1',
+    input: [{ type: 'text', text: 'hello' }], config: { model: 'gemini-3.8-flash', thinking: 'high', mode: 'auto' },
+  }));
+  assert.equal(f.service.refreshes, 1);
+  assert.equal(f.service.starts, 1);
+
+  // Case B: session attached with 3 modes (missing auto), then refresh restores auto.
+  const degradedModes: SessionConfigOption[] = configOptions('gemini-3.8-flash-high', 'default').map((o) => (
+    o.id === 'mode' && o.type === 'select'
+      ? { ...o, options: o.options.filter((c) => 'value' in c && c.value !== 'auto') } as SessionConfigOption
+      : o
+  ));
+  f.service.optionsFor = () => degradedModes;
+  const s2 = await f.create('missing-auto');
+  // Bogus mode value does not trigger refresh and is rejected immediately.
+  const refreshesBeforeBogus = f.service.refreshes;
+  await assert.rejects(f.adapter.handle(request('turn.start', {
+    sessionId: 'missing-auto', streamId: s2.streamId, turnId: 't-bogus',
+    input: [{ type: 'text', text: 'hello' }], config: { mode: 'not-a-mode' },
+  })), /does not accept/);
+  assert.equal(f.service.refreshes, refreshesBeforeBogus);
+  assert.equal(f.service.starts, 1);
+
+  // Requested mode 'auto' triggers one refresh and succeeds when worker now advertises 'auto'.
+  f.service.onRefresh = () => configOptions('gemini-3.8-flash-high', 'default');
+  await f.adapter.handle(request('turn.start', {
+    sessionId: 'missing-auto', streamId: s2.streamId, turnId: 't-auto',
+    input: [{ type: 'text', text: 'hello' }], config: { mode: 'auto' },
+  }));
+  assert.equal(f.service.refreshes, refreshesBeforeBogus + 1);
+  assert.equal(f.service.starts, 2);
+
+  // If refresh still lacks 'auto', validation still strictly rejects mode 'auto'.
+  f.service.optionsFor = () => degradedModes;
+  const s3 = await f.create('truly-no-auto');
+  f.service.onRefresh = () => degradedModes;
+  await assert.rejects(f.adapter.handle(request('turn.start', {
+    sessionId: 'truly-no-auto', streamId: s3.streamId, turnId: 't-no-auto',
+    input: [{ type: 'text', text: 'hello' }], config: { mode: 'auto' },
+  })), /does not accept/);
+  assert.equal(f.service.starts, 2);
+});
+
+test('degraded cold-start mode list does not downgrade remembered liveMode', async (t) => {
+  const cli = await cliDouble(modelsDocument([
+    { id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' },
+  ]));
+  t.after(() => cli.dispose());
+  const f = await fixture(cli.options);
+  f.service.optionsFor = () => configOptions('gemini-3.8-flash-high', 'default');
+  await f.create('healthy');
+  const degradedModes: SessionConfigOption[] = configOptions('gemini-3.8-flash-high', 'default').map((o) => (
+    o.id === 'mode' && o.type === 'select'
+      ? { ...o, options: o.options.filter((c) => 'value' in c && c.value !== 'auto') } as SessionConfigOption
+      : o
+  ));
+  f.service.optionsFor = () => degradedModes;
+  await f.create('degraded');
+  const listed = resultSchemas['catalog.list'].parse(await f.adapter.handle(request('catalog.list', {})));
+  const modeOpt = listed.configOptions.find((o) => o.id === 'mode');
+  assert.deepEqual(modeOpt?.choices?.map((c) => c.value).sort(), ['accept-edits', 'auto', 'default', 'plan']);
 });

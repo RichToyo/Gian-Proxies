@@ -138,7 +138,7 @@ Provider approvals (each Gian tool call is allowed once, see below), or enable
 arbitrary MCP commands. Unqualified runtimes without native HTTP support
 remain unsupported.
 
-For 1.5.27 and 1.5.28 the Proxy uses agy's per-session workers and private Gemini
+For 1.5.27, 1.5.28, and 1.5.29 the Proxy uses agy's per-session workers and private Gemini
 configuration for MCP discovery, while preserving account sign-in, native
 history and permission profiles. agy uses bare MCP names and writes schemas
 by server name. Each attachment has a distinct cache key. The relay lists
@@ -202,7 +202,7 @@ request carries only an admitted bearer on the Host path; and that closing
 retires every channel.
 
 For a deliberately fenced local evaluation, `GIAN_AGY_SUBSCRIPTION_ONLY=1`
-requires an exact billing-qualified binary (1.5.20 archive, 1.5.27, or 1.5.28) and
+requires an exact billing-qualified binary (1.5.20 archive, 1.5.27, 1.5.28, or 1.5.29) and
 launches ACP with its transient
 `useG1Credits: false` setting. Alternate API/Vertex credentials are rejected;
 the existing global billing setting is not changed.
@@ -364,12 +364,15 @@ HOME, with a scripted model gateway):
   (bots never ask) and agy's own working directory; publication requires
   successful independent hosted qualification and an exact signed Catalog
   combination.
-  Candidate 0.1.8 uses 1.5.28, adds the bound CLI's Claude models, releases
-  native session slots on confirmed `session/close` and failed attach cleanup,
-  and hibernates idle sessions at capacity when the runtime supports both
-  `session/close` and `session/resume`. The 1.5.27/1.5.28 subscription-only
-  evaluation retains its audited launch and does not advertise the worker-only
-  Gian tool relay.
+  Proxy 0.1.8 uses 1.5.28 (Catalog 86), adds the bound CLI's Claude models,
+  releases native session slots on confirmed `session/close` and failed attach
+  cleanup, and hibernates idle sessions at capacity when the runtime supports
+  both `session/close` and `session/resume`. Candidate 0.1.9 upgrades the
+  managed Runtime to agy 1.5.29 (`1.5.29-4984632496750592`), guards cold-start
+  `configOptions` hydration and live `config_option_update` self-healing, and
+  passes an absolute `--gemini-dir` path for isolated workers. The
+  1.5.27/1.5.28/1.5.29 subscription-only evaluation retains its audited launch
+  and does not advertise the worker-only Gian tool relay.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,
   SHA-256 and SHA-512, checks that it holds exactly the pinned `antigravity`

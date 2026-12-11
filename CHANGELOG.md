@@ -1,5 +1,13 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.9 candidate - 2026-12-11
+
+- Select Antigravity alone on Catalog 87 while upgrading the pinned managed Antigravity CLI Runtime from agy 1.5.28 to agy 1.5.29 (`1.5.29-4984632496750592`), keeping all other providers unchanged.
+- Guard cold-started `--process-per-session` workers against transient network/TLS timeouts returning incomplete `configOptions`: wait and probe boundedly (and recycle/retry degraded workers when `model` is missing) instead of permanently caching a broken session snapshot, failing cleanly with a retryable error when models remain unavailable.
+- Self-heal live `configOptions` at runtime: adopt background `config_option_update` notifications without dropping hydrated models or downgrading `liveMode`, and perform one bounded live config refresh before rejecting `turn.start` for missing `model` or cold-start omitted `mode: "auto"` while preserving strict validation against genuinely invalid values.
+- Pass an absolute `--gemini-dir` path (with `--app-data-dir` relative to it) when launching isolated `agy` workers, eliminating `must be an absolute path` fallback warnings while preserving keyring OAuth sign-in, native history, and per-session MCP isolation.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Antigravity Proxy 0.1.8 candidate - 2026-12-11
 
 - Select Antigravity alone on Catalog 84. Keep the signed base and its other providers unchanged.

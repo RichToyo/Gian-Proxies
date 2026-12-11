@@ -69,6 +69,19 @@ export function isSupportedAgyModel(value: string, allowClaude = true): boolean 
   return value.startsWith(GEMINI_MODEL_PREFIX) || (allowClaude && value.startsWith('claude-'));
 }
 
+export function hasUsableModelOption(options: readonly SessionConfigOption[], allowClaude = true): boolean {
+  const model = toGianConfigOptions([...options]).find((option) => option.role === 'model');
+  return model !== undefined
+    && Array.isArray(model.choices)
+    && model.choices.some((choice) => typeof choice.value === 'string' && isSupportedAgyModel(choice.value, allowClaude));
+}
+
+export function advertisedModeValues(options: readonly SessionConfigOption[]): string[] {
+  const mode = toGianConfigOptions([...options]).find((option) => option.role === 'approval_mode');
+  if (!mode?.choices) return [];
+  return mode.choices.map((choice) => String(choice.value));
+}
+
 export function restrictLegacyModels(options: SessionConfigOption[]): SessionConfigOption[] {
   return options.map(option => {
     if (option.type !== 'select' || !classify(option.id, option.category ?? undefined).model) return option;

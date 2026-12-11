@@ -36,11 +36,13 @@ export const SUBSCRIPTION_ONLY_AGY_BUILD: QualifiedAgyBuild = Object.freeze({
 
 export const AGY_1527_DIGEST = '55432efe2bd326182fcdba1d7492a31e2e5b10ce8282beee6e3951e25131ffd3';
 export const AGY_1528_DIGEST = 'c3d7830aea80434d3be632b5a8a11e47bb3f765856c2aa010bc4f9f775eebac2';
+export const AGY_1529_DIGEST = '73515a20ad4c9902aabf1bb2198099eaf1d9b5d96b700c96d16dbc166a1093a4';
 
 /** Qualified `agy` builds that support `--process-per-session` with isolated config/app-data dirs. */
 export const AGY_ISOLATED_WORKER_DIGESTS: ReadonlySet<string> = new Set([
   AGY_1527_DIGEST,
   AGY_1528_DIGEST,
+  AGY_1529_DIGEST,
 ]);
 
 export const AGY_SUBSCRIPTION_ONLY_ARGS = Object.freeze([

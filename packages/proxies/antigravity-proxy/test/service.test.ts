@@ -324,6 +324,12 @@ function harness(options?: {
   maxSessions?: number;
   approvalTimeoutMs?: number;
   cancelTimeoutMs?: number;
+  coldStartConfigGuard?: boolean;
+  coldStartModelWaitMs?: number;
+  coldStartModeWaitMs?: number;
+  coldStartPollIntervalMs?: number;
+  coldStartMaxRetries?: number;
+  configRefreshTimeoutMs?: number;
 }): Harness {
   const runtime = new FakeRuntime();
   const events: ServiceEvent[] = [];
@@ -334,6 +340,12 @@ function harness(options?: {
     approvalTimeoutMs: options?.approvalTimeoutMs ?? 40,
     cancelTimeoutMs: options?.cancelTimeoutMs ?? 40,
     ...(options?.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
+    ...(options?.coldStartConfigGuard !== undefined ? { coldStartConfigGuard: options.coldStartConfigGuard } : {}),
+    ...(options?.coldStartModelWaitMs !== undefined ? { coldStartModelWaitMs: options.coldStartModelWaitMs } : {}),
+    ...(options?.coldStartModeWaitMs !== undefined ? { coldStartModeWaitMs: options.coldStartModeWaitMs } : {}),
+    ...(options?.coldStartPollIntervalMs !== undefined ? { coldStartPollIntervalMs: options.coldStartPollIntervalMs } : {}),
+    ...(options?.coldStartMaxRetries !== undefined ? { coldStartMaxRetries: options.coldStartMaxRetries } : {}),
+    ...(options?.configRefreshTimeoutMs !== undefined ? { configRefreshTimeoutMs: options.configRefreshTimeoutMs } : {}),
   });
   service.setEventSink((event) => { events.push(event); });
   return { runtime, service, events };
@@ -2143,5 +2155,208 @@ test('hibernation never parks pinned sessions or running turns and fails closed 
 
   h.runtime.resolvePrompt('native-3');
   await Promise.resolve();
+  await h.service.close();
+});
+
+test('cold-start missing model recovers via live probe before createSession returns', async () => {
+  const h = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    coldStartModelWaitMs: 200,
+    coldStartModeWaitMs: 0,
+    coldStartPollIntervalMs: 10,
+    coldStartMaxRetries: 0,
+  });
+  h.runtime.options = [selectOption('mode', 'mode', 'default', ['default', 'accept-edits', 'auto', 'plan'])];
+  let probes = 0;
+  h.runtime.setConfigOption = async (params) => {
+    h.runtime.configWrites.push(params);
+    probes += 1;
+    if (probes >= 2) {
+      h.runtime.options = configOptions('gemini-3.8-flash-high', 'default');
+    }
+    return { configOptions: structuredClone(h.runtime.options) };
+  };
+  const session = await attach(h, 'cold-model-heal');
+  assert.equal(probes >= 2, true);
+  assert.equal(session.configOptions.some((o) => o.id === 'model'), true);
+  assert.equal(h.runtime.calls.filter((c) => c === 'newSession').length, 1);
+  await h.service.close();
+});
+
+test('cold-start missing model retries with a fresh worker and fails cleanly if network stays down', async () => {
+  const h = harness({
+    allowClaude: true,
+    maxSessions: 2,
+    coldStartConfigGuard: true,
+    coldStartModelWaitMs: 30,
+    coldStartModeWaitMs: 0,
+    coldStartPollIntervalMs: 10,
+    coldStartMaxRetries: 1,
+  });
+  const modeOnly = [selectOption('mode', 'mode', 'default', ['default', 'accept-edits', 'auto', 'plan'])];
+  h.runtime.options = modeOnly;
+  let newCalls = 0;
+  const origNew = h.runtime.newSession.bind(h.runtime);
+  h.runtime.newSession = async (params) => {
+    newCalls += 1;
+    h.runtime.options = newCalls >= 2 ? configOptions('gemini-3.8-flash-high', 'default') : modeOnly;
+    return origNew(params);
+  };
+  const recovered = await attach(h, 'retry-ok');
+  assert.equal(newCalls, 2);
+  assert.equal(recovered.nativeSessionId, 'native-2');
+  assert.equal(recovered.configOptions.some((o) => o.id === 'model'), true);
+  assert.deepEqual(h.runtime.closedSessions, ['native-1']);
+
+  // Network permanently down: never caches degraded session and releases native slots.
+  h.runtime.newSession = async (params) => {
+    h.runtime.options = modeOnly;
+    return origNew(params);
+  };
+  await assert.rejects(
+    () => attach(h, 'retry-fail'),
+    (error: unknown) => {
+      const e = proxy(error);
+      assert.equal(e.domainCode, 'RUNTIME_UNAVAILABLE');
+      assert.equal(e.retryable, true);
+      assert.equal(e.details?.reason, 'cold_start_models_unavailable');
+      return true;
+    },
+  );
+  assert.throws(() => h.service.getSession('retry-fail'), (error: unknown) => proxy(error).domainCode === 'SESSION_NOT_FOUND');
+  // Slot released cleanly: a subsequent healthy session fits within maxSessions=2 alongside retry-ok.
+  h.runtime.newSession = async (params) => {
+    h.runtime.options = configOptions('gemini-3.8-flash-high', 'default');
+    return origNew(params);
+  };
+  const healthy = await attach(h, 'healthy-after-fail');
+  assert.equal(healthy.state, 'idle');
+  await h.service.close();
+});
+
+test('cold-start missing auto mode heals during attach or on demand at turn.start while still rejecting bogus values', async () => {
+  const degradedModes: SessionConfigOption[] = configOptions('gemini-3.8-flash-high', 'default').map((o) => (
+    o.id === 'mode' && o.type === 'select'
+      ? { ...o, options: o.options.filter((c) => 'value' in c && c.value !== 'auto') } as SessionConfigOption
+      : o
+  ));
+  const fullModes = configOptions('gemini-3.8-flash-high', 'default');
+
+  // Case 1: mode 'auto' arrives during createSession grace window via config_option_update.
+  const h1 = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    coldStartModelWaitMs: 50,
+    coldStartModeWaitMs: 200,
+    coldStartPollIntervalMs: 20,
+  });
+  h1.runtime.options = degradedModes;
+  const origNew1 = h1.runtime.newSession.bind(h1.runtime);
+  h1.runtime.newSession = async (params) => {
+    const res = await origNew1(params);
+    setTimeout(() => h1.runtime.emitConfig(res.sessionId, fullModes), 15);
+    return res;
+  };
+  const s1 = await attach(h1, 'mode-heal-attach');
+  const m1 = s1.configOptions.find((o) => o.id === 'mode');
+  assert.ok(m1 && m1.type === 'select');
+  assert.equal(m1.options.some((c) => 'value' in c && c.value === 'auto'), true);
+  await h1.service.close();
+
+  // Case 2: createSession finishes with 3 modes, then later turn.start({ mode: 'auto' })
+  // triggers one bounded probe, adopts 'auto', emits session.changed, and dispatches the turn.
+  const h2 = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    coldStartModelWaitMs: 50,
+    coldStartModeWaitMs: 0,
+    coldStartPollIntervalMs: 10,
+  });
+  h2.runtime.options = degradedModes;
+  const s2 = await attach(h2, 'mode-heal-turn');
+  const m2 = s2.configOptions.find((o) => o.id === 'mode');
+  assert.ok(m2 && m2.type === 'select');
+  assert.equal(m2.options.some((c) => 'value' in c && c.value === 'auto'), false);
+  // Bogus mode is rejected immediately without probing.
+  await assert.rejects(
+    h2.service.startTurn({ sessionId: 'mode-heal-turn', turnId: 'bogus', prompt: prompt('no'), config: { mode: 'bogus' } }),
+    (error: unknown) => proxy(error).domainCode === 'CONFIG_VALUE_INVALID',
+  );
+  assert.equal(h2.runtime.configWrites.length, 0);
+
+  // Now experiments finish in worker; setConfigOption probe returns fullModes.
+  const origSet = h2.runtime.setConfigOption.bind(h2.runtime);
+  h2.runtime.setConfigOption = async (params) => {
+    h2.runtime.options = fullModes.map((o) => (
+      o.id === params.configId && o.type === 'select' ? { ...o, currentValue: params.value } : o
+    ));
+    return origSet(params);
+  };
+  await h2.service.startTurn({
+    sessionId: 'mode-heal-turn',
+    turnId: 'auto-turn',
+    prompt: prompt('run in auto'),
+    config: { mode: 'auto' },
+  });
+  assert.equal(h2.runtime.prompts.length, 1);
+  assert.equal(h2.runtime.configWrites.some((w) => w.configId === 'mode' && w.value === 'auto'), true);
+  h2.runtime.resolvePrompt(s2.nativeSessionId);
+  await Promise.resolve();
+  await h2.service.close();
+});
+
+test('background config_option_update self-heals a live session and partial updates never drop hydrated models', async () => {
+  const h = harness({ allowClaude: true, coldStartConfigGuard: false });
+  const modeOnly = [selectOption('mode', 'mode', 'default', ['default', 'accept-edits', 'plan'])];
+  h.runtime.options = modeOnly;
+  const s = await attach(h, 'live-heal');
+  assert.equal(s.configOptions.some((o) => o.id === 'model'), false);
+
+  // Worker later pushes full config_option_update -> session heals and emits session.changed.
+  const beforeChanges = countKind(h.events, 'session.changed');
+  h.runtime.emitConfig(s.nativeSessionId, configOptions('gemini-3.8-flash-high', 'default'));
+  assert.equal(countKind(h.events, 'session.changed'), beforeChanges + 1);
+  assert.equal(h.service.getSession('live-heal').configOptions.some((o) => o.id === 'model'), true);
+
+  // A subsequent partial update containing only mode updates mode without dropping model.
+  h.runtime.emitConfig(s.nativeSessionId, [selectOption('mode', 'mode', 'auto', ['default', 'accept-edits', 'auto', 'plan'])]);
+  const afterPartial = h.service.getSession('live-heal').configOptions;
+  assert.equal(afterPartial.some((o) => o.id === 'model'), true);
+  assert.equal(afterPartial.find((o) => o.id === 'mode' && o.type === 'select')?.currentValue, 'auto');
+  await h.service.close();
+});
+
+test('cold-start missing model with mcpServers recycles the degraded worker immediately so MCP tools preload cleanly', async () => {
+  const h = harness({
+    allowClaude: true,
+    coldStartConfigGuard: true,
+    coldStartModelWaitMs: 200,
+    coldStartModeWaitMs: 0,
+    coldStartPollIntervalMs: 10,
+    coldStartMaxRetries: 1,
+  });
+  const modeOnly = [selectOption('mode', 'mode', 'default', ['default', 'accept-edits', 'auto', 'plan'])];
+  let resumeCalls = 0;
+  h.runtime.resumeSession = async (params) => {
+    h.runtime.resumeRequests.push(structuredClone(params));
+    h.runtime.calls.push('resumeSession');
+    resumeCalls += 1;
+    return {
+      configOptions: resumeCalls === 1
+        ? structuredClone(modeOnly)
+        : configOptions('gemini-3.8-flash-high', 'default'),
+    };
+  };
+  const mcp = [{ name: 'gian', command: '/bin/echo', args: ['relay'], env: [] }];
+  const s = await attach(h, 'mcp-cold-resume', {
+    nativeSessionId: 'native-mcp-1',
+    resumeMode: 'resume',
+    mcpServers: mcp,
+  });
+  assert.equal(resumeCalls, 2);
+  assert.deepEqual(h.runtime.closedSessions, ['native-mcp-1']);
+  assert.equal(h.runtime.configWrites.length, 0, 'recycled degraded MCP worker before polling');
+  assert.equal(s.configOptions.some((o) => o.id === 'model'), true);
   await h.service.close();
 });

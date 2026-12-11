@@ -102,6 +102,13 @@ export class AntigravityLaneRouter implements AntigravityService {
     return this.routed(sessionId).service.getSession(sessionId);
   }
 
+  refreshSessionConfig(sessionId: string): Promise<ServiceSession> {
+    const service = this.routed(sessionId).service;
+    return service.refreshSessionConfig
+      ? service.refreshSessionConfig(sessionId)
+      : Promise.resolve(service.getSession(sessionId));
+  }
+
   startTurn(params: StartServiceTurn): Promise<{ turnId: string }> {
     return this.routed(params.sessionId).service.startTurn(params);
   }
