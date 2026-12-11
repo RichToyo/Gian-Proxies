@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "kimi",
-  "currentVersion": "0.5.5",
+  "currentVersion": "0.5.6",
   "entries": [
+    {
+      "version": "0.5.6",
+      "firstPublishedAt": "2026-12-10T18:48:53Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-kimi-v0.5.6",
+          "publishedAt": "2026-12-10T18:48:53Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.6",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz",
+            "sha256": "b35d529e69215a861052190c65fed0391bd7ba3dfe7526bbb9bac86bbcf98230",
+            "size": 238094
+          },
+          "runtimeDeclaration": {
+            "id": "kimi",
+            "versions": [
+              "2.10.0"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Give bots and their Workers Gian tools: their conversations run on a per-session kimi acp lane that gives each conversation only its own Gian tool server, and a conversation whose tools do not connect fails to start instead of running without them. That lane has no rename, fork, Side Chat, history replay or skills, and a steered message is sent when Kimi's current reply ends. Conversations without Gian tools stay on kimi web, unchanged. Upgrade the managed Kimi Code Runtime from 2.9.1 to 2.10.0 with pinned archive bytes; add 2.10.0 to SUPPORTED_KIMI_VERSIONS. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.6",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-kimi-v0.5.6/packages/proxies/kimi-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.5.5",
       "firstPublishedAt": "2026-12-09T19:59:08Z",

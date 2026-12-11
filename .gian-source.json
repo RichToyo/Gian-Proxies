@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "22cc4d745f152036c4509f40891d147c28839df0",
+  "sourceCommit": "e34c12050b4a23ee343e49bac67e87a7837ffe74",
   "workingTree": false,
   "externalPackages": [
     {
@@ -416,7 +416,7 @@
     {
       "source": "catalog/proxy-information/evidence/current-combinations.json",
       "path": "catalog/proxy-information/evidence/current-combinations.json",
-      "sha256": "50d2d27663e77acd77e6ff58a3f813518a5e92b57f8b14517ba06f6535e32b5a"
+      "sha256": "3908e408fee941cfadae1fc5a32f38dc7345176860a628531fe889d9764174f7"
     },
     {
       "source": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -426,12 +426,12 @@
     {
       "source": "catalog/proxy-information/evidence/manifests.json",
       "path": "catalog/proxy-information/evidence/manifests.json",
-      "sha256": "9c93316398b39b3596c970050a461a36df016b6c5cf049a9aa7d7092e9057e7c"
+      "sha256": "78582d7ee54e8a864c61ac03c93960a718fadb631dbd6616204b334bce5104b9"
     },
     {
       "source": "catalog/proxy-information/evidence/releases.json",
       "path": "catalog/proxy-information/evidence/releases.json",
-      "sha256": "86021b0d3e80d4baa55d869241ad3a688037795aea77aa360ab2051688ff4720"
+      "sha256": "495820b49440bd74eef2e36f35942640d39f95b30d383feb0bc48861b297533c"
     },
     {
       "source": "catalog/proxy-information/grok/basic.md",
@@ -481,17 +481,17 @@
     {
       "source": "catalog/proxy-information/kimi/changelog.json",
       "path": "catalog/proxy-information/kimi/changelog.json",
-      "sha256": "161e175a558cd7397ab80f90070e317fedacafd3c9c14deb33a36ae1ae79d83e"
+      "sha256": "473b8b3802a2a0a9bf2697dbaae88faf0be54137a9ac3465196c1e834455bd1d"
     },
     {
       "source": "catalog/proxy-information/kimi/changelog.md",
       "path": "catalog/proxy-information/kimi/changelog.md",
-      "sha256": "1b9275194ffb539280db038c6b1303afc61f998d6183bee24a940a915be0bcfa"
+      "sha256": "80d23e720b115ab902c7c1e7ec9eb9ae48f66f3ad15db912b67d1264b2979e1a"
     },
     {
       "source": "catalog/proxy-information/kimi/tutorial.md",
       "path": "catalog/proxy-information/kimi/tutorial.md",
-      "sha256": "2fe5613923e8224be1e386449b9a0f5d6c97a0c93a03d8f14e37964a8e5d245b"
+      "sha256": "16ae235c745fc81711f5bdd233cfddf395bb515ddeff9b0d1656c288ebea81b6"
     },
     {
       "source": "catalog/proxy-information/localizations.json",
@@ -506,7 +506,7 @@
     {
       "source": "catalog/proxy-information/project.test.mjs",
       "path": "catalog/proxy-information/project.test.mjs",
-      "sha256": "92fddabba28eb60a5d23bd659941d0598994fc741cd19ec286821c032d9b8b70"
+      "sha256": "2f1316668defb74a8da9a0f2b9b86f0bf062e64cd7678cd2e6e4e507b317e333"
     },
     {
       "source": "catalog/proxy-information/validate.mjs",
@@ -561,7 +561,7 @@
     {
       "source": "delivery/proxies/release-selection.json",
       "path": "release-selection.json",
-      "sha256": "f1100febbbb250f383e2274d90e5e70a20fcd576f7614084c5e144edfa7f2386"
+      "sha256": "2e13a8260f05347a81ae3d035b10e56d423b62b633420865f116d3324bbffa22"
     },
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.mjs",
@@ -571,7 +571,7 @@
     {
       "source": "delivery/proxies/scripts/catalog-docs-policy.test.mjs",
       "path": "scripts/catalog-docs-policy.test.mjs",
-      "sha256": "fe60c952fca4543322f0949ef3fa091f69db926adb97d6e57b4dda76b5cf1e2e"
+      "sha256": "7dbb8d6d951799389d501c1fae5e70441b290b86fb0b02c872b75a748854631a"
     },
     {
       "source": "delivery/proxies/scripts/dsh-hosted-smoke.mjs",
@@ -596,7 +596,7 @@
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
       "path": "scripts/runtime-qualification.test.mjs",
-      "sha256": "27f402a89843fd9dba8d734119b12e54161f8c799f4602f49daf84828432c8b3"
+      "sha256": "c51ec0f7e6d12931c4a67c7571f10dd824f33474d9cd3519ba4c681aa086fad5"
     },
     {
       "source": "delivery/proxies/scripts/verify-source.mjs",
@@ -3968,7 +3968,7 @@
     {
       "path": "catalog/proxy-information/evidence/current-combinations.json",
       "mode": 420,
-      "sha256": "50d2d27663e77acd77e6ff58a3f813518a5e92b57f8b14517ba06f6535e32b5a"
+      "sha256": "3908e408fee941cfadae1fc5a32f38dc7345176860a628531fe889d9764174f7"
     },
     {
       "path": "catalog/proxy-information/evidence/dsh-bridge-versions.json",
@@ -3978,7 +3978,7 @@
     {
       "path": "catalog/proxy-information/evidence/manifests.json",
       "mode": 420,
-      "sha256": "9c93316398b39b3596c970050a461a36df016b6c5cf049a9aa7d7092e9057e7c"
+      "sha256": "78582d7ee54e8a864c61ac03c93960a718fadb631dbd6616204b334bce5104b9"
     },
     {
       "path": "catalog/proxy-information/evidence/README.md",
@@ -3988,7 +3988,7 @@
     {
       "path": "catalog/proxy-information/evidence/releases.json",
       "mode": 420,
-      "sha256": "86021b0d3e80d4baa55d869241ad3a688037795aea77aa360ab2051688ff4720"
+      "sha256": "495820b49440bd74eef2e36f35942640d39f95b30d383feb0bc48861b297533c"
     },
     {
       "path": "catalog/proxy-information/grok/basic.md",
@@ -4038,17 +4038,17 @@
     {
       "path": "catalog/proxy-information/kimi/changelog.json",
       "mode": 420,
-      "sha256": "161e175a558cd7397ab80f90070e317fedacafd3c9c14deb33a36ae1ae79d83e"
+      "sha256": "473b8b3802a2a0a9bf2697dbaae88faf0be54137a9ac3465196c1e834455bd1d"
     },
     {
       "path": "catalog/proxy-information/kimi/changelog.md",
       "mode": 420,
-      "sha256": "1b9275194ffb539280db038c6b1303afc61f998d6183bee24a940a915be0bcfa"
+      "sha256": "80d23e720b115ab902c7c1e7ec9eb9ae48f66f3ad15db912b67d1264b2979e1a"
     },
     {
       "path": "catalog/proxy-information/kimi/tutorial.md",
       "mode": 420,
-      "sha256": "2fe5613923e8224be1e386449b9a0f5d6c97a0c93a03d8f14e37964a8e5d245b"
+      "sha256": "16ae235c745fc81711f5bdd233cfddf395bb515ddeff9b0d1656c288ebea81b6"
     },
     {
       "path": "catalog/proxy-information/localizations.json",
@@ -4063,7 +4063,7 @@
     {
       "path": "catalog/proxy-information/project.test.mjs",
       "mode": 420,
-      "sha256": "92fddabba28eb60a5d23bd659941d0598994fc741cd19ec286821c032d9b8b70"
+      "sha256": "2f1316668defb74a8da9a0f2b9b86f0bf062e64cd7678cd2e6e4e507b317e333"
     },
     {
       "path": "catalog/proxy-information/README.md",
@@ -6933,7 +6933,7 @@
     {
       "path": "release-selection.json",
       "mode": 420,
-      "sha256": "f1100febbbb250f383e2274d90e5e70a20fcd576f7614084c5e144edfa7f2386"
+      "sha256": "2e13a8260f05347a81ae3d035b10e56d423b62b633420865f116d3324bbffa22"
     },
     {
       "path": "runtimes/deepseek-harness/package-lock.json",
@@ -6983,7 +6983,7 @@
     {
       "path": "scripts/catalog-docs-policy.test.mjs",
       "mode": 420,
-      "sha256": "fe60c952fca4543322f0949ef3fa091f69db926adb97d6e57b4dda76b5cf1e2e"
+      "sha256": "7dbb8d6d951799389d501c1fae5e70441b290b86fb0b02c872b75a748854631a"
     },
     {
       "path": "scripts/check-node.cjs",
@@ -7048,7 +7048,7 @@
     {
       "path": "scripts/runtime-qualification.test.mjs",
       "mode": 420,
-      "sha256": "27f402a89843fd9dba8d734119b12e54161f8c799f4602f49daf84828432c8b3"
+      "sha256": "c51ec0f7e6d12931c4a67c7571f10dd824f33474d9cd3519ba4c681aa086fad5"
     },
     {
       "path": "scripts/stage-official-catalog-release.mjs",

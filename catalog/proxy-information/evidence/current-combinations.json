@@ -1,6 +1,6 @@
 {
-  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.86.0",
-  "sequence": 86,
+  "catalog": "https://github.com/RichToyo/Gian-Proxies/releases/tag/catalog-v1.87.0",
+  "sequence": 87,
   "sourceId": "gian-official",
   "plugins": [
     {
@@ -60,27 +60,27 @@
     {
       "id": "kimi",
       "displayName": "Kimi Code",
-      "version": "0.5.5",
+      "version": "0.5.6",
       "protocolRange": ">=2.2 <3.0",
       "processScope": "shared",
       "combination": {
         "certificate": {
-          "id": "proxies-2a68e2772b5a6d6aed12e8ef80fea7523115a2d0-48376175538-2",
-          "sha256": "9ba7cbf02b224fbd44286fe4c9d56c6f0c21d4b84ed628c5e5057e83c456e482"
+          "id": "proxies-bce68088a92748662ffa19841c8fa69294f0cf78-48612684807-1",
+          "sha256": "a4a8b30d278ea4681cdfcb36c31fdf9e1636a7c4272ada77285154147c81f6b4"
         },
         "companions": [],
-        "generationId": "kimi-0.5.5-runtime-2.9.1",
+        "generationId": "kimi-0.5.6-runtime-2.10.0",
         "runtime": {
-          "asset": {
-            "sha256": "9bbcf6f9d5fe80e4d6bb7ef604c7a14105b03ed1bf6523b10742fc6b57d526dd",
-            "size": 61984147,
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.5/kimi-2.9.1-darwin-arm64.tar.gz"
-          },
-          "entryRelativePath": "kimi",
-          "format": "tar.gz",
           "kind": "native-binary",
           "runtimeId": "kimi",
-          "version": "2.9.1"
+          "version": "2.10.0",
+          "asset": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/kimi-2.10.0-darwin-arm64.tar.gz",
+            "sha256": "3c5d31938b702faf6744a9954faf5cb13fc1997c37a1b343733aa0f946ca33e4",
+            "size": 61719224
+          },
+          "format": "tar.gz",
+          "entryRelativePath": "kimi"
         }
       }
     },
@@ -179,16 +179,16 @@
         "companions": [],
         "generationId": "antigravity-0.1.8-runtime-1.5.28",
         "runtime": {
+          "asset": {
+            "sha256": "8146980013e86eed33ec0ab876abfa45b4b70bb3855f0ed7996b33e8ab82a98c",
+            "size": 93144385,
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-runtime-antigravity-1.5.28-darwin-arm64.tar.gz"
+          },
+          "entryRelativePath": "agy",
+          "format": "tar.gz",
           "kind": "native-binary",
           "runtimeId": "antigravity-acp",
-          "version": "1.5.28",
-          "asset": {
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-runtime-antigravity-1.5.28-darwin-arm64.tar.gz",
-            "sha256": "8146980013e86eed33ec0ab876abfa45b4b70bb3855f0ed7996b33e8ab82a98c",
-            "size": 93144385
-          },
-          "format": "tar.gz",
-          "entryRelativePath": "agy"
+          "version": "1.5.28"
         }
       }
     }

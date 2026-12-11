@@ -4293,5 +4293,30 @@
     "process": {
       "scope": "shared"
     }
+  },
+  {
+    "tag": "proxy-kimi-v0.5.6",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.6",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "kimi",
+    "pluginVersion": "0.5.6",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "kimi",
+      "displayName": "Kimi Code",
+      "verifiedVersions": [
+        "2.10.0"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
   }
 ]

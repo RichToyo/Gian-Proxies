@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-11T02:49:23.591Z",
+  "capturedAt": "2026-12-11T03:11:22.913Z",
   "repositories": [
     "RichLogic/Gian",
     "RichLogic/Gian-Proxies"
@@ -5739,6 +5739,44 @@
           "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.8/gian-runtime-antigravity-1.5.28-darwin-arm64.tar.gz",
           "size": 93144385,
           "digest": "sha256:8146980013e86eed33ec0ab876abfa45b4b70bb3855f0ed7996b33e8ab82a98c"
+        }
+      ]
+    },
+    {
+      "tag": "proxy-kimi-v0.5.6",
+      "date": "2026-12-10T18:48:53Z",
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.5.6",
+      "body": "Independent Proxy 0.5.6. Exact hosted artifacts from proxies-bce68088a92748662ffa19841c8fa69294f0cf78-48612684807-1. DSH includes its Bridge. ZCode includes a managed CLI Runtime built from its pinned upstream Git commit. No App or real-provider acceptance is claimed.",
+      "assets": [
+        {
+          "name": "certificate.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/certificate.json",
+          "size": 4107,
+          "digest": "sha256:a4a8b30d278ea4681cdfcb36c31fdf9e1636a7c4272ada77285154147c81f6b4"
+        },
+        {
+          "name": "gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz",
+          "size": 238094,
+          "digest": "sha256:b35d529e69215a861052190c65fed0391bd7ba3dfe7526bbb9bac86bbcf98230"
+        },
+        {
+          "name": "gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.manifest.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.manifest.json",
+          "size": 789,
+          "digest": "sha256:021a3122d9d1499e697534c77e3123841dde64dd77b81bb4a3aa7c09e50a0cc6"
+        },
+        {
+          "name": "gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.sha256",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/gian-proxy-kimi-0.5.6-darwin-arm64.tar.gz.sha256",
+          "size": 108,
+          "digest": "sha256:9621a3687993fe846818a271435e19ef076d0b38ce0edf4179c832e547b8d7a7"
+        },
+        {
+          "name": "kimi-2.10.0-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/kimi-2.10.0-darwin-arm64.tar.gz",
+          "size": 61719224,
+          "digest": "sha256:3c5d31938b702faf6744a9954faf5cb13fc1997c37a1b343733aa0f946ca33e4"
         }
       ]
     }
