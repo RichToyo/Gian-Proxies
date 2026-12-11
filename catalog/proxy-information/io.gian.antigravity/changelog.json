@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "io.gian.antigravity",
-  "currentVersion": "0.1.8",
+  "currentVersion": "0.1.9",
   "entries": [
+    {
+      "version": "0.1.9",
+      "firstPublishedAt": "2026-12-11T13:21:31Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-antigravity-v0.1.9",
+          "publishedAt": "2026-12-11T13:21:31Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.9",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "dbb70752d4291688f708ac5da9f343b10e463c83547400dae7370a1d45feeacb",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz",
+            "sha256": "5450b4f5eaf0854b6ff83c5dc09851e58d31bb0f6ceca60bad43c834610d8097",
+            "size": 229369
+          },
+          "runtimeDeclaration": {
+            "id": "antigravity-acp",
+            "versions": [
+              "1.5.29"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Upgrade the managed Antigravity CLI Runtime from agy 1.5.28 to 1.5.29 with pinned archive bytes, isolated per-session workers, and private MCP discovery. Guard cold-started per-session workers against transient network/TLS timeouts returning incomplete configOptions with bounded hydration/retry and self-healing live config_option_update handling, and pass an absolute --gemini-dir path for isolated workers to eliminate path fallback warnings while preserving keyring OAuth sign-in, native history, and MCP isolation. Retain advertised Gemini and Claude models and Thinking levels, the three permission options (Terminal sandbox, Tool permission, Files outside the project), never-ask bot lanes, Side Chat relay approval, and 32-session LRU idle hibernation. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.9",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.9/packages/proxies/antigravity-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.1.8",
       "firstPublishedAt": "2026-12-11T02:43:30Z",

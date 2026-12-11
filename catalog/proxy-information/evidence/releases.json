@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-11T03:11:22.913Z",
+  "capturedAt": "2026-12-11T15:01:45.280Z",
   "repositories": [
     "RichLogic/Gian",
     "RichLogic/Gian-Proxies"
@@ -5777,6 +5777,44 @@
           "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.5.6/kimi-2.10.0-darwin-arm64.tar.gz",
           "size": 61719224,
           "digest": "sha256:3c5d31938b702faf6744a9954faf5cb13fc1997c37a1b343733aa0f946ca33e4"
+        }
+      ]
+    },
+    {
+      "tag": "proxy-antigravity-v0.1.9",
+      "date": "2026-12-11T13:21:31Z",
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.9",
+      "body": "Independent Proxy 0.1.9. Exact hosted artifacts from proxies-bd5c7be4c36253de66e54c6ed1bb625d476187ac-48790170249-1. DSH includes its Bridge. ZCode includes a managed CLI Runtime built from its pinned upstream Git commit. No App or real-provider acceptance is claimed.",
+      "assets": [
+        {
+          "name": "certificate.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/certificate.json",
+          "size": 4062,
+          "digest": "sha256:c820fc965353018704948a24a4223b4ed9ba384d2cf81fbb85b9c033f7b60682"
+        },
+        {
+          "name": "gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz",
+          "size": 229369,
+          "digest": "sha256:5450b4f5eaf0854b6ff83c5dc09851e58d31bb0f6ceca60bad43c834610d8097"
+        },
+        {
+          "name": "gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz.manifest.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz.manifest.json",
+          "size": 640,
+          "digest": "sha256:dbb70752d4291688f708ac5da9f343b10e463c83547400dae7370a1d45feeacb"
+        },
+        {
+          "name": "gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz.sha256",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-proxy-antigravity-0.1.9-darwin-arm64.tar.gz.sha256",
+          "size": 115,
+          "digest": "sha256:a0e61364d1f9ea2334ea9fb2e118caece734ab747f5a7cc5de6476295b03301f"
+        },
+        {
+          "name": "gian-runtime-antigravity-1.5.29-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.9/gian-runtime-antigravity-1.5.29-darwin-arm64.tar.gz",
+          "size": 97118472,
+          "digest": "sha256:1089e13cac8183d00798b19531d5884ee0c6fac0e09e7a328dd4d1b755e7649c"
         }
       ]
     }
