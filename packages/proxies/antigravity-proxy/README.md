@@ -138,7 +138,7 @@ Provider approvals (each Gian tool call is allowed once, see below), or enable
 arbitrary MCP commands. Unqualified runtimes without native HTTP support
 remain unsupported.
 
-For 1.5.27, 1.5.28, and 1.5.29 the Proxy uses agy's per-session workers and private Gemini
+For 1.5.27, 1.5.28, 1.5.29, and 1.5.30 the Proxy uses agy's per-session workers and private Gemini
 configuration for MCP discovery, while preserving account sign-in, native
 history and permission profiles. agy uses bare MCP names and writes schemas
 by server name. Each attachment has a distinct cache key. The relay lists
@@ -202,7 +202,7 @@ request carries only an admitted bearer on the Host path; and that closing
 retires every channel.
 
 For a deliberately fenced local evaluation, `GIAN_AGY_SUBSCRIPTION_ONLY=1`
-requires an exact billing-qualified binary (1.5.20 archive, 1.5.27, 1.5.28, or 1.5.29) and
+requires an exact billing-qualified binary (1.5.20 archive, 1.5.27, 1.5.28, 1.5.29, or 1.5.30) and
 launches ACP with its transient
 `useG1Credits: false` setting. Alternate API/Vertex credentials are rejected;
 the existing global billing setting is not changed.
@@ -370,8 +370,11 @@ HOME, with a scripted model gateway):
   both `session/close` and `session/resume`. Candidate 0.1.9 upgrades the
   managed Runtime to agy 1.5.29 (`1.5.29-4984632496750592`), guards cold-start
   `configOptions` hydration and live `config_option_update` self-healing, and
-  passes an absolute `--gemini-dir` path for isolated workers. The
-  1.5.27/1.5.28/1.5.29 subscription-only evaluation retains its audited launch
+  passes an absolute `--gemini-dir` path for isolated workers. Proxy 0.1.10
+  (Catalog 89) bounds `session.create`, prevents orphan `CONFLICT` wedges, and
+  hardens cold catalog queries on agy 1.5.29. Proxy 0.1.11 upgrades the managed
+  Runtime to agy 1.5.30 (`1.5.30-6546581994995712`). The
+  1.5.27/1.5.28/1.5.29/1.5.30 subscription-only evaluation retains its audited launch
   and does not advertise the worker-only Gian tool relay.
   `scripts/build-antigravity-runtime.mjs` pins Google's darwin-arm64 release
   archive (the one the official installer's release manifest names) by size,

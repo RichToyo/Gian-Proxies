@@ -1,5 +1,12 @@
 # Gian Proxies Changelog
 
+## Antigravity Proxy 0.1.11 candidate - 2026-12-13
+
+- **Antigravity Proxy 0.1.11 candidate**: Upgrade managed Antigravity CLI Runtime from `agy 1.5.29` to official `agy 1.5.30` (`1.5.30-6546581994995712`, source SHA-256 `c211043d…`, binary SHA-256 `7cd27f5a…`, packed archive SHA-256 `5e80a665…`, 97811780 bytes) and add `1.5.30` to `qualified-agy.json` and `AGY_ISOLATED_WORKER_DIGESTS`. No Proxy code change; bounded `session.create`, orphan `CONFLICT` recovery, cold catalog hardening, isolated per-session workers, private MCP discovery, and Gian tools relay remain unchanged.
+- Release selection (`antigravity` on signed RichToyo Catalog 91) and selection tests; versions in package, manifest, Catalog entry/sidecar, dev-runtime-coordinates, Antigravity Runtime source pin, capture evidence notes/tests, delivery README/CHANGELOG, and Antigravity setup/overview/troubleshooting docs.
+- Claude, Codex, DeepSeek Harness, Grok, Kimi and ZCode are unchanged.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Runtime CLI refresh batch - 2026-12-12
 
 - **Claude Proxy 0.4.6 candidate**: Upgrade managed Claude Code Runtime from `2.1.341` to official `2.1.346` (`65f4f3b6…`, 319535184 bytes). No Proxy code change; background-task lifecycle handling, streaming-input mode, native control requests, and `turn.steer` remain unchanged.

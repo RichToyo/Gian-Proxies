@@ -66,28 +66,28 @@ test('the pinned agy is qualified for the Gian tool relay', () => {
   assert.match(pinned[0].acpVersion, /^\d+\.\d+\.\d+$/);
 });
 
-test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.29 archive', () => {
+test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.30 archive', () => {
   assert.equal(antigravityRuntimeSource.schemaVersion, 1);
   assert.equal(antigravityRuntimeSource.kind, 'antigravity-cli');
   assert.equal(antigravityRuntimeSource.provider, 'antigravity');
   assert.equal(antigravityRuntimeSource.pluginId, 'io.gian.antigravity');
   assert.equal(antigravityRuntimeSource.runtimeId, 'antigravity-acp');
-  assert.equal(antigravityRuntimeSource.version, '1.5.29');
+  assert.equal(antigravityRuntimeSource.version, '1.5.30');
   assert.equal(antigravityRuntimeSource.platform, 'darwin-arm64');
   assert.equal(antigravityRuntimeSource.upstreamPlatform, 'darwin_arm64');
   assert.equal(antigravityRuntimeSource.format, 'tar.gz');
   assert.equal(antigravityRuntimeSource.entryRelativePath, 'agy');
   assert.equal(antigravityRuntimeSource.entryMode, 0o755);
   assert.equal(antigravityRuntimeSource.sourceUrl,
-    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/darwin-arm/cli_mac_arm64.tar.gz');
+    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/darwin-arm/cli_mac_arm64.tar.gz');
   assert.equal(antigravityRuntimeSource.sourceSha256,
-    '66fd36a9d337ab7328d1c5fc617724c2bc1e4cd42918c4cb59dcaa8e4c26e664');
-  assert.match(antigravityRuntimeSource.sourceSha512, /^262f2eaadd97abf2[a-f0-9]{112}$/);
-  assert.equal(antigravityRuntimeSource.sourceSize, 97139070);
+    'c211043dbfdc7883dd93be668cddb0677fb95ddfeaeb5a14a732016c8755bb5e');
+  assert.match(antigravityRuntimeSource.sourceSha512, /^e6fcb2c45c73fb38[a-f0-9]{112}$/);
+  assert.equal(antigravityRuntimeSource.sourceSize, 97826582);
   assert.equal(antigravityRuntimeSource.sourceMember, 'antigravity');
   assert.equal(antigravityRuntimeSource.binarySha256,
-    '73515a20ad4c9902aabf1bb2198099eaf1d9b5d96b700c96d16dbc166a1093a4');
-  assert.equal(antigravityRuntimeSource.binarySize, 275538896);
+    '7cd27f5a70f4ac8987f71f63bd46cea9be4eb02eb7782495dce665c7b37adc11');
+  assert.equal(antigravityRuntimeSource.binarySize, 278092704);
   assert.equal(Object.hasOwn(antigravityRuntimeSource, 'publish'), false);
 });
 
@@ -185,9 +185,9 @@ test('an archive other than the pinned official archive is rejected before packi
     archivePath: sameSize,
   }), error => {
     assert.match(error.message, /"stage":"file-integrity"/);
-    assert.match(error.message, /"actualSize":97139070/);
+    assert.match(error.message, /"actualSize":97826582/);
     assert.match(error.message, /"actualSha256":"[a-f0-9]{64}"/);
-    assert.match(error.message, /"expectedSha256":"66fd36a9/);
+    assert.match(error.message, /"expectedSha256":"c211043d/);
     return true;
   });
 });
@@ -200,7 +200,7 @@ test('download requests identity bytes and distinguishes HTTP, encoding, declare
     { name: 'no-body', response: () => new Response(null), error: /download failed \(200\)/ },
     { name: 'encoded', response: () => new Response('private response body', { headers: { 'content-encoding': 'gzip', 'content-length': '111404059' } }), error: /"stage":"content-encoding".*"declaredSize":111404059/ },
     { name: 'declared', response: () => new Response('private response body', { headers: { 'content-length': '111404059' } }), error: /"stage":"content-length".*"declaredSize":111404059/ },
-    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":97139070,"actualSize":3/ },
+    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":97826582,"actualSize":3/ },
     { name: 'unknown-length', response: () => new Response('tgz'), error: /"stage":"download-size".*"declaredSize":null,"actualSize":3/ },
   ];
   for (const fixture of cases) {
