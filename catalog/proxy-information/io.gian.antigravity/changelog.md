@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.1.10**, Runtime **1.5.29**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.1.11**, Runtime **1.5.30**. These are distribution targets, not this machine's installed state.
+
+## 0.1.11
+
+First published: 2026-12-12T18:19:41Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.11): 2026-12-12T18:19:41Z.
+- CLI: 1.5.30 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Upgrade the managed Antigravity CLI Runtime from agy 1.5.29 to official agy 1.5.30 with pinned archive bytes, isolated per-session workers, and private MCP discovery. Retain bounded session.create within the host timeout budget, clean orphan worker recovery without false CONFLICT errors, hardened catalog.resolve stale-cache fallback, advertised Gemini and Claude models and Thinking levels, the three permission options (Terminal sandbox, Tool permission, Files outside the project), never-ask bot lanes, Side Chat relay approval, and 32-session LRU idle hibernation. Use Proxy Protocol SDK 1.0.5. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.11) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.1.11/packages/proxies/antigravity-proxy/README.md)
 
 ## 0.1.10
 
