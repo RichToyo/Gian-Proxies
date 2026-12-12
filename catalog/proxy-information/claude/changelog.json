@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "claude",
-  "currentVersion": "0.4.5",
+  "currentVersion": "0.4.6",
   "entries": [
+    {
+      "version": "0.4.6",
+      "firstPublishedAt": "2026-12-12T06:18:00Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-claude-v0.4.6",
+          "publishedAt": "2026-12-12T06:18:00Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.4.6",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/gian-proxy-claude-0.4.6-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "fd65eacc3bb37d9c3e5acbd17f2cb6cfe21be6f2caa09ae6ceab833858024bc5",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/gian-proxy-claude-0.4.6-darwin-arm64.tar.gz",
+            "sha256": "176a1bf9d06310bde97a9d2631f4a1eb03c5e430cd9b377a20796f568b919595",
+            "size": 279734
+          },
+          "runtimeDeclaration": {
+            "id": "claude",
+            "versions": [
+              "2.1.346"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Upgrade the managed Claude Code Runtime from 2.1.341 to 2.1.346 with independently verified official binary bytes. Retain background-task lifecycle handling, streaming-input mode, native control requests, and turn.steer. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.4.6",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-claude-v0.4.6/packages/proxies/cc-proxy/src/protocol/v2-adapter.ts"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.5",
       "firstPublishedAt": "2026-12-09T19:58:39Z",

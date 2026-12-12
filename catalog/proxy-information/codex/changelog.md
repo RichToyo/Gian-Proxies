@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.4**, Runtime **0.177.1**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.4.5**, Runtime **0.177.3**. These are distribution targets, not this machine's installed state.
+
+## 0.4.5
+
+First published: 2026-12-12T06:18:04Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.4.5): 2026-12-12T06:18:04Z.
+- CLI: 0.177.3 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Upgrade the managed Codex Runtime from 0.177.1 to official 0.177.3 with pinned archive bytes. Retain per-session lanes, bounded interrupts, CODEX_HOME mapping, and read-only ChatGPT subscription quota inspection. Use Proxy Protocol SDK 1.0.5 and the shared proxy-kit wire server. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.4.5) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-codex-v0.4.5/packages/proxies/codex-proxy/README.md)
 
 ## 0.4.4
 

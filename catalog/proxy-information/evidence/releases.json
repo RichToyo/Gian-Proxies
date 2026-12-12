@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-12T05:03:17.626Z",
+  "capturedAt": "2026-12-12T06:40:50.264Z",
   "repositories": [
     "RichLogic/Gian",
     "RichLogic/Gian-Proxies"
@@ -5885,6 +5885,76 @@
           "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.4.4/gian-proxy-codex-0.4.4-darwin-arm64.tar.gz.sha256",
           "size": 109,
           "digest": "sha256:0780c787b806fd39322ca6c3fd2fe8d2eaed3e55f0c8bb20e170557db619ee7e"
+        }
+      ]
+    },
+    {
+      "tag": "proxy-claude-v0.4.6",
+      "date": "2026-12-12T06:18:00Z",
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.4.6",
+      "body": "Independent Proxy 0.4.6. Exact hosted artifacts from proxies-e815108348837c5e569690e4798b92a6efbd0e9d-48940018583-1. DSH includes its Bridge. ZCode includes a managed CLI Runtime built from its pinned upstream Git commit. No App or real-provider acceptance is claimed.",
+      "assets": [
+        {
+          "name": "certificate.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/certificate.json",
+          "size": 6841,
+          "digest": "sha256:f8f675b2ddf9ee0cf70dff07bac3e7fc2ca122edb2a578e37a325a37433c74c4"
+        },
+        {
+          "name": "claude-2.1.346-darwin-arm64",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/claude-2.1.346-darwin-arm64",
+          "size": 319535184,
+          "digest": "sha256:65f4f3b6c732e4207d2aec33a56242f7d56174de531c76ac7ac5af402dc62136"
+        },
+        {
+          "name": "gian-proxy-claude-0.4.6-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/gian-proxy-claude-0.4.6-darwin-arm64.tar.gz",
+          "size": 279734,
+          "digest": "sha256:176a1bf9d06310bde97a9d2631f4a1eb03c5e430cd9b377a20796f568b919595"
+        },
+        {
+          "name": "gian-proxy-claude-0.4.6-darwin-arm64.tar.gz.manifest.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/gian-proxy-claude-0.4.6-darwin-arm64.tar.gz.manifest.json",
+          "size": 799,
+          "digest": "sha256:fd65eacc3bb37d9c3e5acbd17f2cb6cfe21be6f2caa09ae6ceab833858024bc5"
+        },
+        {
+          "name": "gian-proxy-claude-0.4.6-darwin-arm64.tar.gz.sha256",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.4.6/gian-proxy-claude-0.4.6-darwin-arm64.tar.gz.sha256",
+          "size": 110,
+          "digest": "sha256:54eb88450ea3b148ab3f99807aa1f389f247e49eff2da7bc908fbf86ac016efd"
+        }
+      ]
+    },
+    {
+      "tag": "proxy-codex-v0.4.5",
+      "date": "2026-12-12T06:18:04Z",
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.4.5",
+      "body": "Independent Proxy 0.4.5. Exact hosted artifacts from proxies-e815108348837c5e569690e4798b92a6efbd0e9d-48940018583-1. DSH includes its Bridge. ZCode includes a managed CLI Runtime built from its pinned upstream Git commit. No App or real-provider acceptance is claimed.",
+      "assets": [
+        {
+          "name": "certificate.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.4.5/certificate.json",
+          "size": 6841,
+          "digest": "sha256:f8f675b2ddf9ee0cf70dff07bac3e7fc2ca122edb2a578e37a325a37433c74c4"
+        },
+        {
+          "name": "gian-proxy-codex-0.4.5-darwin-arm64.tar.gz",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.4.5/gian-proxy-codex-0.4.5-darwin-arm64.tar.gz",
+          "size": 253610,
+          "digest": "sha256:bf9a5d6a8ea8f661ef9047ed24c1ced8fe3faa7db625240d3ef2ab58f10045c4"
+        },
+        {
+          "name": "gian-proxy-codex-0.4.5-darwin-arm64.tar.gz.manifest.json",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.4.5/gian-proxy-codex-0.4.5-darwin-arm64.tar.gz.manifest.json",
+          "size": 978,
+          "digest": "sha256:4b4fa6eb092a2bdabeba34824d52c4744b4017e897adf30ccd049ca41a4560b5"
+        },
+        {
+          "name": "gian-proxy-codex-0.4.5-darwin-arm64.tar.gz.sha256",
+          "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.4.5/gian-proxy-codex-0.4.5-darwin-arm64.tar.gz.sha256",
+          "size": 109,
+          "digest": "sha256:982bdc533ea157cfbd7cf1b3667e8a002a84df073dfa5b16a91ee3bafc4ac136"
         }
       ]
     }
