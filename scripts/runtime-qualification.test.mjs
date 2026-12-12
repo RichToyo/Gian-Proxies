@@ -20,15 +20,15 @@ test('the real standalone verifier imports without Host and retains the package-
   assert.ok(existsSync(new URL('./build-antigravity-runtime.mjs', builderUrl)));
 });
 
-test('the Codex 0.4.4 selection selects Codex 0.4.4 on signed RichToyo Catalog 89', () => {
+test('the Claude 0.4.6 and Codex 0.4.5 selection selects both on signed RichToyo Catalog 90', () => {
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
-  const providers = ['codex'];
-  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.89.0' });
+  const providers = ['claude', 'codex'];
+  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.90.0' });
   const selected = selectReleaseDefinitions(proxyDefinitions, selection);
   assert.deepEqual(selected.map(item => item.id), providers);
   assert.deepEqual(selectRuntimeProviders(providers), providers);
-  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.4.4']);
-  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions), [['0.177.1']]);
+  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.4.6', '0.4.5']);
+  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions), [['2.1.346'], ['0.177.3']]);
   for (const id of ['claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode', 'antigravity']) assert.ok(proxyDefinitions.some(item => item.id === id));
 });
 

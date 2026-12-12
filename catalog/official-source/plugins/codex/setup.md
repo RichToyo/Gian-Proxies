@@ -1,10 +1,10 @@
 # Installation And Account Setup
 
 Gian installs the exact signed Catalog combination for darwin-arm64: this
-Proxy with the official Codex CLI 0.177.1 as its managed Runtime. You can
+Proxy with the official Codex CLI 0.177.3 as its managed Runtime. You can
 instead choose an existing `codex` binary of version 0.100.0 or later (the
 first with `codex app-server --listen stdio://`). A version other than
-0.177.1 still runs and is shown as unverified.
+0.177.3 still runs and is shown as unverified.
 
 Each Codex Agent has a Codex HOME, its state root for configuration,
 sign-in and native sessions. The default is `~/.codex`; a managed HOME lives

@@ -32,21 +32,21 @@ export const ZCODE_RUNTIME_ASSET_NAME = 'zcode.tar.gz';
 
 export const upstreamRuntimeCandidates = Object.freeze({
   claude: Object.freeze({
-    version: '2.1.341',
+    version: '2.1.346',
     format: 'raw',
     entryRelativePath: 'bin/claude',
-    url: 'https://downloads.claude.ai/claude-code-releases/2.1.341/darwin-arm64/claude',
-    sha256: 'd8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd',
-    size: 313691088,
+    url: 'https://downloads.claude.ai/claude-code-releases/2.1.346/darwin-arm64/claude',
+    sha256: '65f4f3b6c732e4207d2aec33a56242f7d56174de531c76ac7ac5af402dc62136',
+    size: 319535184,
     publish: true,
   }),
   codex: Object.freeze({
-    version: '0.177.1',
+    version: '0.177.3',
     format: 'tar.gz',
     entryRelativePath: 'bin/codex',
-    url: 'https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-package-aarch64-apple-darwin.tar.gz',
-    sha256: '1a293515c27c7208504829f27ccdbdff2d67061c4d9af88f848455e9d3648d02',
-    size: 170613867,
+    url: 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-apple-darwin.tar.gz',
+    sha256: '5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736',
+    size: 170640825,
   }),
   kimi: Object.freeze({
     version: '2.10.0',

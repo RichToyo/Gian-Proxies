@@ -11,7 +11,7 @@ The process bridges two newline-delimited JSON protocols:
 
 Codex CLI 0.100.0 is the minimum version with the umbrella
 `codex app-server --listen stdio://` form. The managed Runtime and the
-Manifest's verified version are Codex CLI 0.177.1. Its protocol was checked
+Manifest's verified version are Codex CLI 0.177.3. Its protocol was checked
 against the generated app-server schema (credential-free); real Provider turns
 are verified separately.
 

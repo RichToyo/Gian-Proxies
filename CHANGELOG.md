@@ -1,5 +1,13 @@
 # Gian Proxies Changelog
 
+## Runtime CLI refresh batch - 2026-12-12
+
+- **Claude Proxy 0.4.6 candidate**: Upgrade managed Claude Code Runtime from `2.1.341` to official `2.1.346` (`65f4f3b6…`, 319535184 bytes). No Proxy code change; background-task lifecycle handling, streaming-input mode, native control requests, and `turn.steer` remain unchanged.
+- **Codex Proxy 0.4.5 candidate**: Upgrade managed Codex Runtime from `0.177.1` to official `0.177.3` (`rust-v0.177.3` archive `5cd7fc47…`, 170640825 bytes). No app-server protocol change across `0.177.1 -> 0.177.3` (upstream adds GPT-6.3 Astra to bundled model catalogs and fixes Bedrock/Vertex option visibility); per-session lanes, bounded interrupts, explicit `approvalsReviewer` routing, `CODEX_HOME` mapping, and ChatGPT subscription quota inspection remain compatible.
+- Release selection (`claude`, `codex` on signed RichToyo Catalog 90) and selection tests; versions in packages, manifests, Catalog entry/sidecar, dev-runtime-coordinates, managed Runtime candidate pins, capture evidence notes/tests, delivery README/CHANGELOG, and Codex setup/overview docs.
+- DeepSeek Harness, Grok, Kimi, Antigravity and ZCode are unchanged.
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Codex Proxy 0.4.4 candidate - 2026-12-12
 
 - **Codex Proxy 0.4.4 candidate**: Upgrade managed Codex Runtime from `0.175.0` to official `0.177.1` (`rust-v0.177.1` archive `1a293515…`, 170613867 bytes). No breaking app-server protocol change across `0.175.0 -> 0.177.1`; per-session lanes, bounded interrupts, explicit `approvalsReviewer` routing, `CODEX_HOME` mapping, and ChatGPT subscription quota inspection (including the new enterprise consumption `planType` variants `hc_consumption`, `law`, and `finserv`) remain compatible.

@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "providers": [
+    "claude",
     "codex"
   ],
-  "baseCatalogTag": "catalog-v1.89.0",
+  "baseCatalogTag": "catalog-v1.90.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"
 }
