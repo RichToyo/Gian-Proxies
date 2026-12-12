@@ -3,6 +3,6 @@
   "providers": [
     "codex"
   ],
-  "baseCatalogTag": "catalog-v1.88.0",
+  "baseCatalogTag": "catalog-v1.89.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"
 }

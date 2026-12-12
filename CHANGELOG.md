@@ -3,7 +3,7 @@
 ## Codex Proxy 0.4.4 candidate - 2026-12-12
 
 - **Codex Proxy 0.4.4 candidate**: Upgrade managed Codex Runtime from `0.175.0` to official `0.177.1` (`rust-v0.177.1` archive `1a293515…`, 170613867 bytes). No breaking app-server protocol change across `0.175.0 -> 0.177.1`; per-session lanes, bounded interrupts, explicit `approvalsReviewer` routing, `CODEX_HOME` mapping, and ChatGPT subscription quota inspection (including the new enterprise consumption `planType` variants `hc_consumption`, `law`, and `finserv`) remain compatible.
-- Release selection (`codex` on signed RichToyo Catalog 88) and selection tests; versions in package, manifest, Catalog entry/sidecar, dev-runtime-coordinates, managed Runtime candidate pin, capture evidence notes/tests, delivery README/CHANGELOG, and Codex setup/overview docs.
+- Release selection (`codex` on signed RichToyo Catalog 89) and selection tests; versions in package, manifest, Catalog entry/sidecar, dev-runtime-coordinates, managed Runtime candidate pin, capture evidence notes/tests, delivery README/CHANGELOG, and Codex setup/overview docs.
 - Claude, DeepSeek Harness, Grok, Kimi, Antigravity and ZCode are unchanged.
 - Exact-artifact hosted qualification and publication remain required.
 
