@@ -41,12 +41,12 @@ export const upstreamRuntimeCandidates = Object.freeze({
     publish: true,
   }),
   codex: Object.freeze({
-    version: '0.177.3',
+    version: '0.177.4',
     format: 'tar.gz',
     entryRelativePath: 'bin/codex',
-    url: 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-package-aarch64-apple-darwin.tar.gz',
-    sha256: '5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736',
-    size: 170640825,
+    url: 'https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-apple-darwin.tar.gz',
+    sha256: '3bde8796924a26ba7a424aca76c739634bad495517d605b712dbf0a1c565c32c',
+    size: 170807262,
   }),
   kimi: Object.freeze({
     version: '2.10.0',
@@ -58,12 +58,12 @@ export const upstreamRuntimeCandidates = Object.freeze({
     publish: true,
   }),
   grok: Object.freeze({
-    version: '1.0.109',
+    version: '1.0.112',
     format: 'raw',
     entryRelativePath: 'bin/grok',
-    url: 'https://x.ai/cli/grok-1.0.109-macos-aarch64',
-    sha256: 'e6be4c60c02c64ca6c0c47ce688c37c79e11e1c284e577599b09c5e152eb135c',
-    size: 192092080,
+    url: 'https://x.ai/cli/grok-1.0.112-macos-aarch64',
+    sha256: 'ac589c5944722f099731e54e6e8ed13964c87a84440efc97fe7a73105c04dbd0',
+    size: 193596768,
     publish: true,
   }),
 });

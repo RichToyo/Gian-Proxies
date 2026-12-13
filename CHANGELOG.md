@@ -1,5 +1,13 @@
 # Gian Proxies Changelog
 
+## Runtime CLI refresh batch - 2026-12-14
+
+- **Codex Proxy 0.4.6 candidate**: Upgrade managed Codex Runtime from `0.177.3` to official `0.177.4` (`rust-v0.177.4` archive `3bde8796…`, 170807262 bytes). No app-server protocol change across `0.177.3 -> 0.177.4` (upstream stops inheriting the source turn's access program for composer predictions, #67501); per-session lanes, bounded interrupts, explicit `approvalsReviewer` routing, `CODEX_HOME` mapping, and ChatGPT subscription quota inspection remain compatible.
+- **Grok Proxy 0.4.4 candidate**: Upgrade managed Grok CLI Runtime from `1.0.109` to official `1.0.112` (`ac589c59…`, 193596768 bytes). Verified credential-free `--version` and ACP stdio `initialize` (`protocolVersion: 1`, `grokShell: true`); no Proxy code change, and MCP config replacement plus session lifecycle from 0.4.2/0.4.3 remain unchanged.
+- Release selection (`codex`, `grok` on signed RichToyo Catalog 92) and selection tests; versions in packages, manifests, Catalog entry/sidecar, dev-runtime-coordinates, managed Runtime candidate pins, capture evidence notes/tests, delivery README/CHANGELOG, and Codex/Grok setup/overview docs.
+- Antigravity, Claude, DeepSeek Harness, Kimi and ZCode are unchanged. The deferred ZCode v4.0.0 / CLI 0.18.0 upgrade remains excluded (upstream major release modifies `zcode-protocol-entrypoint.ts` and has no qualified 0.18.0 Host CLI coordinate).
+- Exact-artifact hosted qualification and publication remain required.
+
 ## Antigravity Proxy 0.1.11 candidate - 2026-12-13
 
 - **Antigravity Proxy 0.1.11 candidate**: Upgrade managed Antigravity CLI Runtime from `agy 1.5.29` to official `agy 1.5.30` (`1.5.30-6546581994995712`, source SHA-256 `c211043d…`, binary SHA-256 `7cd27f5a…`, packed archive SHA-256 `5e80a665…`, 97811780 bytes) and add `1.5.30` to `qualified-agy.json` and `AGY_ISOLATED_WORKER_DIGESTS`. No Proxy code change; bounded `session.create`, orphan `CONFLICT` recovery, cold catalog hardening, isolated per-session workers, private MCP discovery, and Gian tools relay remain unchanged.
