@@ -36,8 +36,7 @@ test('the host patch supplies preset services and disables every official base-g
     '@deepseek-ai/dsh-schedule',
     '@deepseek-ai/dsh-cordis-host-runner',
     '@deepseek-ai/dsh-tool-subagent/model-selection-settings',
-    '@deepseek-ai/dsh-tool-cordis/host',
-    '@deepseek-ai/dsh-agent-preset-registry',
+    '@deepseek-ai/dsh-office-kit',
   ]) {
     assert.match(patch, new RegExp(`name: '${service.replaceAll('/', '\\/')}'`));
   }
@@ -51,7 +50,9 @@ test('the host patch supplies preset services and disables every official base-g
   ]) {
     assert.match(patch, new RegExp(`- id: ${row}\\n  disabled: true`));
   }
-  assert.match(patch, /default: standard/);
+  assert.match(patch, /^- id: agent-preset-registry\n  disabled: false\n  config:\n    default: standard$/m);
+  assert.doesNotMatch(patch, /dsh-agent-preset-registry|dsh-tool-cordis\/host/);
+  assert.match(patch, /outputDirectory: !!js dshHomePath\('office-kit', 'outputs'\)/);
   assert.doesNotMatch(patch, /tool-subagent-list-agents/, 'dsh-base no longer has this row');
   assert.match(patch, /name: '@deepseek-ai\/dsh-skill-office'\n\s+config:\n\s+pythonEnvironment: user/);
 });
@@ -68,7 +69,11 @@ test('preset declarations retain their distinct native tool compositions', async
   const cordis = await read('presets/cordis.patch.yml');
   assert.match(standard, /name: '@deepseek-ai\/dsh-tool-web'/);
   assert.match(standard, /name: '@deepseek-ai\/dsh-tool-workflow'/);
-  assert.match(ptc, /name: '@deepseek-ai\/dsh-tool-executor-ptc'/);
+  assert.match(standard, /name: '@deepseek-ai\/dsh-tool-cordis'/);
+  assert.match(ptc, /name: '@deepseek-ai\/dsh-tool-registry-ptc'/);
+  assert.match(ptc, /name: '@deepseek-ai\/dsh-tool-web'/);
+  assert.doesNotMatch(ptc, /dsh-tool-executor-ptc/);
+  assert.match(cordis, /excludedSkills: \[official-plugins, personalized-pages\]/);
   assert.doesNotMatch(ptc, /dsh-agent-tool-presentation/);
   assert.match(cordis, /name: '@deepseek-ai\/dsh-tool-cordis'/);
   assert.match(minimal, /read: false/);
@@ -79,18 +84,17 @@ test('preset declarations retain their distinct native tool compositions', async
   assert.doesNotMatch(minimal, /name: '@deepseek-ai\/dsh-tool-workflow'/);
 });
 
-test('presets carry the rc.5 office tool, bundled skills and non-interrupting subagent control', async () => {
+test('presets carry the document tool, bundled skills and non-interrupting subagent control', async () => {
   for (const name of ['standard', 'ptc']) {
-    assert.match(await read(`presets/${name}.patch.yml`), /name: '@deepseek-ai\/dsh-tool-office'/, name);
+    const patch = await read(`presets/${name}.patch.yml`);
+    assert.match(patch, /name: '@deepseek-ai\/dsh-tool-document'/, name);
+    assert.doesNotMatch(patch, /dsh-tool-office/, name);
   }
   for (const name of ['standard', 'ptc', 'cordis']) {
     const patch = await read(`presets/${name}.patch.yml`);
     assert.match(patch, /name: '@deepseek-ai\/dsh-tool-subagent-control'\n\s+config:\n\s+interrupt: false/, name);
     assert.match(patch, /provider: spawn\n\s+toolName: subagent\n\s+modelSelection: true\n\s+modelDiscovery: true/, name);
     assert.doesNotMatch(patch, /list-agents|0\.2\.0|0\.2\.1-rc/, name);
-  }
-  for (const name of ['standard', 'cordis']) {
-    const patch = await read(`presets/${name}.patch.yml`);
     assert.match(patch, /customSkillDirs:\n\s+- !!js .*'@deepseek-ai\/dsh-agent-preset\/package\.json'.*'skills'\)/, name);
   }
   // Gian keeps plugin installation out of the standard preset: the profile is

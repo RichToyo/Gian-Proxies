@@ -20,15 +20,15 @@ test('the real standalone verifier imports without Host and retains the package-
   assert.ok(existsSync(new URL('./build-antigravity-runtime.mjs', builderUrl)));
 });
 
-test('the 2026-12-14 refresh selection selects Codex and Grok on signed RichToyo Catalog 92', () => {
+test('the 0.8.2 canary selection selects Codex on signed RichToyo Catalog 91', () => {
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
-  const providers = ['codex', 'grok'];
-  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.92.0' });
+  const providers = ['codex'];
+  assert.deepEqual(selection, { schema: 1, providers, baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.91.0' });
   const selected = selectReleaseDefinitions(proxyDefinitions, selection);
   assert.deepEqual(selected.map(item => item.id), providers);
   assert.deepEqual(selectRuntimeProviders(providers), providers);
-  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.4.6', '0.4.4']);
-  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions), [['0.177.4'], ['1.0.112']]);
+  assert.deepEqual(selected.map(item => item.pluginVersion), ['0.8.0']);
+  assert.deepEqual(selected.map(item => item.runtime.verifiedCliVersions), [['0.177.4']]);
   for (const id of ['claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode', 'antigravity']) assert.ok(proxyDefinitions.some(item => item.id === id));
 });
 
@@ -49,7 +49,7 @@ test('Runtime publication derives its URL and preserves actual candidate digest/
   } };
   const result = withPublishedRuntimeAsset(candidate);
   const repository = standalone ? 'RichToyo/Gian-Proxies' : 'RichToyo/Gian';
-  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.1.11/runtime-fixture.tar.gz`);
+  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.8.0/runtime-fixture.tar.gz`);
   assert.equal(result.asset.publish, true);
   assert.equal(result.asset.sha256, candidate.asset.sha256);
   assert.equal(result.asset.size, candidate.asset.size);
@@ -62,11 +62,19 @@ test('hosted qualification and Catalog workflows execute the new regression surf
   const workflow = readFileSync(new URL('../.github/workflows/catalog.yml', import.meta.url), 'utf8');
   const qualifyWorkflow = readFileSync(new URL('../.github/workflows/qualify.yml', import.meta.url), 'utf8');
   assert.match(qualifyWorkflow, /pnpm audit --prod --audit-level=high/);
+  assert.match(qualifyWorkflow, /actions\/setup-go@v6/);
+  assert.match(qualifyWorkflow, /go-version:\s*1\.26\.4/);
+  assert.match(qualifyWorkflow, /cache-dependency-path:\s*packages\/proxies-go\/go\.mod/);
+  assert.match(qualifyWorkflow, /go vet \.\/\.\.\./);
+  assert.match(qualifyWorkflow, /go test -count=1 \.\/\.\.\./);
   for (const name of ['scripts/build-managed-runtime-candidates.test.mjs', 'scripts/proxy-release-metadata.test.mjs',
     'scripts/catalog-docs-policy.test.mjs', 'scripts/runtime-qualification.test.mjs']) assert.ok(product.includes(name));
   for (const name of ['catalog/proxy-information/project.test.mjs', 'scripts/catalog-docs-policy.test.mjs', 'scripts/runtime-qualification.test.mjs']) {
     assert.ok(workflow.includes(name));
   }
+  assert.ok(product.includes('expectedProxyManifest('));
+  assert.ok(product.includes('assertPackagedProxySelfTest(temporary, expectedManifest)'));
+  assert.ok(!product.includes("assertProxySelfTest(join(temporary, 'proxy.mjs')"));
   assert.ok(product.includes('assertQualifiedRuntime(record, definition, certificate)'));
   assert.ok(product.includes('if (proof) assertSelectedCatalogPlan(previous, sequence, proof)'));
   assert.ok(product.includes('selectedCatalogRecords(inherited.previous, certificate.proxies)'));

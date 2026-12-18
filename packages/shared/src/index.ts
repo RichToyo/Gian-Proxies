@@ -27,6 +27,8 @@ export type {
   SessionAttentionMessage,
   ScheduleConfirmationAttentionMessage,
   AttentionInboxRef,
+  AttentionChannelEntryTarget,
+  VisibleNotificationSurface,
   AttentionNavigationTarget,
   AttentionControlItem,
   AttentionControlMessage,
@@ -64,3 +66,4 @@ export * from './menubar.js';
 export * from './messages-badge.js';
 export * from './conversations.js';
 export * from './bot-cost.js';
+export * from './im.js';

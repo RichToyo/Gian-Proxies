@@ -9,18 +9,24 @@
 
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   builtinProviderConfigCandidates,
   locateBuiltinProviderConfig,
   probeZcodeRuntime,
   ZCODE_BUILTIN_PROVIDER_CONFIG_READINESS_ISSUE,
+  ZCODE_CLI_CONFIG_READINESS_ISSUE,
   ZCODE_SOURCE_READINESS_ISSUE,
   discoverZcodeRuntimes,
 } from '../src/runtime/discover.js';
+import {
+  createGianStandaloneRuntimeOptions,
+  prepareGianProviderRuntimeEnv,
+  shouldSkipOfficialLogin,
+} from '../src/runtime/model-catalog.js';
 import { planRuntimeInstallation } from '../src/runtime/install.js';
 import source from '../src/runtime/source.json' with { type: 'json' };
 
@@ -130,4 +136,95 @@ test('ZCode installs the pinned archive in a content-addressed managed directory
 
 test('managed CLI discovery does not offer an unrelated installed Desktop runtime', async () => {
   assert.deepEqual((await discoverZcodeRuntimes()).candidates, []);
+});
+
+test('probe accepts OPENAI_API_KEY, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, and ZCODE_SKIP_OFFICIAL_LOGIN without official login', async () => {
+  await withFakeHome(async () => {
+    const root = mkdtempSync(join(tmpdir(), 'zc-discover-openai-'));
+    const agent = join(root, 'agent');
+    mkdirSync(agent);
+    const entry = fakeEntry(agent);
+    mkdirSync(join(agent, 'provider'));
+    writeFileSync(join(agent, 'provider', 'zcode-builtin.json'), '{}');
+    writeFileSync(join(root, 'gian-source.json'), JSON.stringify(source));
+    writeFileSync(join(root, 'gian-integration.json'), JSON.stringify({
+      schemaVersion: source.integrationVersion,
+      upstreamEntrypointSha256: source.protocolEntrypointSha256,
+      integratedEntrypointSha256: 'a'.repeat(64),
+      catalogProjectionSha256: 'b'.repeat(64),
+    }));
+
+    const saved = {
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE,
+      ZCODE_SKIP_OFFICIAL_LOGIN: process.env.ZCODE_SKIP_OFFICIAL_LOGIN,
+    };
+    const restore = () => {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    };
+    try {
+      delete process.env.OPENAI_API_KEY;
+      delete process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE;
+      delete process.env.ZCODE_SKIP_OFFICIAL_LOGIN;
+      assert.deepEqual((await probeZcodeRuntime(entry)).readinessIssue, { ...ZCODE_CLI_CONFIG_READINESS_ISSUE });
+
+      process.env.OPENAI_API_KEY = 'sk-test-openai-dummy';
+      assert.equal((await probeZcodeRuntime(entry)).readinessIssue, undefined);
+
+      delete process.env.OPENAI_API_KEY;
+      const customConfig = join(root, 'custom-provider.json');
+      writeFileSync(customConfig, '{}');
+      process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE = customConfig;
+      assert.equal((await probeZcodeRuntime(entry)).readinessIssue, undefined);
+
+      delete process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE;
+      process.env.ZCODE_SKIP_OFFICIAL_LOGIN = '1';
+      assert.equal((await probeZcodeRuntime(entry)).readinessIssue, undefined);
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('standalone provider helpers skip official login and synthesize ephemeral OpenAI config', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'zc-openai-synth-'));
+  try {
+    assert.equal(shouldSkipOfficialLogin({ HOME: home }), false);
+    assert.equal(shouldSkipOfficialLogin({ HOME: home, ZCODE_SKIP_OFFICIAL_LOGIN: '1' }), true);
+    assert.equal(shouldSkipOfficialLogin({ HOME: home, OPENAI_API_KEY: 'sk-test' }), true);
+    assert.equal(shouldSkipOfficialLogin({ HOME: home, OPENAI_API_KEY: 'sk-test', ZCODE_SKIP_OFFICIAL_LOGIN: '0' }), false);
+
+    const standaloneOpts = createGianStandaloneRuntimeOptions({ HOME: home, OPENAI_API_KEY: 'sk-test' });
+    assert.ok(standaloneOpts.standalone.credentialStore);
+    assert.equal(await standaloneOpts.standalone.credentialStore!.load('zcodejwttoken'), null);
+
+    const prepared = prepareGianProviderRuntimeEnv({
+      HOME: home,
+      OPENAI_API_KEY: 'sk-test-dummy-key',
+      OPENAI_BASE_URL: 'https://api.openai.com/v1',
+      ZCODE_OPENAI_MODEL: 'gpt-5.4-nano',
+    });
+    const generatedPath = prepared.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE;
+    assert.ok(generatedPath && existsSync(generatedPath));
+    const parsed = JSON.parse(readFileSync(generatedPath!, 'utf8')) as {
+      schemaVersion: number;
+      config: {
+        providerConfigRules: { providerRules: Array<{ providerId: string; config: { api: { type: string; baseUrl: string }; personalModelIds: string[] } }> };
+        defaultModelSelection: { providerId: string; modelId: string };
+      };
+    };
+    assert.equal(parsed.schemaVersion, 1);
+    assert.equal(parsed.config.providerConfigRules.providerRules[0]?.providerId, 'openai');
+    assert.equal(parsed.config.providerConfigRules.providerRules[0]?.config.api.type, 'openai-responses');
+    assert.equal(parsed.config.providerConfigRules.providerRules[0]?.config.api.baseUrl, 'https://api.openai.com/v1');
+    assert.equal(parsed.config.defaultModelSelection.modelId, 'gpt-5.4-nano');
+    // User's ~/.zcode is never created or modified.
+    assert.equal(existsSync(join(home, '.zcode')), false);
+    rmSync(dirname(generatedPath!), { recursive: true, force: true });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

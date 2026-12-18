@@ -10,10 +10,19 @@ import { credentialCipherReplySchema, zcodeProtocolMethods } from "@zcode/shared
 import { createConfig, resolvePath } from "@zcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@zcode/contracts";
 import { createNodeModelSelectionFacade } from "@zcode/provider-node";
+import { completeNewModelSelection } from "@zcode/provider";
+import type { EffectiveModelSelectionResolver } from "@zcode/shared/model-selection";
 import { createNodeLoggerFactory } from "@zcode/adapters/logging";
 import {
+  createSkillCatalogSourceRegistry,
+  type SkillCatalogSourceRegistry,
+} from "@zcode/adapters/skills/catalog";
+import {
+  createInMemoryMcpToolCatalog,
   createMcpAdapterConnectionPool,
+  createMcpConfigSourceRegistry,
   createMcpTelemetryTracker,
+  type McpConfigSourceRegistry,
   type McpConnectionPool,
   type McpTelemetryTracker,
 } from "@zcode/adapters/mcp";
@@ -24,7 +33,7 @@ import {
 } from "@zcode/shared";
 import { createNodeSessionDataFiles, type SqliteSessionStore } from "@zcode/adapters/storage";
 import { traceContextToLogContext, createRootTraceContext } from "@zcode/contracts";
-import type { McpPort, ModelSelection } from "@zcode/contracts";
+import type { McpPort, McpToolCatalogPort, ModelSelection } from "@zcode/contracts";
 import type { PresentationSurface } from "@zcode/core";
 import type { RunZCodeProtocolAgentOptions, ZCodeAppOptions } from "./app/types.js";
 import { createZCodeApp } from "./app/create-app.js";
@@ -97,6 +106,38 @@ export function applyProtocolProviderRegistry(
   };
 }
 
+/**
+ * Model selection resolver for the Agent, reading only the applied Registry snapshot in this process.
+ *
+ * Missing reasoning levels are not auto-filled by default so invalid saved user selections surface.
+ * When callers opt into `completeMissingReasoningLevel`, fill the level with `completeNewModelSelection`
+ * and re-resolve so the filled level still passes the same validation.
+ */
+export function createProtocolEffectiveModelSelectionResolver(
+  modelSelectionFacade: Pick<ReturnType<typeof createNodeModelSelectionFacade>, "getView">,
+): EffectiveModelSelectionResolver {
+  const resolve = (selection: ModelSelection) =>
+    modelSelectionFacade.getView(undefined, undefined, { selection });
+  return (selection, options) => {
+    let view = resolve(selection);
+    if (
+      options?.completeMissingReasoningLevel &&
+      view.selectionIssue === "reasoning-level-missing" &&
+      view.effectiveSelection
+    ) {
+      // Look up reasoning levels using the resolved provider identity.
+      const completed = completeNewModelSelection(view, view.effectiveSelection);
+      if (completed) {
+        view = resolve(completed);
+      }
+    }
+    return {
+      effectiveSelection: view.effectiveSelection ?? null,
+      selectionIssue: view.selectionIssue,
+    };
+  };
+}
+
 export async function runZCodeProtocolAgent(
   options: RunZCodeProtocolAgentOptions = {},
 ): Promise<void> {
@@ -152,6 +193,9 @@ export async function runZCodeProtocolAgent(
   let mcpConnectionPool: McpConnectionPool | undefined;
   let credentialCipherBridge: ReturnType<typeof createProtocolCredentialCipher> | undefined;
   let mcpPort: McpPort | undefined;
+  let mcpToolCatalogPort: McpToolCatalogPort | undefined;
+  let mcpConfigSourceRegistry: McpConfigSourceRegistry | undefined;
+  let skillCatalogSourceRegistry: SkillCatalogSourceRegistry | undefined;
   let mcpTelemetryTracker: McpTelemetryTracker | undefined;
   let mcpResourceSink: ((samples: ZCodeMcpResourceSample[]) => void) | undefined;
   let mcpTelemetrySink: ((event: ZCodeMcpTelemetryEvent) => void) | undefined;
@@ -342,6 +386,13 @@ export async function runZCodeProtocolAgent(
             workingDirectory: options.cwd,
           });
     mcpPort = mcpConnectionPool?.acquireLease({ leaseId: "protocol-settings" });
+    mcpToolCatalogPort = mcpConnectionPool
+      ? createInMemoryMcpToolCatalog({ platform: process.platform })
+      : undefined;
+    // Sessions in the same CLI process share MCP config watchers and reads.
+    mcpConfigSourceRegistry = createMcpConfigSourceRegistry({ logger });
+    // Sessions in the same CLI process and workspace share skill catalog watchers and reads.
+    skillCatalogSourceRegistry = createSkillCatalogSourceRegistry({ logger });
     const activeProviderRegistryRuntime = providerRegistryRuntime;
     const protocolCliStorageRoot = getCliStorageRoot(resolvePath(configResult.config.storage.dir));
     const modelSelectionFacade = createNodeModelSelectionFacade(
@@ -357,13 +408,8 @@ export async function runZCodeProtocolAgent(
             activeProviderRegistryRuntime.configuredDefaultModelSelection,
           ),
           // Read the applied snapshot in this process only; do not send a separate Host RPC for subtasks or swap models in ModelFactory.
-          resolveEffectiveModelSelection: (selection) => {
-            const view = modelSelectionFacade.getView(undefined, undefined, { selection });
-            return {
-              effectiveSelection: view.effectiveSelection ?? null,
-              selectionIssue: view.selectionIssue,
-            };
-          },
+          resolveEffectiveModelSelection:
+            createProtocolEffectiveModelSelectionResolver(modelSelectionFacade),
           env: {
             ...telemetryEnv,
             ...appOptions.env,
@@ -379,6 +425,11 @@ export async function runZCodeProtocolAgent(
                   }),
               }
             : {}),
+          mcpToolCatalogPort,
+          mcpConfigSourceRegistry,
+          skillCatalogSourceRegistry,
+          // Desktop interactive entrypoint: first request does not block on all MCP servers.
+          mcpStartupPolicy: "background",
           providerEndpointRoutingPort,
           officialCommandEnv: (sessionId, workspace, observer) =>
             activeOfficialCommandEndpoint.envForSession(sessionId, workspace, observer),
@@ -495,6 +546,9 @@ export async function runZCodeProtocolAgent(
       sessionStore,
       providerRegistryRuntime,
     });
+    // Close config registries after cleanup so watcher handles do not keep the process alive.
+    mcpConfigSourceRegistry?.close();
+    skillCatalogSourceRegistry?.close();
     logger.info("ZCode Protocol agent shutdown completed", {
       ...traceContextToLogContext(traceContext),
       event: "zcode_protocol.shutdown.completed",

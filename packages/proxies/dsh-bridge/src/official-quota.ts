@@ -21,6 +21,8 @@ export async function readDeepSeekBalance(ctx: DeepSeekQuotaContext, params: { p
     const defaults = ctx.get('agentDefaultModel') as { currentSelection?(): { provider?: string } } | undefined;
     const provider = params.provider ?? defaults?.currentSelection?.().provider;
     if (typeof provider !== 'string' || !provider) return { result: state('unsupported') };
+    // DeepSeek web/account login (deepseek-account) has no official balance/quota API.
+    if (provider === 'deepseek-account') return { result: state('unsupported') };
     if (provider !== 'deepseek-official') return { result: state('excluded') };
     const llm = ctx.get('llm') as { listConfigurableProviders?(): Array<{ provider: string; settingsNs: string; settingsPath: string[] }> } | undefined;
     const settings = ctx.get('settings') as { describe?(options: { redactSecrets: boolean }): Array<{ ns: string; value: unknown; revision: number }> } | undefined;

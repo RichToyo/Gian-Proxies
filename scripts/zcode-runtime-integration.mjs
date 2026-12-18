@@ -22,14 +22,15 @@ export function applyZcodeIntegrationEdits(original) {
     text = text.replace(before, after);
   };
   // app-server normally expects an Electron Host to supply account overlays.
-  // Use the very same standalone lifecycle as the upstream Prompt CLI/TUI.
+  // Use the standalone lifecycle with official-login bypass when an OpenAI API
+  // key or personal provider_config.json is configured.
   replace('create: () => startProcessProviderRegistryRuntime(runtimeEnv),',
-    'create: () => startProcessProviderRegistryRuntime(runtimeEnv, { standalone: {} }),');
+    'create: () => startProcessProviderRegistryRuntime(prepareGianProviderRuntimeEnv(runtimeEnv), createGianStandaloneRuntimeOptions(runtimeEnv)),');
   replace('          env: {\n            ...telemetryEnv,',
     '          ...(activeProviderRegistryRuntime.providerRuntimeHeadersPort\n'
     + '            ? { providerRuntimeHeadersPort: activeProviderRegistryRuntime.providerRuntimeHeadersPort } : {}),\n'
     + '          env: {\n            ...telemetryEnv,');
-  // 3.18 encrypts credentials.json with a system key-store key and sends the
+  // 3.18+ encrypts credentials.json with a system key-store key and sends the
   // app-server's MCP OAuth store through interaction/requestCredentialCipher,
   // because ZCode Desktop's main process owns that key. Gian has no such
   // owner: the standalone lifecycle above already decrypts with the
@@ -56,8 +57,8 @@ export function applyZcodeIntegrationEdits(original) {
         }
         return server.handleMessage(message);
       },`);
-  return '// Modified by Gian: standalone Provider lifecycle and credential cipher, metadata-only model catalog.\n'
-    + 'import { serializeModelCatalog } from "./gian-model-catalog.js";\n' + text;
+  return '// Modified by Gian: standalone Provider lifecycle, official-login bypass for OpenAI/personal providers, and metadata-only model catalog.\n'
+    + 'import { createGianStandaloneRuntimeOptions, prepareGianProviderRuntimeEnv, serializeModelCatalog } from "./gian-model-catalog.js";\n' + text;
 }
 
 export async function installZcodeIntegration(checkout) {

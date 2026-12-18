@@ -22,6 +22,7 @@ import type { GianBrowserTabSnapshot } from './browser.js';
 
 export const GIAN_TOOL_METHODS = [
   'catalog.get_create_options',
+  'workspace.list',
   'task.list',
   'task.get',
   'task.create',
@@ -29,6 +30,7 @@ export const GIAN_TOOL_METHODS = [
   'session.list',
   'session.get',
   'session.read',
+  'session.fork',
   'session.create',
   'session.update',
   'session.assign_task',
@@ -45,6 +47,9 @@ export const GIAN_TOOL_METHODS = [
   'browser.tabs',
   'browser.open',
   'browser.snapshot',
+  'browser.scroll',
+  'browser.batch',
+  'browser.diagnostics',
   'browser.click',
   'browser.fill',
   'browser.press',
@@ -54,6 +59,12 @@ export const GIAN_TOOL_METHODS = [
   'browser.go_back',
   'browser.reload',
   'browser.close',
+  'computer.status',
+  'computer.screenshot',
+  'computer.mouse',
+  'computer.keyboard',
+  'computer.windows',
+  'computer.wait',
   'interaction.list',
   'interaction.respond',
   'pa.routes',
@@ -73,6 +84,11 @@ export const GIAN_TOOL_METHODS = [
   'pa.channel.reply',
   'pa.channel.post',
   'pa.search',
+  'pa.bot.update',
+  'pa.bots.list',
+  'pa.job.cancel',
+  'pa.memory.list',
+  'pa.memory.write',
   'pa.memory.read',
   'schedule.preview',
   'schedule.create',
@@ -83,6 +99,12 @@ export const GIAN_TOOL_METHODS = [
   'schedule.resume',
   'schedule.run_now',
   'schedule.archive',
+  'im.messages.send',
+  'im.messages.read',
+  'im.messages.search',
+  'im.messages.manage',
+  'im.conversations.list',
+  'im.conversations.manage',
 ] as const;
 
 export type GianToolMethod = (typeof GIAN_TOOL_METHODS)[number];
@@ -90,6 +112,7 @@ export type GianToolMethod = (typeof GIAN_TOOL_METHODS)[number];
 export const GIAN_TOOL_MUTATION_METHODS = [
   'task.create',
   'task.update',
+  'session.fork',
   'session.create',
   'session.update',
   'session.assign_task',
@@ -109,6 +132,9 @@ export const GIAN_TOOL_MUTATION_METHODS = [
   'browser.go_back',
   'browser.reload',
   'browser.close',
+  'computer.mouse',
+  'computer.keyboard',
+  'computer.windows',
   'interaction.respond',
   'pa.delegate',
   'pa.progress',
@@ -122,12 +148,18 @@ export const GIAN_TOOL_MUTATION_METHODS = [
   'pa.channel.react',
   'pa.channel.reply',
   'pa.channel.post',
+  'pa.bot.update',
+  'pa.job.cancel',
+  'pa.memory.write',
   'schedule.create',
   'schedule.update',
   'schedule.pause',
   'schedule.resume',
   'schedule.run_now',
   'schedule.archive',
+  'im.messages.send',
+  'im.messages.manage',
+  'im.conversations.manage',
 ] as const satisfies readonly GianToolMethod[];
 
 export type GianToolMutationMethod = (typeof GIAN_TOOL_MUTATION_METHODS)[number];
@@ -336,6 +368,7 @@ export interface GianToolSendQueuedNowReceipt extends GianToolQueueReplacement {
 
 export interface GianToolMethodParams {
   'catalog.get_create_options': { refresh?: boolean };
+  'workspace.list': Record<string, never>;
   'task.list': { statuses?: Array<'open' | 'done' | 'archived'>; include_sessions?: boolean };
   'task.get': { task_id: string };
   'task.create': { name: string; description?: string | null };
@@ -359,6 +392,8 @@ export interface GianToolMethodParams {
   'pa.status': { mode?: 'full' | 'summary' } | z.infer<typeof botEvidenceQuerySchema>;
   /** `job_id`: the bot's work item the Worker belongs to (optional). */
   'pa.delegate': GianPaRouteInput & { title: string; spec: string; reason: string; job_id?: string;
+    /** Optional existing DM thread root ID to bind a background turn and Worker to. */
+    root_id?: string;
     /** The plan step (0-based index or its title) the Worker works on. */
     step?: number | string };
   'pa.connectors.list': Record<string, never>;
@@ -376,6 +411,21 @@ export interface GianToolMethodParams {
   /** Searches the bot's own history: its conversation, its Workers'
    *  transcripts and its pre-0.7 job chats. */
   'pa.memory.read': z.infer<typeof botMemoryReadParamsSchema>;
+  'pa.bot.update': {
+    bot_id?: string;
+    name?: string;
+    instructions?: string;
+    workspace_id?: string;
+    dm_visibility?: 'private' | 'public';
+    allow_external_channels?: boolean;
+    paused?: boolean;
+    look?: { kind?: string; letter?: string; color?: string; image?: string; dataUrl?: string };
+    avatar_path?: string;
+  };
+  'pa.bots.list': Record<string, never>;
+  'pa.job.cancel': { job_id: string };
+  'pa.memory.list': Record<string, never>;
+  'pa.memory.write': { path: string; content: string; mode?: 'overwrite' | 'append' };
   'pa.search': { query: string; limit?: number; scope?: 'memory' };
   'pa.channel.read': { channel_id?: string; epoch?: string; root_id?: string; cursor?: string; around?: string; limit?: number };
   'pa.channel.reply': z.input<(typeof stagedBotWrites)['pa.channel.reply']['params']>;
@@ -388,6 +438,7 @@ export interface GianToolMethodParams {
     turns?: number;
     view?: 'messages' | 'events';
   };
+  'session.fork': { session_id: string; name?: string; turn_id?: string };
   'session.create': {
     workspace_id: string;
     task_id?: string;
@@ -435,7 +486,29 @@ export interface GianToolMethodParams {
   'queue.send_now': { session_id: string; expected_queue_revision?: string };
   'browser.tabs': Record<string, never>;
   'browser.open': { url: string; tab_id?: string; activate?: boolean };
-  'browser.snapshot': { tab_id: string; max_nodes?: number };
+  'browser.snapshot': {
+    tab_id: string;
+    max_nodes?: number;
+    interactive_only?: boolean;
+    max_depth?: number;
+    subtree?: string;
+    diff?: boolean;
+  };
+  'browser.scroll': { tab_id: string; delta_x?: number; delta_y?: number; ref?: string };
+  'browser.batch': {
+    tab_id: string;
+    operations: Array<{
+      method: 'browser.snapshot' | 'browser.click' | 'browser.fill' | 'browser.press' | 'browser.wait' | 'browser.evaluate' | 'browser.screenshot' | 'browser.scroll' | 'browser.diagnostics';
+      params?: Record<string, unknown>;
+    }>;
+    stop_on_error?: boolean;
+  };
+  'browser.diagnostics': {
+    tab_id: string;
+    kind?: 'console' | 'network' | 'errors';
+    clear?: boolean;
+    limit?: number;
+  };
   'browser.click': { tab_id: string; snapshot_id: string; ref: string };
   'browser.fill': { tab_id: string; snapshot_id: string; ref: string; text: string };
   'browser.press': { tab_id: string; key: string; snapshot_id?: string; ref?: string };
@@ -450,6 +523,12 @@ export interface GianToolMethodParams {
   'browser.go_back': { tab_id: string };
   'browser.reload': { tab_id: string; ignore_cache?: boolean };
   'browser.close': { tab_id: string };
+  'computer.status': Record<string, never>;
+  'computer.screenshot': { display_id?: number; region?: { x: number; y: number; width: number; height: number } };
+  'computer.mouse': { action: 'move' | 'click' | 'double_click' | 'right_click' | 'drag' | 'scroll'; x: number; y: number; to_x?: number; to_y?: number; delta_x?: number; delta_y?: number; display_id?: number };
+  'computer.keyboard': { action: 'type' | 'key_combo'; text?: string; keys?: string[] };
+  'computer.windows': { action: 'list' | 'focus'; app_name?: string; window_title?: string };
+  'computer.wait': { ms: number };
   'interaction.list': { session_id?: string };
   'interaction.respond': {
     session_id: string;
@@ -502,6 +581,12 @@ export interface GianToolMethodParams {
   'schedule.resume': { schedule_id: string; expected_revision?: number };
   'schedule.run_now': { schedule_id: string };
   'schedule.archive': { schedule_id: string; expected_revision?: number };
+  'im.messages.send': { conversation_id?: string; text: string; root_id?: string; also_send?: boolean; mentioned_bot_ids?: string[]; attachment_paths?: string[] };
+  'im.messages.read': { conversation_id?: string; root_id?: string; cursor?: string; limit?: number };
+  'im.messages.search': { conversation_id?: string; query: string; limit?: number };
+  'im.messages.manage': { conversation_id?: string; message_id: string; action: 'edit' | 'delete' | 'react' | 'pin' | 'unpin' | 'later' | 'done' | 'forward'; text?: string; emoji?: string; present?: boolean; target_conversation_id?: string };
+  'im.conversations.list': { query?: string; kind?: 'all' | 'dm' | 'channel'; include_discoverable?: boolean };
+  'im.conversations.manage': { action: 'create_channel' | 'update_channel' | 'join' | 'leave' | 'add_members' | 'remove_member' | 'open_dm'; conversation_id?: string; name?: string; topic?: string; discoverable?: boolean; member_ids?: string[]; target_bot_id?: string; target_member_id?: string };
 }
 
 export interface GianBotConnector {
@@ -526,6 +611,7 @@ export interface GianToolMethodData {
   'pa.connectors.rotate': GianConnectorSender;
   'pa.connectors.revoke': { revoked: boolean };
   'catalog.get_create_options': GianToolCreateOptions;
+  'workspace.list': Record<string, unknown>;
   'task.list': { tasks: Array<Task & { sessions?: Session[] }> };
   'task.get': { task: Task; sessions: Session[] };
   'task.create': { task: Task };
@@ -533,6 +619,7 @@ export interface GianToolMethodData {
   'session.list': { sessions: Session[] };
   'session.get': Record<string, unknown>;
   'session.read': Record<string, unknown>;
+  'session.fork': Record<string, unknown>;
   'session.create': {
     session: Session;
     agent: GianToolAgentSnapshot;
@@ -550,8 +637,8 @@ export interface GianToolMethodData {
   'queue.remove': { removed: GianToolQueueEntry } & GianToolQueueReplacement;
   'queue.clear': { removed: GianToolQueueEntry[] } & GianToolQueueReplacement;
   'queue.send_now': GianToolSendQueuedNowReceipt;
-  'browser.tabs': { revision: number; tabs: GianBrowserTabSnapshot[] };
-  'browser.open': { tab: GianBrowserTabSnapshot };
+  'browser.tabs': { revision: number; tabs: GianBrowserTabSnapshot[]; driver?: 'agent-browser' | 'legacy-cdp'; driver_note?: string };
+  'browser.open': { tab: GianBrowserTabSnapshot; driver?: 'agent-browser' | 'legacy-cdp' };
   'browser.snapshot': {
     tab_id: string;
     page_generation: number;
@@ -560,22 +647,36 @@ export interface GianToolMethodData {
     title: string;
     tree: string;
     truncated: boolean;
+    driver?: 'agent-browser' | 'legacy-cdp';
+    diff?: boolean;
   };
-  'browser.click': { tab_id: string; clicked: true };
-  'browser.fill': { tab_id: string; filled: true };
-  'browser.press': { tab_id: string; pressed: string };
+  'browser.scroll': { tab_id: string; delta_x: number; delta_y: number; url: string; status: string; driver?: 'agent-browser' | 'legacy-cdp' };
+  'browser.batch': { tab_id: string; results: Array<{ method: string; ok: boolean; data?: unknown; error?: { code: string; message: string } }>; driver?: 'agent-browser' | 'legacy-cdp' };
+  'browser.diagnostics': { tab_id: string; diagnostics: Record<string, unknown>; driver?: 'agent-browser' | 'legacy-cdp' };
+  'browser.click': { tab_id: string; clicked: true; url?: string; status?: string; driver?: 'agent-browser' | 'legacy-cdp' };
+  'browser.fill': { tab_id: string; filled: true; url?: string; status?: string; driver?: 'agent-browser' | 'legacy-cdp' };
+  'browser.press': { tab_id: string; pressed: string; url?: string; status?: string; driver?: 'agent-browser' | 'legacy-cdp' };
   'browser.wait': { tab_id: string; condition: 'load' | 'text'; satisfied: true };
   'browser.evaluate': { tab_id: string; value: unknown };
   'browser.screenshot': {
     tab_id: string;
-    mime_type: 'image/png';
-    base64: string;
+    mime?: 'image/png';
+    path?: string;
+    mime_type?: 'image/png';
+    base64?: string;
     width: number;
     height: number;
+    driver?: 'agent-browser' | 'legacy-cdp';
   };
   'browser.go_back': { tab: GianBrowserTabSnapshot };
   'browser.reload': { tab: GianBrowserTabSnapshot };
   'browser.close': { tab_id: string; closed: true };
+  'computer.status': Record<string, unknown>;
+  'computer.screenshot': Record<string, unknown>;
+  'computer.mouse': Record<string, unknown>;
+  'computer.keyboard': Record<string, unknown>;
+  'computer.windows': Record<string, unknown>;
+  'computer.wait': Record<string, unknown>;
   'interaction.list': { interactions: GianToolInteraction[] };
   'interaction.respond': { interaction_id: string; resolved: true };
   'schedule.preview': import('./schedule.js').SchedulePreviewResponse;
@@ -604,6 +705,11 @@ export interface GianToolMethodData {
       /** The Worker's last turn ended by asking something; it waits. */
       awaiting_reply?:boolean}>};
   'pa.progress': { assignment_id:string; event_id:string };
+  'pa.bot.update': Record<string, unknown>;
+  'pa.bots.list': Record<string, unknown>;
+  'pa.job.cancel': Record<string, unknown>;
+  'pa.memory.list': Record<string, unknown>;
+  'pa.memory.write': Record<string, unknown>;
   'schedule.create': {
     schedule: import('./schedule.js').Schedule;
     confirmation_id: string;
@@ -618,6 +724,12 @@ export interface GianToolMethodData {
   'schedule.resume': { schedule: import('./schedule.js').Schedule };
   'schedule.run_now': { run: import('./schedule.js').ScheduleRun };
   'schedule.archive': { schedule: import('./schedule.js').Schedule };
+  'im.messages.send': Record<string, unknown>;
+  'im.messages.read': Record<string, unknown>;
+  'im.messages.search': Record<string, unknown>;
+  'im.messages.manage': Record<string, unknown>;
+  'im.conversations.list': Record<string, unknown>;
+  'im.conversations.manage': Record<string, unknown>;
 }
 
 const METHODS = new Set<string>(GIAN_TOOL_METHODS);
@@ -942,9 +1054,47 @@ export function validateGianToolParams<M extends GianToolMethod>(
       if ((input['url'] as string).length > 8_192) invalid('params.url must be at most 8192 characters');
       break;
     case 'browser.snapshot':
-      exact(input, ['tab_id', 'max_nodes'], 'params');
+      exact(input, ['tab_id', 'max_nodes', 'interactive_only', 'max_depth', 'subtree', 'diff'], 'params');
       requireId(input, 'tab_id');
       if (input['max_nodes'] !== undefined) finiteInteger(input['max_nodes'], 'params.max_nodes', 20, 1_000);
+      optionalBoolean(input['interactive_only'], 'params.interactive_only');
+      if (input['max_depth'] !== undefined) finiteInteger(input['max_depth'], 'params.max_depth', 1, 100);
+      optionalString(input['subtree'], 'params.subtree');
+      optionalBoolean(input['diff'], 'params.diff');
+      break;
+    case 'browser.scroll':
+      exact(input, ['tab_id', 'delta_x', 'delta_y', 'ref'], 'params');
+      requireId(input, 'tab_id');
+      if (input['delta_x'] !== undefined) finiteInteger(input['delta_x'], 'params.delta_x', -100_000, 100_000);
+      if (input['delta_y'] !== undefined) finiteInteger(input['delta_y'], 'params.delta_y', -100_000, 100_000);
+      optionalString(input['ref'], 'params.ref');
+      break;
+    case 'browser.batch': {
+      exact(input, ['tab_id', 'operations', 'stop_on_error'], 'params');
+      requireId(input, 'tab_id');
+      if (!Array.isArray(input['operations']) || input['operations'].length < 1 || input['operations'].length > 32) {
+        invalid('browser.batch requires 1 to 32 operations');
+      }
+      const methods = new Set(['browser.snapshot', 'browser.click', 'browser.fill', 'browser.press', 'browser.wait', 'browser.evaluate', 'browser.screenshot', 'browser.scroll', 'browser.diagnostics']);
+      for (const operation of input['operations'] as unknown[]) {
+        if (!operation || typeof operation !== 'object' || Array.isArray(operation)) invalid('Invalid browser.batch operation');
+        const item = operation as Record<string, unknown>;
+        exact(item, ['method', 'params'], 'operation');
+        if (typeof item['method'] !== 'string' || !methods.has(item['method'])) invalid('Unsupported browser.batch method');
+        if (item['params'] !== undefined && (!item['params'] || typeof item['params'] !== 'object' || Array.isArray(item['params']))) {
+          invalid('browser.batch operation params must be an object');
+        }
+        validateGianToolParams(item['method'] as GianToolMethod, { ...(item['params'] as Record<string, unknown> ?? {}), tab_id: input['tab_id'] });
+      }
+      optionalBoolean(input['stop_on_error'], 'params.stop_on_error');
+      break;
+    }
+    case 'browser.diagnostics':
+      exact(input, ['tab_id', 'kind', 'clear', 'limit'], 'params');
+      requireId(input, 'tab_id');
+      if (input['kind'] !== undefined) enumValue(input['kind'], new Set(['console', 'network', 'errors']), 'params.kind');
+      optionalBoolean(input['clear'], 'params.clear');
+      if (input['limit'] !== undefined) finiteInteger(input['limit'], 'params.limit', 1, 500);
       break;
     case 'browser.click':
       exact(input, ['tab_id', 'snapshot_id', 'ref'], 'params');
@@ -1025,8 +1175,11 @@ export function validateGianToolParams<M extends GianToolMethod>(
     case 'pa.routes':
     case 'pa.delegate': {
       const fields = ['difficulty', 'agent_id', 'model', 'effort', 'required_capabilities', 'deadline_at', 'estimated_minutes'];
-      if (method === 'pa.delegate') fields.push('title', 'spec', 'reason', 'job_id', 'step');
+      if (method === 'pa.delegate') fields.push('title', 'spec', 'reason', 'job_id', 'root_id', 'step');
       exact(input, fields, 'params');
+      if (input['root_id'] !== undefined) {
+        if (string(input['root_id'], 'params.root_id').length > 128) invalid('params.root_id exceeds 128 characters');
+      }
       if (input['step'] !== undefined) {
         if (typeof input['step'] === 'number') finiteInteger(input['step'], 'params.step', 0, 99);
         else if (typeof input['step'] !== 'string' || !input['step'].trim() || input['step'].length > 300) invalid('params.step must be a step index or title');
@@ -1118,6 +1271,70 @@ export function validateGianToolParams<M extends GianToolMethod>(
       optionalString(input['session_id'], 'params.session_id');
       optionalString(input['interaction_id'], 'params.interaction_id');
       if (input['interaction_id'] !== undefined && input['session_id'] === undefined) invalid('params.interaction_id requires params.session_id');
+      break;
+    case 'pa.bot.update': {
+      exact(input, ['bot_id', 'name', 'instructions', 'workspace_id', 'dm_visibility', 'allow_external_channels', 'paused', 'look', 'avatar_path'], 'params');
+      for (const key of ['bot_id', 'name', 'instructions', 'workspace_id', 'avatar_path']) optionalString(input[key], `params.${key}`);
+      if (input['dm_visibility'] !== undefined) enumValue(input['dm_visibility'], new Set(['private', 'public']), 'params.dm_visibility');
+      optionalBoolean(input['allow_external_channels'], 'params.allow_external_channels');
+      optionalBoolean(input['paused'], 'params.paused');
+      if (input['look'] !== undefined) {
+        const look = record(input['look'], 'params.look');
+        exact(look, ['kind', 'letter', 'color', 'image', 'dataUrl'], 'params.look');
+        for (const key of Object.keys(look)) optionalString(look[key], `params.look.${key}`);
+      }
+      break;
+    }
+    case 'pa.job.cancel':
+      exact(input, ['job_id'], 'params');
+      requireId(input, 'job_id');
+      break;
+    case 'pa.memory.write':
+      exact(input, ['path', 'content', 'mode'], 'params');
+      requireId(input, 'path');
+      string(input['content'], 'params.content', false);
+      if (input['mode'] !== undefined) enumValue(input['mode'], new Set(['overwrite', 'append']), 'params.mode');
+      break;
+    case 'im.messages.send':
+      exact(input, ['conversation_id', 'text', 'root_id', 'also_send', 'mentioned_bot_ids', 'attachment_paths'], 'params');
+      optionalString(input['conversation_id'], 'params.conversation_id');
+      requireId(input, 'text');
+      optionalString(input['root_id'], 'params.root_id');
+      optionalBoolean(input['also_send'], 'params.also_send');
+      for (const key of ['mentioned_bot_ids', 'attachment_paths']) {
+        if (input[key] !== undefined && (!Array.isArray(input[key]) || input[key].some((item: unknown) => typeof item !== 'string'))) invalid(`params.${key} is invalid`);
+      }
+      break;
+    case 'im.messages.read':
+      exact(input, ['conversation_id', 'root_id', 'cursor', 'limit'], 'params');
+      for (const key of ['conversation_id', 'root_id', 'cursor']) optionalString(input[key], `params.${key}`);
+      if (input['limit'] !== undefined) finiteInteger(input['limit'], 'params.limit', 1, 100);
+      break;
+    case 'im.messages.search':
+      exact(input, ['conversation_id', 'query', 'limit'], 'params');
+      optionalString(input['conversation_id'], 'params.conversation_id');
+      requireId(input, 'query');
+      if (input['limit'] !== undefined) finiteInteger(input['limit'], 'params.limit', 1, 100);
+      break;
+    case 'im.messages.manage':
+      exact(input, ['conversation_id', 'message_id', 'action', 'text', 'emoji', 'present', 'target_conversation_id'], 'params');
+      requireId(input, 'message_id');
+      enumValue(input['action'], new Set(['edit', 'delete', 'react', 'pin', 'unpin', 'later', 'done', 'forward']), 'params.action');
+      for (const key of ['conversation_id', 'text', 'emoji', 'target_conversation_id']) optionalString(input[key], `params.${key}`);
+      optionalBoolean(input['present'], 'params.present');
+      break;
+    case 'im.conversations.list':
+      exact(input, ['query', 'kind', 'include_discoverable'], 'params');
+      optionalString(input['query'], 'params.query');
+      if (input['kind'] !== undefined) enumValue(input['kind'], new Set(['all', 'dm', 'channel']), 'params.kind');
+      optionalBoolean(input['include_discoverable'], 'params.include_discoverable');
+      break;
+    case 'im.conversations.manage':
+      exact(input, ['action', 'conversation_id', 'name', 'topic', 'discoverable', 'member_ids', 'target_bot_id', 'target_member_id'], 'params');
+      enumValue(input['action'], new Set(['create_channel', 'update_channel', 'join', 'leave', 'add_members', 'remove_member', 'open_dm']), 'params.action');
+      for (const key of ['conversation_id', 'name', 'topic', 'target_bot_id', 'target_member_id']) optionalString(input[key], `params.${key}`);
+      optionalBoolean(input['discoverable'], 'params.discoverable');
+      if (input['member_ids'] !== undefined && (!Array.isArray(input['member_ids']) || input['member_ids'].some((item: unknown) => typeof item !== 'string'))) invalid('params.member_ids is invalid');
       break;
     case 'schedule.preview': {
       exact(input, ['trigger', 'timezone', 'after', 'limit'], 'params');

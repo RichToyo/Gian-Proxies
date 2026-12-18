@@ -26,13 +26,13 @@ function fixture(accounts: unknown[] = [account, account], response: unknown = u
   return { control, requests, opens: () => opens };
 }
 
-test('Claude quota uses only initialize and get_usage with transcript scans disabled', async () => {
+test('Claude quota uses one subprocess probe with initialize and get_usage (transcript scans disabled)', async () => {
   const f = fixture();
   const result = await queryClaudeOfficialQuota(f.control, selection, '/isolated/claude');
   assert.equal(result.status, 'ready');
   assert.deepEqual(f.requests, [{ subtype: 'initialize', hooks: {} },
-    { subtype: 'get_usage', skip_behaviors: true }, { subtype: 'initialize', hooks: {} }]);
-  assert.equal(f.opens(), 2, 'identity is rechecked in a fresh metadata-only process');
+    { subtype: 'get_usage', skip_behaviors: true }]);
+  assert.equal(f.opens(), 1, 'single subprocess probe avoids redundant cold starts');
   assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
   assert.equal(result.windows[0]?.usedRatio, 0.2);
   assert.equal(result.windows[1]?.usedRatio, 1);
@@ -67,13 +67,14 @@ test('Claude distinguishes missing login, unavailable plan data and absent nativ
   assert.equal(unsupported.status, 'unsupported');
 });
 
-test('Claude discards results across account changes, including an unsuccessful read', async () => {
-  for (const response of [usage, new Error('unavailable')]) {
-    const f = fixture([account, { ...account, email: 'different@example.invalid' }], response);
-    const result = await queryClaudeOfficialQuota(f.control, selection, '/isolated');
-    assert.equal(result.status, 'error');
-    assert.deepEqual(result.windows, []);
-  }
+test('Claude does not spawn a second subprocess when get_usage fails', async () => {
+  const f = fixture([account], new Error('unavailable'));
+  const result = await queryClaudeOfficialQuota(f.control, selection, '/isolated');
+  assert.equal(result.status, 'error');
+  assert.equal(result.error, 'unavailable');
+  assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
+  assert.equal(f.opens(), 1);
+  assert.deepEqual(result.windows, []);
 });
 
 test('Claude keeps unreported utilization unknown and never turns extra-spend caps into a balance', () => {

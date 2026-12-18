@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { composerFields, channelQuestionSchema, questionResponseSchema, threadReplyRequestSchema } from './bot-channel.js';
+import { composerFields, channelQuestionSchema, questionResponseSchema, reactionSchema, threadReplyRequestSchema } from './bot-channel.js';
+import { channelDispatchStateSchema, channelMemberStatusSchema, remoteMemberOriginSchema } from './im.js';
 
 const id = z.string().min(1).max(128);
 const label = z.string().min(1).max(512);
 const count = z.int().nonnegative();
 const text = z.string().min(1).max(262144);
-const actor = z.strictObject({ kind: z.enum(['owner', 'bot']), id, name: label });
+const actor = z.strictObject({ kind: z.enum(['owner', 'bot', 'human']), id, name: label, remote: remoteMemberOriginSchema.optional() });
 const scope = { channelId: id, epoch: id };
 const position = { ...scope, revision: count };
 export const conversationEntryTargetSchema = z.strictObject({
@@ -15,16 +16,27 @@ export type ConversationEntryTarget = z.infer<typeof conversationEntryTargetSche
 const card = { occurrenceId: id, response: questionResponseSchema };
 const publicDecision = z.strictObject({ ...card, workerName: label.optional(), target: conversationEntryTargetSchema.optional() });
 const decision = z.strictObject({ ...card, sessionId: id, interactionId: id, target: conversationEntryTargetSchema.optional() });
+const deliveryStatus = z.strictObject({
+  botId: id,
+  dispatchId: id.optional(),
+  state: channelDispatchStateSchema,
+  queuePosition: z.int().positive().optional(),
+  error: z.string().max(2048).optional(),
+});
 const message = { ...composerFields, id, seq: z.int().positive(), createdAt: count, author: actor, text: z.string().max(262144),
-  decision: publicDecision.optional(), mentionedBotIds: z.array(id), attachments: z.array(z.strictObject({ ref: id, name: label, kind: z.enum(['image', 'file']) })) };
+  decision: publicDecision.optional(), mentionedBotIds: z.array(id), attachments: z.array(z.strictObject({ ref: id, name: label, kind: z.enum(['image', 'file']) })),
+  /** Emoji reactions (0.7.6), set through the bot's reaction route. Absent:
+   *  the message takes none there (a question) or the Host predates them. */
+  reactions: z.array(reactionSchema).optional(),
+  deliveries: z.array(deliveryStatus).max(64).optional() };
 const summary = z.strictObject({ replyCount: count, latestReply: z.strictObject({
   id, author: actor, at: count,
 }).nullable(), hasUnreadReplies: z.boolean() });
 export const conversationRootSchema = z.strictObject({ ...message, kind: z.literal('post'), summary });
-export const conversationReplySchema = z.strictObject({ ...message, kind: z.literal('reply'), rootId: id, alsoSend: z.boolean() });
+export const conversationReplySchema = z.strictObject({ ...message, kind: z.literal('reply'), rootId: id, alsoSend: z.boolean(), rootExcerpt: z.string().max(120).optional(), rootReplyCount: count.optional() });
 const sharedReply = conversationReplySchema.extend({ alsoSend: z.literal(true) });
 const cursor = z.string().min(1).max(2048);
-const page = { ...position, readThrough: count, deliveredThrough: count, visibleFence: z.string().max(8192).nullable(), nextCursor: cursor.nullable(), newerCursor: cursor.nullable() };
+const page = { ...position, readThrough: count, deliveredThrough: count, visibleFence: z.string().max(8192).nullable(), nextCursor: cursor.nullable(), newerCursor: cursor.nullable(), historyTruncated: z.boolean().optional() };
 export const conversationHistorySchema = z.strictObject({ ...page, items: z.array(z.union([
   conversationRootSchema, sharedReply,
 ])).max(100) });
@@ -50,8 +62,9 @@ export const conversationOwnerSendSchema = z.discriminatedUnion('action', [
   'A message requires text, an attachment or context');
 
 // The authenticated active dispatch supplies bot identity and reply destination.
+// Background DM turns (connector or reminder) may bind to an existing DM thread root via optional root_id.
 const mentionedBots = z.array(id).max(100).optional();
-export const botReplyInputSchema = z.strictObject({ text, mentioned_bot_ids: mentionedBots, also_send: z.boolean().default(false) });
+export const botReplyInputSchema = z.strictObject({ text, root_id: id.optional(), mentioned_bot_ids: mentionedBots, also_send: z.boolean().default(false) });
 export const botNewPostInputSchema = z.strictObject({ channel_id: id, text, mentioned_bot_ids: mentionedBots });
 export const stagedBotWrites = {
   'pa.channel.reply': { params: botReplyInputSchema, result: conversationReceiptSchema },
@@ -84,12 +97,13 @@ export const groupOperationSchemas = {
   readVisibility: z.strictObject({ ...scope, deviceId: id }),
   readSettings: z.strictObject({}),
   updateSettings: z.strictObject({ botExchangeCap: z.int().positive(), clientKey: id }),
-  create: z.strictObject({ title: label, clientKey: id }),
+  create: z.strictObject({ title: label, clientKey: id, memberIds: z.array(id).max(100).optional() }),
   requestInvite: z.strictObject({ ...scope, botId: id, clientKey: id }),
   membership: z.strictObject({ ...scope, botId: id, action: z.enum(['add', 'remove']), clientKey: id }),
   visibility: z.strictObject({ ...scope, deviceId: id, visible: z.boolean(), clientKey: id }),
   selectHint: z.strictObject({ ...hintScope, messageId: id, botId: id, clientKey: id }),
   dismissHint: z.strictObject(hintScope),
+  retryDispatch: z.strictObject({ ...scope, dispatchId: id, clientKey: id }),
 } as const;
 export const workerProjectionSchema = z.strictObject({ assignmentId: id, sessionId: id, botId: id,
   origin: conversationOriginSchema.nullable(), detailId: id, title: label, status: label, readOnly: z.literal(true), latestProgress: text.nullable(), progressAt: count.nullable() });
@@ -149,8 +163,8 @@ export const conversationReadAckSchema = z.strictObject({ ...scope, rootId: id.n
   visibleFence: z.string().min(1).max(8192), throughSeq: count });
 export const conversationSubscriptionSchema = z.strictObject({ ...scope, rootId: id.nullable() });
 
-export function threadReplyAttention(input: { authorKind: 'owner' | 'bot'; ownerParticipated: boolean; alsoSend: boolean }) {
-  const incoming = input.authorKind === 'bot';
+export function threadReplyAttention(input: { authorKind: 'owner' | 'bot' | 'human'; ownerParticipated: boolean; alsoSend: boolean }) {
+  const incoming = input.authorKind !== 'owner';
   return { rootUnread: incoming && input.ownerParticipated,
     conversationAttention: incoming && (input.ownerParticipated || input.alsoSend) };
 }
@@ -167,6 +181,7 @@ export const groupOperationResults = {
   visibility: z.strictObject({ ...position, deviceId: id, visible: z.boolean() }),
   selectHint: z.strictObject({ ...position, messageId: id, botId: id, dispatchId: id }),
   dismissHint: z.strictObject({ ...hintScope, dismissed: z.literal(true) }),
+  retryDispatch: z.strictObject({ ...position, dispatchId: id, state: channelDispatchStateSchema, queuePosition: z.int().positive().optional() }),
 } satisfies Record<keyof typeof groupOperationSchemas, z.ZodType>;
 
 /** The empty method table is the production default until the group adapter is installed. */
@@ -344,4 +359,41 @@ export const groupRoutes = {
   readSettings: 'GET /api/pa/group-settings',
   updateSettings: 'PUT /api/pa/group-settings',
   resolveTask: 'POST /api/pa/group-tasks/:taskId/resolutions',
+  retryDispatch: 'POST /api/pa/channels/:channelId/dispatches/:dispatchId/retry',
 } as const satisfies Record<keyof typeof groupOperationSchemas, string>;
+
+export const remoteBotSummarySchema = z.strictObject({
+  memberId: id.nullable(),
+  environmentId: id,
+  environmentName: label,
+  remoteBotId: id,
+  name: label,
+  icon: z.string().min(1).max(128),
+  color: z.string().min(1).max(128),
+  connected: z.boolean(),
+  allowExternalChannels: z.boolean(),
+  status: channelMemberStatusSchema,
+  handle: id.optional(),
+  hostDeviceId: id.optional(),
+  avatarUrl: z.string().min(1).max(2048).optional(),
+});
+export type RemoteBotSummary = z.infer<typeof remoteBotSummarySchema>;
+
+/** Maximum number of remote bots returned in a single directory list (aligned with host-go). */
+export const MAX_REMOTE_BOTS_LIST = 1000;
+
+export const remoteBotsListResultSchema = z.strictObject({
+  items: z.array(remoteBotSummarySchema).max(MAX_REMOTE_BOTS_LIST),
+});
+export const remoteBotLinkRequestSchema = z.strictObject({
+  environmentId: id,
+  remoteBotId: id,
+});
+export const remoteBotLinkResultSchema = z.strictObject({
+  memberId: id,
+  bot: remoteBotSummarySchema,
+});
+export const remoteBotRoutes = {
+  list: 'GET /api/pa/remote-bots',
+  link: 'POST /api/pa/remote-bots/link',
+} as const;

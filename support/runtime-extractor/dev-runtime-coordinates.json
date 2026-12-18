@@ -26,17 +26,17 @@
   {
     "pluginId": "ai.deepseek.harness",
     "runtimeId": "deepseek-harness",
-    "version": "0.2.2-rc.5",
+    "version": "0.3.0-rc.3",
     "format": "tar.gz",
     "entryRelativePath": "node_modules/@deepseek-ai/dsh/lib/bin.js",
     "build": {
       "kind": "dsh-lock",
-      "packageSha256": "cf57707ef9962f1f5d811c2e8dfcda3584002dfd1ef7711652dc182391d38028",
-      "lockSha256": "ac18d49eac04f016d25e829089c4ef576124a9114de01b8fe4fbe3b8ed17775e"
+      "packageSha256": "d63a2be7777c9dcab81be65bdd8a51b110f4e5379fa5fb38b5670f723c1168a8",
+      "lockSha256": "510f746860ccd6f219de698b0a8183e118fff9fd5ce5013fc780216d8eef9a16"
     },
     "asset": {
-      "sha256": "19991f6c1a76122126c4359a3a574ac6fbf2dd46c8a5d9071c094844a3ee053b",
-      "size": 227549134
+      "sha256": "4efb2d6e6daebc9c7b87ad9a0adec6506cd58f251897a32d00763ec5647c42a5",
+      "size": 193765068
     }
   },
   {

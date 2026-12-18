@@ -57,3 +57,15 @@ test('DeepSeek drops in-flight balance after a credential switch and keeps malfo
   const invalid = await readDeepSeekBalance(f.ctx, selection, async () => Response.json({ ...body, balance_infos: [{ total_balance: 10 }] }), env);
   assert.equal(invalid.error, 'invalid_response');
 });
+
+test('DeepSeek reports unsupported honestly for deepseek-account which has no official balance API', async () => {
+  const f = fixture();
+  const result = await readDeepSeekBalance(
+    f.ctx,
+    { ...selection, provider: 'deepseek-account' },
+    async () => { throw Error('must not call'); },
+    env,
+  );
+  assert.equal(result.status, 'unsupported');
+  assert.equal(f.resolutions(), 0);
+});

@@ -3,6 +3,22 @@ import { createHash } from 'node:crypto';
 
 const documents = ['overview', 'setup', 'usage', 'troubleshooting'];
 
+/** Matches scripts/build-proxy-artifacts.mjs for darwin-arm64 without sibling
+ * imports so this module works both in Gian-Dev and in exported Gian-Proxies. */
+export function expectedProxyManifest(definition, { legacyTS = false } = {}) {
+  const manifest = structuredClone(definition.manifest);
+  if (legacyTS) {
+    manifest.entry = 'proxy.mjs';
+    return manifest;
+  }
+  const binaryName = definition.goBinaryName ?? definition.directory;
+  if (!binaryName) {
+    throw new Error(`${definition.pluginId ?? definition.id ?? 'Proxy'} is missing goBinaryName`);
+  }
+  manifest.entry = binaryName;
+  return manifest;
+}
+
 export function assertQualifiedRuntime(record, definition, certificate) {
   if (!definition.runtimeQualification) return;
   // The 0.0.9 Owner waiver reuses these already published ACP bytes, never a new Runtime.
@@ -159,10 +175,13 @@ function assertQualifiedAddition(plugin, proof) {
   const definition = proof?.definitions?.find(item => item.pluginId === plugin.pluginId && item.shipping === true);
   const record = certificate?.proxies?.find(item => item.pluginId === plugin.pluginId);
   const required = ['source', 'build', 'proxy-contracts', 'runtime-artifacts', 'archive-self-tests'];
-  if (!definition || !record || certificate.status !== 'PASS' || certificate.repository !== PUBLICATION_CATALOG_REPOSITORY
+  const expectedManifest = definition?.manifest && typeof definition.manifest === 'object'
+    ? expectedProxyManifest(definition, { legacyTS: proof?.legacyTS === true })
+    : null;
+  if (!definition || !record || !expectedManifest || certificate.status !== 'PASS' || certificate.repository !== PUBLICATION_CATALOG_REPOSITORY
     || !/^[a-f0-9]{64}$/.test(proof.certificateSha256 ?? '')
     || required.some(id => certificate.steps?.filter(step => step.id === id && step.status === 'PASS').length !== 1)
-    || definition.pluginVersion !== record.version || !isDeepStrictEqual(definition.manifest, record.manifest)
+    || definition.pluginVersion !== record.version || !isDeepStrictEqual(expectedManifest, record.manifest)
     || record.manifest?.id !== plugin.pluginId || record.manifest.pluginVersion !== record.version
     || record.tag !== `proxy-${definition.id}-v${record.version}`
     || plugin.stable.pluginVersion !== record.version

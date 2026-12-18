@@ -62,9 +62,11 @@ test('DeepSeek Harness Runtime has a complete exact npm lock', async () => {
     'utf8',
   ));
   assert.equal(lock.lockfileVersion, 3);
-  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.2.2-rc.5');
-  assert.equal(lock.packages['node_modules/@deepseek-ai/dsh'].version, '0.2.2-rc.5');
-  assert.equal(lock.packages['node_modules/@modelcontextprotocol/client'].version, '2.3.0');
+  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.3.0-rc.3');
+  for (const name of ['dsh', 'dsh-mcp-client', 'dsh-office-kit', 'dsh-tool-document', 'dsh-tool-registry-ptc']) {
+    assert.equal(lock.packages[`node_modules/@deepseek-ai/${name}`].version, '0.3.0-rc.3', name);
+  }
+  assert.equal(lock.packages['node_modules/@modelcontextprotocol/client'].version, '2.3.1');
   assert.equal(lock.packages['node_modules/fflate'].version, '0.8.3');
   for (const [path, candidate] of Object.entries(lock.packages)) {
     if (!path || candidate.link) continue;
@@ -148,7 +150,7 @@ test('the Runtime integration is anchored to reviewed source and owns standalone
   ].join('\n');
   assert.throws(() => integrateZcodeEntrypoint(snippet), /reviewed integration source/);
   const integrated = applyZcodeIntegrationEdits(snippet);
-  assert.match(integrated, /startProcessProviderRegistryRuntime\(runtimeEnv, \{ standalone: \{\} \}\)/);
+  assert.match(integrated, /startProcessProviderRegistryRuntime\(prepareGianProviderRuntimeEnv\(runtimeEnv\), createGianStandaloneRuntimeOptions\(runtimeEnv\)\)/);
   assert.match(integrated, /providerRuntimeHeadersPort: activeProviderRegistryRuntime.providerRuntimeHeadersPort/);
   assert.match(integrated, /serializeModelCatalog\(modelSelectionFacade.getView\(preferred\)\)/);
   assert.match(integrated, /return server.handleMessage\(message\)/, 'all native session/reverse traffic keeps the upstream handler');
@@ -184,7 +186,7 @@ test('the English ZCode fixture preserves overlay routing without replacing the 
   assert.doesNotMatch(fixture, /\p{Script=Han}/u);
   assert.throws(() => integrateZcodeEntrypoint(fixture), /reviewed integration source/);
   const integrated = applyZcodeIntegrationEdits(fixture);
-  assert.match(integrated, /startProcessProviderRegistryRuntime\(runtimeEnv, \{ standalone: \{\} \}\)/);
+  assert.match(integrated, /startProcessProviderRegistryRuntime\(prepareGianProviderRuntimeEnv\(runtimeEnv\), createGianStandaloneRuntimeOptions\(runtimeEnv\)\)/);
   assert.match(integrated, /providerRuntimeHeadersPort: activeProviderRegistryRuntime.providerRuntimeHeadersPort/);
   assert.match(integrated, /serializeModelCatalog\(modelSelectionFacade.getView\(preferred\)\)/);
   assert.match(integrated, /resolveProcessProviderEndpointRoutingPort/);

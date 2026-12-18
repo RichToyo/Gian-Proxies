@@ -27,7 +27,7 @@ export async function queryClaudeOfficialQuota(control: WithClaudeQuotaControl,
     return quotaIdentity(['claude', configHome, account.email, account.organization ?? null, account.subscriptionType], selection.identityNonce);
   };
   try {
-    const result = await control(async request => {
+    return await control(async request => {
       const before = await identify(request);
       if (typeof before !== 'string') return before;
       revision = before;
@@ -39,21 +39,7 @@ export async function queryClaudeOfficialQuota(control: WithClaudeQuotaControl,
       if (raw.rate_limits === null) throw new Error('unavailable');
       return { status: 'ready' as const, authRevision: before, error: null, ...normalizeClaudeOfficialQuota(raw.rate_limits) };
     });
-    if (!revision) return result;
-    // A fresh metadata-only child sees login changes on disk; initialize may
-    // not be repeated in an already initialized stream-json process.
-    const after = await control(identify);
-    if (typeof after !== 'string') return after;
-    if (after !== revision) return quotaFailure(new Error('unavailable'), after);
-    return result;
   } catch (error) {
-    if (revision) {
-      try {
-        const current = await control(identify);
-        if (typeof current !== 'string') return current;
-        revision = current;
-      } catch { revision = null; }
-    }
     if (error instanceof Error && error.message === 'unsupported') return quotaState('unsupported');
     return quotaFailure(error, revision);
   }

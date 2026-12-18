@@ -49,18 +49,8 @@ export async function queryGrokOfficialQuota(initialized: unknown,
     if (typeof before !== 'string') return before;
     revision = before;
     const data = normalizeGrokOfficialQuota(await request('x.ai/billing'));
-    const after = await identify();
-    if (typeof after !== 'string') return after;
-    if (before !== after) return quotaFailure(new Error('unavailable'), after);
     return { status: 'ready', authRevision: revision, error: null, ...data };
   } catch (error) {
-    if (revision) {
-      try {
-        const current = await identify();
-        if (typeof current !== 'string') return current;
-        revision = current;
-      } catch { revision = null; }
-    }
     return failure(error, revision);
   }
 }

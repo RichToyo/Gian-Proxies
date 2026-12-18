@@ -1,13 +1,13 @@
 # Reviewed ZCode Test Fixtures
 
 The English protocol-entrypoint derivative was reviewed against commit
-`fec975905a2abd4c07e35c40d51fa097a2258ec9` (App tag v3.18.2, CLI 0.17.1), the
+`82a618d43999f50b22115cfba5d602ec2c6b9e8b` (App source v4.2.0, CLI 0.18.4), the
 entrypoint pinned by the current Runtime source lock. Only comments and one
-Registry-ready diagnostic string were translated: a TypeScript scan finds 2839
+Registry-ready diagnostic string were translated: a TypeScript scan finds 3039
 code tokens in both files and exactly one changed token (that string).
 
 Original derivative source:
-https://github.com/zai-org/ZCode/blob/fec975905a2abd4c07e35c40d51fa097a2258ec9/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-entrypoint.ts
+https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/bootstrap/src/zcode-protocol-entrypoint.ts
 
 `LICENSE` is unchanged. `NOTICE.md` is the explicitly labeled English
 translation of that commit's notice, describing ZCode rather than Gian.

@@ -50,6 +50,22 @@ export interface AttentionInboxRef {
   generation: number;
 }
 
+/** Exact channel/DM entry target for conversation & thread-reply notifications (R-UI4).
+ *  `root_id` is null for a top-level post and the thread root entry id for a thread reply. */
+export interface AttentionChannelEntryTarget {
+  type: 'channel_entry';
+  channel_id: string;
+  epoch: string;
+  root_id: string | null;
+  entry_id: string;
+}
+
+/** Active visible surface reported by the renderer for OS notification suppression (R-UI4).
+ *  Suppression must reflect what is actually on screen, never a hidden last-selected session. */
+export type VisibleNotificationSurface =
+  | { kind: 'session'; sessionId: string }
+  | { kind: 'conversation'; channelId: string; threadRootId: string | null };
+
 export type AttentionNavigationTarget =
   | InboxTarget
   | {
@@ -58,7 +74,8 @@ export type AttentionNavigationTarget =
       sidechat_id: string;
       turn: number | null;
       interaction_id: string | null;
-    };
+    }
+  | AttentionChannelEntryTarget;
 
 export interface AttentionControlItem {
   id: string;
@@ -163,6 +180,7 @@ const TARGET_KEYS: Record<string, readonly string[]> = {
   schedule_confirmation: ['type', 'confirmation_id'],
   unavailable: ['type', 'reason'],
   side_chat: ['type', 'parent_session_id', 'sidechat_id', 'turn', 'interaction_id'],
+  channel_entry: ['type', 'channel_id', 'epoch', 'root_id', 'entry_id'],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -244,6 +262,12 @@ export function isAttentionNavigationTarget(value: unknown): value is AttentionN
       && isBoundedString(value.sidechat_id, 1, 512)
       && (value.turn === null || isPositiveInt(value.turn))
       && (value.interaction_id === null || isOpaqueInteractionId(value.interaction_id));
+  }
+  if (value.type === 'channel_entry') {
+    return isBoundedString(value.channel_id, 1, 128)
+      && isBoundedString(value.epoch, 1, 128)
+      && (value.root_id === null || isBoundedString(value.root_id, 1, 128))
+      && isBoundedString(value.entry_id, 1, 128);
   }
   return isInboxTarget(value);
 }

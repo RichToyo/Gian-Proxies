@@ -140,6 +140,76 @@
     {
       "path": "packages/proxies/zcode-proxy/assets/logo-light.png",
       "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/antigravity-dark.png",
+      "sha256": "c8ae82dfb8550a772969bfef1a9842124ae22383f8c191572b6d784bc23a83c0",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/antigravity-light.png",
+      "sha256": "c8ae82dfb8550a772969bfef1a9842124ae22383f8c191572b6d784bc23a83c0",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/claude-dark.png",
+      "sha256": "a65c6427201ce17bea5c7aad8ec3b8ca9bd94102c660542081e8cf939da886de",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/claude-light.png",
+      "sha256": "a65c6427201ce17bea5c7aad8ec3b8ca9bd94102c660542081e8cf939da886de",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/codex-dark.png",
+      "sha256": "91b9fb986d2623f746433928a5395e258bfec013b695a534132f9785df82d24b",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/codex-light.png",
+      "sha256": "434e4bf19f8dcb0358f4ec8ccc3fcd9f25b1967dfc7cd3eb885f6e51722dc5a0",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/dsh-dark.png",
+      "sha256": "d1e6058d19b04817a623dc6e3a99405c70defaf412e9296edf7dbe2032ff7cbe",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/dsh-light.png",
+      "sha256": "d1e6058d19b04817a623dc6e3a99405c70defaf412e9296edf7dbe2032ff7cbe",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/grok-dark.png",
+      "sha256": "2c645c9b9ab3a2d0669f8ac5cb41edd6e8917093d0f611ebfe99e50b4f2d233e",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/grok-light.png",
+      "sha256": "2c645c9b9ab3a2d0669f8ac5cb41edd6e8917093d0f611ebfe99e50b4f2d233e",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/kimi-dark.png",
+      "sha256": "cf05e926a83775536db9aa85602ae8f4848bde16913ce9701aba419deeeff338",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/kimi-light.png",
+      "sha256": "11d9667286a0d9b4702caa7c929ce66f3e191fd1d4cf62309bce20c013925270",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/zcode-dark.png",
+      "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3",
+      "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/host-go/internal/session/assets/logos/zcode-light.png",
+      "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3",
+      "reviewedOn": "2026-12-15"
     }
   ]
 }

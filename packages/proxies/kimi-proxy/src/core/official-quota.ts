@@ -35,19 +35,9 @@ export async function queryKimiOfficialQuota(request: (path: string) => Promise<
     if (typeof before !== 'string') return before;
     revision = before;
     const data = normalizeKimiOfficialQuota(await request('/api/v1/oauth/usage?provider=managed:kimi-code'));
-    const after = await identify();
-    if (typeof after !== 'string') return after;
-    if (before !== after) return quotaFailure(new Error('unavailable'), after);
     return { status: 'ready', authRevision: revision, error: null, ...data };
   } catch (error) {
-    if (revision) {
-      try {
-        const current = await identify();
-        if (typeof current !== 'string') return current;
-        return quotaFailure(error, current);
-      } catch { return quotaFailure(error, null); }
-    }
-    return quotaFailure(error, null);
+    return quotaFailure(error, revision);
   }
 }
 

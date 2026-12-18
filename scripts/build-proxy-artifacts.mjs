@@ -14,14 +14,73 @@ import { dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { build } from 'esbuild';
-
 const execFileAsync = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const platform = 'darwin-arm64';
+const defaultPlatform = 'darwin-arm64';
 const SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const RELEASE_ID_RE = /^[a-z][a-z0-9-]{0,63}$/;
 const ACCEPTANCE_SETUPS = new Set(['default', 'claude-settings', 'kimi-store', 'dsh-profile']);
+
+/** Supported Go Proxy cross-compilation targets (Direction A). */
+export const GO_PROXY_PLATFORMS = Object.freeze({
+  'darwin-arm64': { goos: 'darwin', goarch: 'arm64', ext: '' },
+  'darwin-x64': { goos: 'darwin', goarch: 'amd64', ext: '' },
+  'linux-x64': { goos: 'linux', goarch: 'amd64', ext: '' },
+  'linux-arm64': { goos: 'linux', goarch: 'arm64', ext: '' },
+  'win32-x64': { goos: 'windows', goarch: 'amd64', ext: '.exe' },
+});
+
+export const JS_PROXY_ENTRY_RE = /\.(?:js|mjs|cjs)$/;
+
+export function isJavaScriptProxyEntry(entry) {
+  return typeof entry === 'string' && JS_PROXY_ENTRY_RE.test(entry);
+}
+
+export function expectedProxyManifest(definition, { platform = defaultPlatform, legacyTS = false } = {}) {
+  const manifest = structuredClone(definition.manifest);
+  if (legacyTS) {
+    manifest.entry = 'proxy.mjs';
+    return manifest;
+  }
+  const platformSpec = GO_PROXY_PLATFORMS[platform];
+  if (!platformSpec) {
+    throw new Error(`Unsupported Go proxy target platform: ${platform}`);
+  }
+  const binaryName = definition.goBinaryName ?? definition.directory;
+  if (!binaryName) {
+    throw new Error(`${definition.pluginId ?? definition.id ?? 'proxy'} is missing goBinaryName`);
+  }
+  manifest.entry = `${binaryName}${platformSpec.ext}`;
+  return manifest;
+}
+
+export function hostPlatformId() {
+  if (process.platform === 'darwin') {
+    return process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-x64';
+  }
+  if (process.platform === 'linux') {
+    return process.arch === 'arm64' ? 'linux-arm64' : 'linux-x64';
+  }
+  if (process.platform === 'win32') {
+    return 'win32-x64';
+  }
+  return `${process.platform}-${process.arch}`;
+}
+
+export function resolveTargetPlatforms(rawPlatform) {
+  if (!rawPlatform) return [defaultPlatform];
+  if (rawPlatform === 'all') return Object.keys(GO_PROXY_PLATFORMS);
+  const requested = rawPlatform.split(',').map(item => item.trim()).filter(Boolean);
+  if (requested.length === 0) return [defaultPlatform];
+  for (const target of requested) {
+    if (!Object.hasOwn(GO_PROXY_PLATFORMS, target)) {
+      throw new Error(
+        `Unsupported proxy artifact platform: ${target}. Supported: ${Object.keys(GO_PROXY_PLATFORMS).join(', ')}`,
+      );
+    }
+  }
+  return [...new Set(requested)];
+}
 
 export function canonicalRelativePath(value) {
   const candidate = typeof value === 'string' && value.startsWith('./') ? value.slice(2) : value;
@@ -87,6 +146,8 @@ export async function discoverProxyDefinitions(repoRoot = root) {
       packageName: packageMetadata.name,
       pluginVersion: packageMetadata.version,
       sourceEntry: join(proxiesDir, directory, packageMetadata.main),
+      goCmdPackage: `./cmd/${directory}`,
+      goBinaryName: directory,
       bundlePackages: release.bundlePackages ?? [],
       shipping: release.shipping,
       runtimeQualification: release.runtimeQualification ?? null,
@@ -143,6 +204,7 @@ export function assertRuntimeManifest(manifest) {
 }
 
 export async function buildProxyBundle(entryPoint, outfile, packageIdentity) {
+  const { build } = await import('esbuild');
   if (packageIdentity) {
     if (!/^@gian\/[a-z0-9-]+-proxy$/.test(packageIdentity.name ?? '') || !SEMVER_RE.test(packageIdentity.version ?? '')) {
       throw new Error('Invalid bundled Proxy package identity');
@@ -203,10 +265,90 @@ export async function assertProxySelfTest(entryPoint, manifest) {
   }
 }
 
+export async function buildGoProxyBinary(definition, outfile, targetPlatform = defaultPlatform, repoRoot = root) {
+  const spec = GO_PROXY_PLATFORMS[targetPlatform];
+  if (!spec) {
+    throw new Error(`Unsupported Go proxy target platform: ${targetPlatform}`);
+  }
+  const proxiesGoDir = join(repoRoot, 'packages', 'proxies-go');
+  const goCmd = definition.goCmdPackage ?? `./cmd/${definition.directory}`;
+  await execFileAsync(
+    'go',
+    ['build', '-trimpath', '-ldflags=-s -w', '-o', outfile, goCmd],
+    {
+      cwd: proxiesGoDir,
+      env: {
+        ...process.env,
+        CGO_ENABLED: '0',
+        GOOS: spec.goos,
+        GOARCH: spec.goarch,
+      },
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (spec.goos !== 'windows') {
+    await chmod(outfile, 0o755);
+  }
+}
+
+export async function assertGoProxySelfTest(binaryPath, manifest) {
+  const result = await execFileAsync(binaryPath, ['--self-test'], {
+    timeout: 5_000,
+    maxBuffer: 64 * 1024,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIAN_PLUGIN_ID: manifest.id,
+      GIAN_PROTOCOL_VERSIONS: '2.2,2.3',
+    },
+  });
+  let response;
+  try {
+    response = JSON.parse(String(result.stdout).trim());
+  } catch {
+    throw new Error(`${manifest.id} Go proxy self-test returned invalid JSON`);
+  }
+  if (
+    response?.schemaVersion !== manifest.schemaVersion
+    || response?.pluginVersion !== manifest.pluginVersion
+    || response?.id !== manifest.id
+    || response?.ok !== true
+  ) {
+    throw new Error(
+      `${manifest.id} Go proxy self-test returned an invalid result: ${JSON.stringify(response)}`,
+    );
+  }
+}
+
+export async function assertPackagedProxySelfTest(packageDir, manifest) {
+  const entryPath = join(packageDir, manifest.entry);
+  if (isJavaScriptProxyEntry(manifest.entry)) {
+    return assertProxySelfTest(entryPath, manifest);
+  }
+  return assertGoProxySelfTest(entryPath, manifest);
+}
+
+export async function createUstarTarGz(packageDir, assetPath) {
+  if (process.platform === 'darwin') {
+    await execFileAsync(
+      '/usr/bin/tar',
+      ['--format', 'ustar', '--no-xattrs', '--no-mac-metadata', '-czf', assetPath, '-C', packageDir, '.'],
+      { env: { ...process.env, COPYFILE_DISABLE: '1' } },
+    );
+    return;
+  }
+  await execFileAsync('tar', ['--format=ustar', '-czf', assetPath, '-C', packageDir, '.']);
+}
+
 function parseArgs(argv) {
   const args = new Map();
+  const BOOLEAN_FLAGS = new Set(['legacy-ts']);
   for (let index = 0; index < argv.length; index += 1) {
     const key = argv[index];
+    if (key?.startsWith('--') && BOOLEAN_FLAGS.has(key.slice(2))) {
+      args.set(key.slice(2), 'true');
+      continue;
+    }
     const value = argv[index + 1];
     if (key?.startsWith('--') && value && !value.startsWith('--')) {
       args.set(key.slice(2), value);
@@ -249,60 +391,72 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     throw new Error('The Owner-selected no-test packaging exception is limited to explicitly approved versions');
   }
   const outputDir = resolve(root, args.get('output') ?? 'artifacts/proxies');
+  const legacyTS = args.get('legacy-ts') === 'true' || options.legacyTS === true;
+  const targetPlatforms = resolveTargetPlatforms(args.get('platform'));
+  const currentHostPlatform = hostPlatformId();
   await mkdir(outputDir, { recursive: true });
 
-  for (const definition of selectedDefinitions) {
-    const { id, pluginVersion } = definition;
-    const requestedVersion = args.get('version');
-    if (requestedVersion && requestedVersion !== pluginVersion) {
-      throw new Error(
-        `${id} package version ${pluginVersion} does not match requested ${requestedVersion}`,
-      );
-    }
-    const manifest = structuredClone(definition.manifest);
-    assertRuntimeManifest(manifest);
-    const staging = join(outputDir, `.staging-${id}`);
-    const packageDir = join(staging, 'package');
-    const proxyEntry = join(packageDir, 'proxy.mjs');
-    const assetName = `gian-proxy-${id}-${pluginVersion}-${platform}.tar.gz`;
-    const assetPath = join(outputDir, assetName);
-    const manifestAssetPath = `${assetPath}.manifest.json`;
-    await rm(staging, { recursive: true, force: true });
-    await mkdir(packageDir, { recursive: true });
-    try {
-      await buildProxyBundle(definition.sourceEntry, proxyEntry, {
-        name: definition.packageName, version: pluginVersion,
-      });
-      await chmod(proxyEntry, 0o755);
-      for (const companion of definition.bundlePackages) {
-        if (!/^[a-z][a-z0-9-]+$/.test(companion.directory ?? '')
-          || !canonicalRelativePath(companion.path)
-          || !Array.isArray(companion.files) || companion.files.length === 0) {
-          throw new Error('Invalid bundled package metadata');
-        }
-        for (const file of companion.files) {
-          if (!canonicalRelativePath(file)) throw new Error('Invalid bundled package file');
-          await cp(join(root, 'packages/proxies', companion.directory, file),
-            join(packageDir, companion.path, file), { recursive: true, errorOnExist: true, force: false });
-        }
+  for (const targetPlatform of targetPlatforms) {
+    for (const definition of selectedDefinitions) {
+      const { id, pluginVersion } = definition;
+      const requestedVersion = args.get('version');
+      if (requestedVersion && requestedVersion !== pluginVersion) {
+        throw new Error(
+          `${id} package version ${pluginVersion} does not match requested ${requestedVersion}`,
+        );
       }
-      const references = [
-        ...Object.values(manifest.branding?.logo ?? {}).filter(Boolean),
-        ...(manifest.skills ?? []),
-      ];
-      for (const reference of references) {
-        await copyManifestReference(definition, packageDir, reference);
-      }
-      if (!options.ownerAuthorizedNoTests) await assertProxySelfTest(proxyEntry, manifest);
-      const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
-      await writeFile(join(packageDir, 'manifest.json'), manifestJson);
-      await writeFile(manifestAssetPath, manifestJson);
-      await execFileAsync('/usr/bin/tar', ['-czf', assetPath, '-C', packageDir, '.']);
-      const checksum = createHash('sha256').update(await readFile(assetPath)).digest('hex');
-      await writeFile(`${assetPath}.sha256`, `${checksum}  ${assetName}\n`);
-      console.log(assetPath);
-    } finally {
+      const manifest = expectedProxyManifest(definition, { platform: targetPlatform, legacyTS });
+      assertRuntimeManifest(manifest);
+      const entryFilename = manifest.entry;
+      const staging = join(outputDir, `.staging-${id}-${targetPlatform}`);
+      const packageDir = join(staging, 'package');
+      const proxyEntry = join(packageDir, entryFilename);
+      const assetName = `gian-proxy-${id}-${pluginVersion}-${targetPlatform}.tar.gz`;
+      const assetPath = join(outputDir, assetName);
+      const manifestAssetPath = `${assetPath}.manifest.json`;
       await rm(staging, { recursive: true, force: true });
+      await mkdir(packageDir, { recursive: true });
+      try {
+        if (legacyTS) {
+          await buildProxyBundle(definition.sourceEntry, proxyEntry, {
+            name: definition.packageName, version: pluginVersion,
+          });
+          await chmod(proxyEntry, 0o755);
+        } else {
+          await buildGoProxyBinary(definition, proxyEntry, targetPlatform, root);
+        }
+        for (const companion of definition.bundlePackages) {
+          if (!/^[a-z][a-z0-9-]+$/.test(companion.directory ?? '')
+            || !canonicalRelativePath(companion.path)
+            || !Array.isArray(companion.files) || companion.files.length === 0) {
+            throw new Error('Invalid bundled package metadata');
+          }
+          for (const file of companion.files) {
+            if (!canonicalRelativePath(file)) throw new Error('Invalid bundled package file');
+            await cp(join(root, 'packages/proxies', companion.directory, file),
+              join(packageDir, companion.path, file), { recursive: true, errorOnExist: true, force: false });
+          }
+        }
+        const references = [
+          ...Object.values(manifest.branding?.logo ?? {}).filter(Boolean),
+          ...(manifest.skills ?? []),
+        ];
+        for (const reference of references) {
+          await copyManifestReference(definition, packageDir, reference);
+        }
+        if (!options.ownerAuthorizedNoTests && (legacyTS || targetPlatform === currentHostPlatform)) {
+          await assertPackagedProxySelfTest(packageDir, manifest);
+        }
+        const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
+        await writeFile(join(packageDir, 'manifest.json'), manifestJson);
+        await writeFile(manifestAssetPath, manifestJson);
+        await createUstarTarGz(packageDir, assetPath);
+        const checksum = createHash('sha256').update(await readFile(assetPath)).digest('hex');
+        await writeFile(`${assetPath}.sha256`, `${checksum}  ${assetName}\n`);
+        console.log(assetPath);
+      } finally {
+        await rm(staging, { recursive: true, force: true });
+      }
     }
   }
 }

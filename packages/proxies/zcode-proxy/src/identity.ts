@@ -6,11 +6,11 @@ export const PLUGIN_ID = 'com.zhipu.zcode';
 export const PLUGIN_NAME = 'ZCode';
 export const PLUGIN_VERSION = packageInfo.version;
 
-/** Inner wire facts for the open-source ZCode CLI 0.17.0
- *  (github.com/zai-org/ZCode @ 3c5b227649371507ddc4eb46ac5133afe6db1cab). */
+/** Inner wire facts for the open-source ZCode CLI 0.18.4
+ *  (github.com/zai-org/ZCode @ 82a618d43999f50b22115cfba5d602ec2c6b9e8b, v4.2.0). */
 export const INNER_PROTOCOL_NAME = 'ZCode Protocol';
 export const INNER_PROTOCOL_VERSION = 1;
-export const VERIFIED_CLI_VERSIONS = ['0.17.0'] as const;
+export const VERIFIED_CLI_VERSIONS = ['0.18.4'] as const;
 
 /** Outer capability set, rebased onto the 0.16.9 runtime surface:
  *  - `input.localImage` / `input.localFile`: v4 sendText attachments accept

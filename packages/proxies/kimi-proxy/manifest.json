@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "kimi",
   "displayName": "Kimi Code",
-  "pluginVersion": "0.5.6",
+  "pluginVersion": "0.8.0",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",

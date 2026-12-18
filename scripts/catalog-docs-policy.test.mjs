@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import {
   assertApprovedBaseCatalog, assertNextCatalogSequence, assertSameCatalogExecutables,
   assertSelectedCatalogExecutables, CATALOG_SEQUENCE_REPOSITORIES, catalogDocumentationReleaseNotes,
-  assertSelectedCatalogPlan, assertQualifiedRuntime, certifiedStable, retainedCatalogContent,
-  selectedCatalogRecords, selectReleaseDefinitions,
+  assertSelectedCatalogPlan, assertQualifiedRuntime, certifiedStable, expectedProxyManifest,
+  retainedCatalogContent, selectedCatalogRecords, selectReleaseDefinitions,
 } from './catalog-docs-policy.mjs';
 
 const base = { sourceId: 'gian-official', sequence: 8, plugins: [{ pluginId: 'fixture', tagline: 'Old',
@@ -106,7 +106,7 @@ test('bootstrap base repository is an approved pair and the next sequence clears
   ]) assert.throws(() => assertNextCatalogSequence(input));
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
   assert.equal(selection.baseCatalogRepository, 'RichToyo/Gian-Proxies');
-  assert.equal(selection.baseCatalogTag, 'catalog-v1.92.0');
+  assert.equal(selection.baseCatalogTag, 'catalog-v1.91.0');
   assert.doesNotThrow(() => selectReleaseDefinitions(selection.providers.map(id => ({ id, shipping: true })), selection));
   const workflow = readFileSync(new URL('../.github/workflows/catalog-docs.yml', import.meta.url), 'utf8');
   assert.match(workflow, /base_catalog_repository/);
@@ -122,7 +122,8 @@ test('bootstrap base repository is an approved pair and the next sequence clears
 test('only a selected qualified addition may join the complete immutable base', () => {
   // Synthetic qualification fixtures, never release evidence or asset pins.
   const pluginId = 'io.fixture.new';
-  const manifest = { id: pluginId, pluginVersion: '0.0.1' };
+  const sourceManifest = { id: pluginId, pluginVersion: '0.0.1', entry: 'proxy.mjs', displayName: 'New' };
+  const manifest = { ...sourceManifest, entry: 'new-proxy' };
   const runtime = { version: '1.3.0' };
   const record = { pluginId, provider: 'new', version: '0.0.1', manifest, runtime,
     tag: 'proxy-new-v0.0.1', archive: 'new.tar.gz' };
@@ -131,7 +132,8 @@ test('only a selected qualified addition may join the complete immutable base', 
     assets: [{ name: 'new.tar.gz', size: 10, sha256: 'a'.repeat(64) }, { name: 'new.tar.gz.manifest.json', size: 20, sha256: 'b'.repeat(64) }] };
   const certificateBytes = Buffer.from(JSON.stringify(certificate));
   const certificateSha256 = createHash('sha256').update(certificateBytes).digest('hex');
-  const definition = { id: 'new', pluginId, pluginVersion: '0.0.1', shipping: true, manifest };
+  const definition = { id: 'new', pluginId, directory: 'new-proxy', goBinaryName: 'new-proxy',
+    pluginVersion: '0.0.1', shipping: true, manifest: sourceManifest };
   const coordinate = name => ({ url: `https://github.com/RichToyo/Gian-Proxies/releases/download/${record.tag}/${name}`,
     size: certificate.assets.find(item => item.name === name).size, sha256: certificate.assets.find(item => item.name === name).sha256 });
   const addition = { pluginId, stable: { pluginVersion: '0.0.1', manifest: coordinate('new.tar.gz.manifest.json'),
@@ -171,6 +173,39 @@ test('only a selected qualified addition may join the complete immutable base', 
     assert.throws(() => assertSelectedCatalogExecutables(base, next, [pluginId], invalid));
     assert.throws(() => assertSelectedCatalogPlan(base, 29, invalid));
   }
+  for (const mutate of [
+    x => { x.certificate.proxies[0].manifest.entry = 'proxy.mjs'; },
+    x => { x.certificate.proxies[0].manifest.entry = 'wrong-proxy'; },
+    x => { x.certificate.proxies[0].manifest.displayName = 'Tampered'; },
+    x => { x.certificate.proxies[0].manifest.unexpected = true; },
+  ]) {
+    const invalid = structuredClone(proof);
+    mutate(invalid);
+    invalid.certificateBytes = Buffer.from(JSON.stringify(invalid.certificate));
+    invalid.certificateSha256 = createHash('sha256').update(invalid.certificateBytes).digest('hex');
+    const invalidNext = structuredClone(next);
+    invalidNext.plugins[1].stable.combination.certificate.sha256 = invalid.certificateSha256;
+    assert.throws(() => assertSelectedCatalogExecutables(base, invalidNext, [pluginId], invalid), /exact selected shipping metadata/);
+    assert.throws(() => assertSelectedCatalogPlan(base, 29, invalid), /exact selected shipping metadata/);
+  }
+  const legacyCertificate = structuredClone(certificate);
+  legacyCertificate.proxies[0].manifest = { ...sourceManifest, entry: 'proxy.mjs' };
+  const legacyBytes = Buffer.from(JSON.stringify(legacyCertificate));
+  const legacySha256 = createHash('sha256').update(legacyBytes).digest('hex');
+  const legacyProof = { certificate: legacyCertificate, certificateBytes: legacyBytes,
+    certificateSha256: legacySha256, definitions: [definition], legacyTS: true };
+  assert.doesNotThrow(() => assertSelectedCatalogPlan(base, 29, legacyProof));
+});
+
+test('expectedProxyManifest swaps entry for Go binary by default and keeps strict field parity', () => {
+  const definition = { id: 'codex', pluginId: 'codex', directory: 'codex-proxy', goBinaryName: 'codex-proxy',
+    manifest: { id: 'codex', pluginVersion: '0.4.6', entry: 'proxy.mjs', process: { scope: 'shared' } } };
+  const goManifest = expectedProxyManifest(definition);
+  assert.equal(goManifest.entry, 'codex-proxy');
+  assert.deepEqual(goManifest.process, { scope: 'shared' });
+  assert.equal(definition.manifest.entry, 'proxy.mjs');
+  assert.equal(expectedProxyManifest(definition, { legacyTS: true }).entry, 'proxy.mjs');
+  assert.throws(() => expectedProxyManifest({ id: 'broken', manifest: { id: 'broken' } }), /goBinaryName/);
 });
 
 test('excluded documents, localized documents and branding come only from verified base bytes', () => {

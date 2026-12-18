@@ -9,14 +9,19 @@ the base global tools, and preserves native preset activation diagnostics.
 
 ## Runtime baseline
 
-The source candidate targets `@deepseek-ai/dsh@0.2.2-rc.5`, official tag
-`dsh-v0.2.2-rc.5`, commit `9c2670d3bce5275e0d1610272958121af87787bb`.
-rc.5 is the published baseline since DSH Proxy 0.4.1 with Bridge 0.1.12
-(Catalog 75). Bridge 0.1.13 (DSH Proxy 0.4.2) adds per-session Gian host
-services on rc.5; see "Native capabilities". The Bridge retains the old peer range and adds the exact
-0.2.2-rc.5 prerelease (rc.4 was never qualified and stays outside the range). Model
-selection uses the native Agent API when present and the legacy waterfall on
-older runtimes. Handshake reads the Bridge version from package metadata.
+Bridge 0.1.14 requires exactly `@deepseek-ai/dsh@0.3.0-rc.3` and a matching
+`@deepseek-ai/dsh-mcp-client` for per-Agent host services. Session format
+remains 4. Use Bridge 0.1.13 for 0.2.2-rc.5. The new presets depend on Office
+Kit, tool-document, the base preset registry and tool-registry-ptc. The old
+tool-office and tool-executor-ptc packages are not interchangeable. Upgrade
+the runtime lock and Proxy manifest together before packaging this candidate.
+
+PTC exposes only `run_code` in both the root registry and the model tool
+list. Nested SDK bindings are not root tools. In particular, web tools can
+be absent when the chat route cannot authenticate. An offline preset check
+must not require a direct `web_search` tool.
+
+Handshake reads the Bridge version from package metadata.
 The real Cordis host probes the mounted services at `initialize` and reports
 only what is present.
 
@@ -37,7 +42,7 @@ admitted and `session.create` / `resume` / `fork` dispose an Agent created after
 it. Stdin EOF leaves DSH through `appExit` (SIGTERM as fallback). The catalog
 revision is derived from the catalog content, and `catalog.changed` is
 announced only when that revision changes. The host patch disables
-`session-log-deepseek` and mounts `skill-office` for the presets' `tool-office`.
+`session-log-deepseek` and mounts `skill-office` for the presets' `tool-document`.
 
 ## Native capabilities
 

@@ -21,7 +21,29 @@ export interface BotStatusSummary {
 
 export type BotSeedScope =
   | { kind: 'dm'; channelId: string; privateMemory: string; continuation: string }
-  | { kind: 'group'; origin: ConversationOrigin; authorizedRoomSummary: string };
+  | { kind: 'group'; origin: ConversationOrigin; channelSessionId?: string; authorizedRoomSummary: string }
+  | { kind: 'external_group'; origin: ConversationOrigin; controllerDeviceId: string; channelSessionId: string; authorizedRoomSummary: string };
+
+/** Conversation-scoped history and Worker evidence boundary for `pa.search` and `pa.status`.
+ *  Channel turns (local or external) must NEVER search the bot's DM session (`bot.sessionId`),
+ *  DM Workers, or other channels' sessions/Workers. */
+export type BotSearchScope =
+  | { kind: 'dm'; botId: string; sessionId: string; workerSessionIds: readonly string[]; historySessionIds: readonly string[] }
+  | { kind: 'group' | 'external_group'; botId: string; channelId: string; epoch: string; membershipGeneration: number; channelSessionId: string; workerSessionIds: readonly string[] };
+
+export function allowedSearchSessionIds(scope: BotSearchScope): ReadonlySet<string> {
+  if (scope.kind === 'dm') {
+    return new Set([scope.sessionId, ...scope.workerSessionIds, ...scope.historySessionIds]);
+  }
+  return new Set([scope.channelSessionId, ...scope.workerSessionIds]);
+}
+
+/** Native filesystem restriction applied to channel/external-channel provider sessions. */
+export const channelNativeFilePolicySchema = z.strictObject({
+  scopeKind: z.enum(['group', 'external_group']),
+  denyPaths: z.array(z.string().min(1).max(2048)).min(1).max(64),
+});
+export type ChannelNativeFilePolicy = z.infer<typeof channelNativeFilePolicySchema>;
 
 export interface BotCostDelegates {
   rulesPrefix(version: string): string;
@@ -88,8 +110,8 @@ export const botEvidencePageSchema = z.strictObject({
 });
 
 /** Host constructs this from the current authenticated dispatch, independently
- * of tool params. Missing or superseded dispatches have no private-memory scope. */
-export function privateMemoryBotId(active: { kind: 'dm' | 'group'; botId: string } | null, callerBotId: string): string {
+ * of tool params. Missing, superseded, or channel/external-channel dispatches have no private-memory scope. */
+export function privateMemoryBotId(active: { kind: 'dm' | 'group' | 'external_group'; botId: string } | null, callerBotId: string): string {
   if (active?.kind !== 'dm' || active.botId !== callerBotId) throw new Error('Private bot memory unavailable');
   return active.botId;
 }

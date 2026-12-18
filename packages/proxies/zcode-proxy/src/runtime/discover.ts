@@ -9,8 +9,9 @@ const SETUP_URL = 'https://github.com/zai-org/ZCode';
 
 export const ZCODE_CLI_CONFIG_READINESS_ISSUE = {
   code: 'zcode_cli_config_missing',
-  message: 'ZCode model configuration is missing. Configure a provider with the installed '
-    + 'ZCode CLI (login/TUI), then retry. Gian does not create or modify provider credentials.',
+  message: 'ZCode model configuration is missing. Configure a provider via v2/provider_config.json, '
+    + 'ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, OPENAI_API_KEY, or the ZCode CLI, then retry. '
+    + 'Gian does not create or modify provider credentials.',
   repairable: true,
 } as const;
 
@@ -119,9 +120,19 @@ export async function probeZcodeRuntime(path: string): Promise<{
   } else if (!sourceMatches) {
     readinessIssue = { ...ZCODE_SOURCE_READINESS_ISSUE };
   } else {
-    const configPaths = [join(configHome, 'v2', 'provider_config.json'), join(configHome, 'cli', 'config.json')];
-    const configured = await Promise.all(configPaths.map(configPath => stat(configPath).then(info => info.isFile(), () => false)));
-    if (!configured.some(Boolean)) {
+    const skipOfficialLogin = process.env.ZCODE_SKIP_OFFICIAL_LOGIN?.trim() === '1';
+    const hasOpenAiApiKey = Boolean(process.env.OPENAI_API_KEY?.trim());
+    const explicitPersonalConfig = process.env.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE?.trim();
+    const dataBaseDir = process.env.ZCODE_DATA_BASE_DIR?.trim();
+    const configPaths = [
+      join(configHome, 'v2', 'provider_config.json'),
+      join(configHome, 'cli', 'config.json'),
+      ...(explicitPersonalConfig ? [explicitPersonalConfig] : []),
+      ...(dataBaseDir ? [join(dataBaseDir, '.zcode', 'v2', 'provider_config.json'), join(dataBaseDir, '.zcode', 'cli', 'config.json')] : []),
+    ];
+    const configured = skipOfficialLogin || hasOpenAiApiKey
+      || (await Promise.all(configPaths.map(configPath => stat(configPath).then(info => info.isFile(), () => false)))).some(Boolean);
+    if (!configured) {
       readinessIssue = { ...ZCODE_CLI_CONFIG_READINESS_ISSUE };
     }
   }

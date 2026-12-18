@@ -347,6 +347,19 @@ export type ServerToClientMessage =
   | TranslationUpdatedMessage
   | PaChangedMessage
   | EventsSubscribedMessage
+  | ImStatusMessage
+  | ImChangedMessage
+  | ImMessageMessage
+  | ImMessageUpdatedMessage
+  | ImConversationMessage
+  | ImMemberMessage
+  | ImReadMessage
+  | ImReactionMessage
+  | ImReceiptMessage
+  | ImWorkingMessage
+  | ImLaterMessage
+  | ImDraftsMessage
+  | ImHomeMessage
   | ErrorMessage;
 
 /**
@@ -373,6 +386,93 @@ export interface EventsSubscribedMessage {
 export interface PaChangedMessage {
   type: 'pa:changed';
   bot_id: string;
+}
+
+/** Company IM connection/enrollment status update broadcast by host-go. */
+export interface ImStatusMessage {
+  type: 'im:status';
+  status: unknown;
+}
+
+/** Coarse Company IM change notification broadcast by host-go. */
+export interface ImChangedMessage {
+  type: 'im:changed';
+  scope: string;
+  conversation_id?: string;
+  revision: number;
+}
+
+/** New Company IM message broadcast by host-go. */
+export interface ImMessageMessage {
+  type: 'im:message';
+  conversation_id: string;
+  message: unknown;
+  delivery: string;
+}
+
+/** Updated Company IM message broadcast by host-go. */
+export interface ImMessageUpdatedMessage {
+  type: 'im:message_updated';
+  conversation_id: string;
+  message: unknown;
+}
+
+/** Company IM conversation update broadcast by host-go. */
+export interface ImConversationMessage {
+  type: 'im:conversation';
+  conversation: unknown;
+}
+
+/** Company IM member update broadcast by host-go. */
+export interface ImMemberMessage {
+  type: 'im:member';
+  member: unknown;
+  reason: string;
+}
+
+/** Company IM read cursor update broadcast by host-go. */
+export interface ImReadMessage {
+  type: 'im:read';
+  read_cursor: unknown;
+}
+
+/** Company IM message reactions update broadcast by host-go. */
+export interface ImReactionMessage {
+  type: 'im:reaction';
+  conversation_id: string;
+  message_id: string;
+  reactions: unknown[];
+}
+
+/** Company IM delivery/bot receipt update broadcast by host-go. */
+export interface ImReceiptMessage {
+  type: 'im:receipt';
+  conversation_id: string;
+  receipt: unknown;
+}
+
+/** Company IM working bar items update broadcast by host-go. */
+export interface ImWorkingMessage {
+  type: 'im:working';
+  items: unknown[];
+}
+
+/** Company IM Later list update broadcast by host-go. */
+export interface ImLaterMessage {
+  type: 'im:later';
+  items: unknown[];
+}
+
+/** Company IM drafts update broadcast by host-go. */
+export interface ImDraftsMessage {
+  type: 'im:drafts';
+  drafts: unknown[];
+}
+
+/** Company IM Home items update broadcast by host-go. */
+export interface ImHomeMessage {
+  type: 'im:home';
+  items: unknown[];
 }
 
 /** One Inbox row changed. `item.generation` is the only generation a client may mark read. */

@@ -403,17 +403,22 @@ export async function runDshBridgeCanary(options = {}) {
       assert.equal(createdReport?.nativeSessionId, created.session.nativeId);
       assert.ok(createdReport?.tools?.length > 0);
       if (preset === 'standard') {
-        assert.ok(createdReport.tools.includes('web_search'));
+        // Web tools depend on route authentication in 0.3.0-rc.3. This
+        // isolated profile has no live provider credentials.
+        assert.ok(createdReport.tools.includes('subagent'));
+        assert.ok(createdReport.tools.includes('workflow'));
         assert.ok(createdReport.tools.includes('todo_write'));
       }
       if (preset === 'ptc') {
+        assert.deepEqual(createdReport.tools, ['run_code']);
         assert.deepEqual(createdReport.modelTools, ['run_code']);
-        assert.ok(createdReport.tools.includes('web_search'));
       }
       if (preset === 'minimal') {
         assert.equal(createdReport.tools.includes('web_search'), false);
+        assert.equal(createdReport.tools.includes('web_fetch'), false);
         assert.equal(createdReport.tools.includes('todo_write'), false);
         assert.equal(createdReport.tools.includes('subagent'), false);
+        assert.equal(createdReport.tools.includes('workflow'), false);
       }
 
       const closed = await client.request('session.close', { sessionId });

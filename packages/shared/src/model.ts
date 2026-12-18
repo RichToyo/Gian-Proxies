@@ -652,12 +652,14 @@ export type KeymapCommand =
   | 'navigation.forward'
   | 'session.rename'
   | 'session.later'
-  | 'session.archive';
+  | 'session.archive'
+  | 'channel.create';
 
 export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
   'app.quickSwitcher',
   'app.settings',
   'session.new',
+  'channel.create',
   'layout.toggleSidebar',
   'layout.togglePanel2',
   'layout.togglePanel3',

@@ -1,11 +1,14 @@
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { proxyDefinitions, assertProxySelfTest, main as buildArtifacts } from './build-proxy-artifacts.mjs';
+import {
+  assertPackagedProxySelfTest, expectedProxyManifest,
+  main as buildArtifacts, proxyDefinitions,
+} from './build-proxy-artifacts.mjs';
 import { proxyReleaseMetadata } from './proxy-release-metadata.mjs';
 import { assertZcodeSourceBinding } from './zcode-runtime-source.mjs';
 import { verifySource } from './verify-source.mjs';
@@ -42,7 +45,8 @@ function ownerDirectScope() {
   return null;
 }
 
-export function validateCertificate(certificate, expected = {}) {
+export function validateCertificate(certificate, expected = {}, options = {}) {
+  const { legacyTS = false } = options;
   const ownerDirect = certificate?.releaseMode === 'owner-authorized-no-tests';
   if (ownerDirect && (!ownerDirectScope() || certificate.status !== 'NOT_RUN'
     || !certificate.authorization?.requestedBy
@@ -73,8 +77,9 @@ export function validateCertificate(certificate, expected = {}) {
   for (const definition of shipping) {
     const record = certificate.proxies.find(p => p.provider === definition.id);
     const metadata = proxyReleaseMetadata(definition.id);
+    const expectedManifest = expectedProxyManifest(definition, { platform: 'darwin-arm64', legacyTS });
     if (!record || record.pluginId !== metadata.pluginId || record.version !== metadata.version
-      || record.tag !== metadata.tag || !isDeepStrictEqual(record.manifest, definition.manifest)
+      || record.tag !== metadata.tag || !isDeepStrictEqual(record.manifest, expectedManifest)
       || !metadata.runtime.verifiedVersions.includes(record.runtime.version)) throw new Error(`Certificate metadata mismatch: ${definition.id}`);
     assertQualifiedRuntime(record, definition, certificate);
     if (definition.id === 'zcode') {
@@ -114,10 +119,10 @@ async function build() {
   command('pnpm', ['exec', 'tsc', '-p', 'support/runtime-extractor/tsconfig.json']);
 }
 
-async function qualify() {
+async function qualify({ legacyTS = false } = {}) {
   if (process.env.GITHUB_REPOSITORY !== repository || process.env.GIAN_RUNNER_ENVIRONMENT !== 'github-hosted'
     || process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Qualification requires the GitHub-hosted macOS ARM64 product workflow');
-  if (process.env.GIAN_PROXY_OWNER_NO_TESTS === 'true') return ownerSelectedBuild();
+  if (process.env.GIAN_PROXY_OWNER_NO_TESTS === 'true') return ownerSelectedBuild({ legacyTS });
   const steps = [];
   const step = async (id, fn) => { await fn(); steps.push({ id, status: 'PASS' }); };
   await step('source', async () => {
@@ -143,18 +148,28 @@ async function qualify() {
   const runtimes = json(join(root, 'artifacts/runtimes/runtime-candidates.json'));
   const proxies = [];
   await step('archive-self-tests', async () => {
-    for (const definition of shipping) await buildArtifacts(['--plugin', definition.id, '--output', 'artifacts/proxies']);
+    for (const definition of shipping) {
+      await buildArtifacts(['--plugin', definition.id, '--output', 'artifacts/proxies', ...(legacyTS ? ['--legacy-ts'] : [])]);
+    }
     const { extractManagedRuntimeArchive } = await import('../support/runtime-extractor/dist/safe-extract.js');
     for (const definition of shipping) {
       const metadata = proxyReleaseMetadata(definition.id);
+      const expectedManifest = expectedProxyManifest(definition, { platform: 'darwin-arm64', legacyTS });
       const temporary = mkdtempSync(join(tmpdir(), 'gian-proxy-archive-'));
       try {
         const path = join(root, 'artifacts/proxies', metadata.asset);
         await extractManagedRuntimeArchive(readFileSync(path), temporary);
-        if (!isDeepStrictEqual(json(join(temporary, 'manifest.json')), definition.manifest)) throw new Error('Archived Manifest mismatch');
-        await assertProxySelfTest(join(temporary, 'proxy.mjs'), definition.manifest);
+        if (!isDeepStrictEqual(json(join(temporary, 'manifest.json')), expectedManifest)) throw new Error('Archived Manifest mismatch');
+        // Routes .js/.mjs/.cjs to assertProxySelfTest and native Go binaries to assertGoProxySelfTest.
+        await assertPackagedProxySelfTest(temporary, expectedManifest);
+        if (definition.id === 'dsh' && !definition.bundlePackages.some(companion => companion.path === 'bridge')) {
+          throw new Error('DSH Proxy must declare its bundled bridge directory');
+        }
         for (const companion of definition.bundlePackages) {
           for (const file of companion.files) if (!existsSync(join(temporary, companion.path, file))) throw new Error('Bundled companion is incomplete');
+        }
+        if (definition.id === 'dsh' && !statSync(join(temporary, 'bridge')).isDirectory()) {
+          throw new Error('DSH Proxy bundled bridge directory is missing');
         }
         for (const suffix of ['', '.sha256', '.manifest.json']) cpSync(`${path}${suffix}`, join(output, `${metadata.asset}${suffix}`));
       } finally { rmSync(temporary, { recursive: true, force: true }); }
@@ -166,7 +181,7 @@ async function qualify() {
         asset: { url: candidate.asset.url, sha256: candidate.asset.sha256, size: candidate.asset.size },
         format: candidate.format, entryRelativePath: candidate.entryRelativePath };
       proxies.push({ provider: definition.id, pluginId: metadata.pluginId, version: metadata.version,
-        tag: metadata.tag, archive: metadata.asset, manifest: definition.manifest, runtime,
+        tag: metadata.tag, archive: metadata.asset, manifest: expectedManifest, runtime,
         ...(candidate.source ? { runtimeSource: candidate.source } : {}),
         runtimeAsset: runtimes.candidates.find(r => r.provider === definition.id)?.asset.name ?? null,
         publishRuntime: runtimes.candidates.find(r => r.provider === definition.id)?.asset.publish ?? false });
@@ -185,14 +200,14 @@ async function qualify() {
     protocolPackage: json(join(root, 'protocol-package.json')), proxies,
     assets: readdirSync(output).sort().map(name => asset(join(output, name))),
     exclusions: ['App/Desktop acceptance', 'Host/Web journeys', 'real Provider turns', 'external ZCode App execution'] };
-  validateCertificate(certificate);
+  validateCertificate(certificate, {}, { legacyTS });
   put(join(output, 'certificate.json'), certificate);
   console.log(`Qualified ${proxies.length} exact Proxy archives; no App or real Provider acceptance claimed`);
 }
 
 /** One explicit Owner exception, limited to this version. Never manufacture
  * passing test evidence, and retain all provenance/byte/signature checks. */
-async function ownerSelectedBuild() {
+async function ownerSelectedBuild({ legacyTS = false } = {}) {
   if (!ownerDirectScope()
     || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || !process.env.GITHUB_ACTOR) {
     throw new Error('Owner-selected build without tests is limited to explicitly approved versions');
@@ -236,12 +251,13 @@ async function ownerSelectedBuild() {
       format: candidate.format, entryRelativePath: candidate.entryRelativePath };
   }
   rmSync(output, { recursive: true, force: true }); mkdirSync(output, { recursive: true });
-  await buildArtifacts(['--plugin', definition.id, '--output', 'artifacts/proxies'], { ownerAuthorizedNoTests: true });
+  await buildArtifacts(['--plugin', definition.id, '--output', 'artifacts/proxies', ...(legacyTS ? ['--legacy-ts'] : [])], { ownerAuthorizedNoTests: true });
   for (const suffix of ['', '.sha256', '.manifest.json']) {
     cpSync(join(root, 'artifacts/proxies', metadata.asset + suffix), join(output, metadata.asset + suffix));
   }
+  const expectedManifest = expectedProxyManifest(definition, { platform: 'darwin-arm64', legacyTS });
   const manifest = json(join(output, metadata.asset + '.manifest.json'));
-  if (!isDeepStrictEqual(manifest, shipping[0].manifest)) throw new Error('Packaged Manifest mismatch');
+  if (!isDeepStrictEqual(manifest, expectedManifest)) throw new Error('Packaged Manifest mismatch');
   const revision = git('rev-parse', 'HEAD');
   const runner = { environment: process.env.GIAN_RUNNER_ENVIRONMENT, os: process.env.RUNNER_OS, arch: process.env.RUNNER_ARCH,
     runId: process.env.GITHUB_RUN_ID, runAttempt: process.env.GITHUB_RUN_ATTEMPT };
@@ -256,15 +272,15 @@ async function ownerSelectedBuild() {
       tag: metadata.tag, archive: metadata.asset, manifest, runtime, runtimeAsset: null, publishRuntime: false }],
     assets: readdirSync(output).sort().map(name => asset(join(output, name))),
     exclusions: ['All test execution', 'Runtime probes', 'archive self-tests', 'App/Desktop acceptance', 'real Provider turns'] };
-  validateCertificate(certificate);
+  validateCertificate(certificate, {}, { legacyTS });
   put(join(output, 'certificate.json'), certificate);
   console.log(`Built ${definition.id} Proxy ${metadata.version} for Owner-selected direct publication; all tests NOT_RUN`);
 }
 
-function readCertified(directory) {
+function readCertified(directory, { legacyTS = false } = {}) {
   const certificate = validateCertificate(json(join(directory, 'certificate.json')), {
     revision: process.env.CERTIFIED_SHA, runId: process.env.CERTIFICATION_RUN_ID, runAttempt: process.env.CERTIFICATION_RUN_ATTEMPT,
-  });
+  }, { legacyTS });
   const run = JSON.parse(gh('api', `repos/${repository}/actions/runs/${certificate.runner.runId}`));
   if (run.status !== 'completed' || run.conclusion !== 'success' || run.path !== '.github/workflows/qualify.yml'
     || run.event !== 'workflow_dispatch' || run.head_repository.full_name !== repository || run.head_sha !== certificate.revision
@@ -292,8 +308,8 @@ function publishRelease(tag, paths, notes, latest = false) {
   if (!inspect()) throw new Error('Published release cannot be verified');
 }
 
-async function publish(directory) {
-  const certificate = readCertified(directory);
+async function publish(directory, { legacyTS = false } = {}) {
+  const certificate = readCertified(directory, { legacyTS });
   if (process.env.GITHUB_REPOSITORY !== repository) throw new Error('Wrong publication repository');
   for (const record of certificate.proxies) {
     if (git('rev-parse', `refs/tags/${record.tag}^{commit}`) !== certificate.revision) throw new Error('Maintainer must authorize an immutable tag at the qualified commit');
@@ -337,10 +353,11 @@ function authorizeCatalogPublication(sequence, issuedAt, base) {
   return tag;
 }
 
-async function catalog(directory, sequence, issuedAt) {
-  const certificate = readCertified(directory);
+async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {}) {
+  const certificate = readCertified(directory, { legacyTS });
   const certificateBytes = readFileSync(join(directory, 'certificate.json'));
-  const proof = { certificate, definitions: shipping, certificateBytes, certificateSha256: hash(certificateBytes) };
+  const proof = { certificate, definitions: shipping, certificateBytes, certificateSha256: hash(certificateBytes),
+    ...(legacyTS ? { legacyTS: true } : {}) };
   const tag = authorizeCatalogPublication(sequence, issuedAt, {
     repository: releaseSelection.baseCatalogRepository,
     tag: releaseSelection.baseCatalogTag,
@@ -527,11 +544,13 @@ async function catalogDocs(directory, sequence, issuedAt) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [mode, directory = 'certification', sequence, issuedAt] = process.argv.slice(2);
+  const rawArgs = process.argv.slice(2);
+  const legacyTS = rawArgs.includes('--legacy-ts');
+  const [mode, directory = 'certification', sequence, issuedAt] = rawArgs.filter(arg => arg !== '--legacy-ts');
   if (mode === 'build') await build();
-  else if (mode === 'qualify') await qualify();
-  else if (mode === 'publish') await publish(resolve(directory));
-  else if (mode === 'catalog') await catalog(resolve(directory), Number(sequence), issuedAt);
+  else if (mode === 'qualify') await qualify({ legacyTS });
+  else if (mode === 'publish') await publish(resolve(directory), { legacyTS });
+  else if (mode === 'catalog') await catalog(resolve(directory), Number(sequence), issuedAt, { legacyTS });
   else if (mode === 'catalog-docs') await catalogDocs(resolve(directory), Number(sequence), issuedAt);
   else throw new Error('Expected build, qualify, publish, catalog or catalog-docs');
 }

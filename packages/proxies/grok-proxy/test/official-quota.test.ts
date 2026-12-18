@@ -22,7 +22,7 @@ test('Grok native quota uses only account controls and returns no profile', asyn
   }, selection, env);
   assert.equal(result.status, 'ready');
   assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
-  assert.deepEqual(calls, ['x.ai/auth/info', 'x.ai/billing', 'x.ai/auth/info']);
+  assert.deepEqual(calls, ['x.ai/auth/info', 'x.ai/billing']);
   assert.deepEqual(result.windows, [{ id: 'included', label: 'Weekly', usedRatio: 0.25,
     resetAt: Date.parse('2026-10-26T00:00:00Z'), windowDurationMinutes: 10_080 }]);
   assert.deepEqual(result.balances, [{ currency: 'USD', total: '12.34', granted: null, toppedUp: null }]);
@@ -57,19 +57,19 @@ test('Grok missing login, unknown interface and malformed data stay distinct', a
   assert.equal(malformed.error, 'invalid_response');
 });
 
-test('Grok never publishes a prior account value after success or failure races', async () => {
-  for (const fail of [false, true]) {
-    let switched = false;
-    const result = await queryGrokOfficialQuota(initialized, async method => {
-      if (method === 'x.ai/auth/info') return { ...auth, principalId: switched ? 'other-user' : auth.principalId };
-      switched = true;
-      if (fail) throw Error('unavailable');
-      return billing;
-    }, selection, env);
-    assert.equal(result.status, 'error');
-    assert.deepEqual(result.windows, []);
-    assert.deepEqual(result.balances, []);
-  }
+test('Grok skips redundant auth/info recheck on billing error while keeping verified authRevision', async () => {
+  const calls: GrokQuotaMethod[] = [];
+  const result = await queryGrokOfficialQuota(initialized, async method => {
+    calls.push(method);
+    if (method === 'x.ai/auth/info') return auth;
+    throw Error('unavailable');
+  }, selection, env);
+  assert.equal(result.status, 'error');
+  assert.equal(result.error, 'unavailable');
+  assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(calls, ['x.ai/auth/info', 'x.ai/billing']);
+  assert.deepEqual(result.windows, []);
+  assert.deepEqual(result.balances, []);
 });
 
 test('Grok respects actual periods and handles exact cents without inventing monthly or weekly quota', () => {

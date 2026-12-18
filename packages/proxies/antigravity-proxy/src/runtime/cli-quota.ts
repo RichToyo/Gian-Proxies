@@ -46,6 +46,7 @@ export class AntigravityCliQuota {
     // (`runtimeBinaryPath`, else `GIAN_RUNTIME_BIN` in `env`) is the helper,
     // so quota reads the same CLI account the sessions use.
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 24_000);
+    timer.unref?.();
     const query = async (command: 'help' | 'changelog' | 'usage', expected?: AntigravityCliHelperIdentity): Promise<AntigravityCliReport> => {
       const result = await this.report(command, { ...this.options, env, signal,
         timeoutMs: Math.min(this.options.timeoutMs ?? 20_000, command === 'usage' ? 20_000 : 4_000),

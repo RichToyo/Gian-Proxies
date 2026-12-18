@@ -19,16 +19,27 @@ export default class GianCanaryPresetInspector {
       try {
         const tools = ctx.agentPresets.serviceFor(agent, 'tools') ?? agent.ctx.tools;
         const scope = scopeOf(agent.ctx);
-        const schemas = tools.schemas(scope);
+        const schemas = typeof tools.schemas === 'function'
+          ? tools.schemas(scope)
+          : tools.getAll(scope);
         const prompt = ctx.agentPresets.serviceFor(agent, 'systemPrompt') ?? agent.ctx.systemPrompt;
         if (!prompt || typeof prompt.assemble !== 'function') throw new Error('Native system prompt assembly is unavailable');
         const assembled = await prompt.assemble({ scope, agent });
         if (!Array.isArray(assembled.tools)) throw new Error('Native model tool view is unavailable');
+        const preset = ctx.agentPresets.composedPreset(agent.ctx);
+        if (preset === 'ptc' && typeof tools.schemas !== 'function') {
+          // getAll returns root definitions, not the program's nested SDK.
+          for (const entries of [schemas, assembled.tools]) {
+            if (entries.length !== 1 || entries[0].name !== 'run_code') {
+              throw new Error('PTC must expose only run_code');
+            }
+          }
+        }
         await this.report({
           type: 'agent',
           nativeSessionId: agent.session.id,
           source,
-          preset: ctx.agentPresets.composedPreset(agent.ctx),
+          preset,
           tools: schemas.map(schema => schema.name).sort(),
           modelTools: assembled.tools.map(schema => schema.name).sort(),
         });

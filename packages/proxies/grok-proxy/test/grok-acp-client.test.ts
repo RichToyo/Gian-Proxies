@@ -89,7 +89,7 @@ test('quota reads traverse the native extension wire without creating or prompti
   try {
     const result = await client.readOfficialQuota({ model: null, provider: null, identityNonce: 'a'.repeat(64) });
     assert.equal(result.status, 'ready', JSON.stringify({ result, calls }));
-    assert.deepEqual(calls, ['_x.ai/auth/info', '_x.ai/billing', '_x.ai/auth/info']);
+    assert.deepEqual(calls, ['_x.ai/auth/info', '_x.ai/billing']);
     assert.equal(client.extensions.supports('x.ai/billing'), true);
   } finally { await client.stop(); }
 });

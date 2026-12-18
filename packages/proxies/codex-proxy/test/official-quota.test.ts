@@ -6,7 +6,7 @@ const binding = { configHome: '/isolated/codex', runtimeVersion: 'fixture', auth
 const quotaEnv = { CODEX_HOME: '/isolated/codex', GIAN_AGENT_HOME: '/isolated/codex', GIAN_RUNTIME_BIN: '/isolated/codex-bin' };
 const selection = { model: null, provider: null, identityNonce: 'c'.repeat(64) };
 
-test('live Codex control route qualifies twice and never creates a thread or model turn', async () => {
+test('live Codex control route qualifies once and never creates a thread or model turn', async () => {
   const calls: string[] = [];
   const result = await queryCodexOfficialQuota(async method => {
     calls.push(method);
@@ -17,7 +17,7 @@ test('live Codex control route qualifies twice and never creates a thread or mod
   assert.equal(result.status, 'ready');
   assert.equal(result.windows[0]?.usedRatio, 1);
   assert.match(result.authRevision!, /^[a-f0-9]{64}$/u);
-  assert.deepEqual(calls, ['config/read', 'account/read', 'account/rateLimits/read', 'config/read', 'account/read']);
+  assert.deepEqual(calls, ['config/read', 'account/read', 'account/rateLimits/read']);
   assert.equal(JSON.stringify(result).includes('fixture@example.invalid'), false);
 });
 
@@ -41,35 +41,61 @@ test('malformed native account data stays an error, not proof to hide the Agent'
   assert.equal(result.error, 'invalid_response');
 });
 
-test('live Codex control drops a quota response when the account changes in flight', async () => {
-  let reads = 0;
-  const result = await queryCodexOfficialQuota(async method => {
+test('Codex avoids redundant identify on rate-limit error and preserves verified authRevision', async () => {
+  const calls: string[] = [];
+  const request: Parameters<typeof queryCodexOfficialQuota>[0] = async method => {
+    calls.push(method);
     if (method === 'config/read') return { config: {} };
-    if (method === 'account/read') return { requiresOpenaiAuth: true, account: { type: 'chatgpt', email: `${reads++}@fixture.invalid` } };
-    return { rateLimits: { primary: { usedPercent: 10 } } };
-  }, selection, quotaEnv);
-  assert.equal(result.status, 'error');
-  assert.deepEqual(result.windows, []);
+    if (method === 'account/read') return { requiresOpenaiAuth: true, account: { type: 'chatgpt', email: 'first@fixture.invalid' } };
+    throw Object.assign(new Error('private response must not leak'), { status: 429 });
+  };
+  const failed = await queryCodexOfficialQuota(request, selection, quotaEnv, { log: () => undefined });
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.error, 'rate_limited');
+  assert.match(failed.authRevision!, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(calls, ['config/read', 'account/read', 'account/rateLimits/read']);
+  assert.equal(JSON.stringify(failed).includes('private response'), false);
 });
 
-test('Codex rechecks identity on failed quota requests before permitting stale cache reuse', async () => {
-  let identity = 'first@fixture.invalid';
-  let failing = false;
-  const request: Parameters<typeof queryCodexOfficialQuota>[0] = async method => {
-    if (method === 'config/read') return { config: {} };
-    if (method === 'account/read') return { requiresOpenaiAuth: true, account: { type: 'chatgpt', email: identity } };
-    if (failing) {
-      identity = 'second@fixture.invalid';
-      throw Object.assign(new Error('private response must not leak'), { status: 429 });
-    }
-    return { rateLimits: { primary: { usedPercent: 10 } } };
+test('Codex bounds account/read with a short timeout and reuses cached app-server identity on timeout', async () => {
+  const now = 1_000_000;
+  const cached = {
+    auth: { requiresOpenaiAuth: true, account: { type: 'chatgpt', email: 'cached@fixture.invalid', planType: 'plus' } },
+    observedAt: now - 30_000,
   };
-  const first = await queryCodexOfficialQuota(request, selection, quotaEnv);
-  failing = true;
-  const failed = await queryCodexOfficialQuota(request, selection, quotaEnv);
-  assert.equal(failed.error, 'rate_limited');
-  assert.notEqual(failed.authRevision, first.authRevision);
-  assert.equal(JSON.stringify(failed).includes('private response'), false);
+  const freshCalls: string[] = [];
+  const reused = await queryCodexOfficialQuota(async method => {
+    freshCalls.push(method);
+    if (method === 'config/read') return { config: {} };
+    if (method === 'account/read') throw Error('should reuse fresh cached account');
+    return { rateLimits: { primary: { usedPercent: 20, windowDurationMins: 300 } } };
+  }, selection, quotaEnv, { cachedAccount: cached, now: () => now, log: () => undefined });
+  assert.equal(reused.status, 'ready');
+  assert.deepEqual(freshCalls, ['config/read', 'account/rateLimits/read']);
+
+  // When cache is past fresh TTL but within fallback window, timeout on account/read falls back cleanly.
+  const fallbackCalls: string[] = [];
+  const fallback = await queryCodexOfficialQuota(async method => {
+    fallbackCalls.push(method);
+    if (method === 'config/read') return { config: {} };
+    if (method === 'account/read') throw new Error('workspace routing discovery timed out');
+    return { rateLimits: { primary: { usedPercent: 40, windowDurationMins: 300 } } };
+  }, selection, quotaEnv, {
+    cachedAccount: { ...cached, observedAt: now - 5 * 60_000 },
+    now: () => now,
+    log: () => undefined,
+  });
+  assert.equal(fallback.status, 'ready');
+  assert.equal(fallback.windows[0]?.usedRatio, 0.4);
+  assert.deepEqual(fallbackCalls, ['config/read', 'account/read', 'account/rateLimits/read']);
+
+  // Without cached identity, hanging account/read fails fast at accountReadTimeoutMs instead of waiting deadlineMs.
+  const timedOut = await queryCodexOfficialQuota(async method => {
+    if (method === 'config/read') return { config: {} };
+    return new Promise(() => undefined);
+  }, selection, quotaEnv, { accountReadTimeoutMs: 25, deadlineMs: 5_000, log: () => undefined });
+  assert.equal(timedOut.status, 'error');
+  assert.equal(timedOut.error, 'timeout');
 });
 test('Codex native quota is account-scoped, window-aware, and never calls account token usage', async () => {
   const calls: string[] = [];

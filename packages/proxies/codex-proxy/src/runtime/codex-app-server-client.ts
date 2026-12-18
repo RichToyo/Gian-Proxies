@@ -386,6 +386,7 @@ export class CodexAppServerClient extends EventEmitter implements CodexRuntime {
   private readonly retiringGroups = new Map<number, Promise<Error | null>>();
   private nextGeneration = 1;
   private activeGeneration: number | null = null;
+  private cachedQuotaAccount: { generation: number; auth: Record<string, unknown>; observedAt: number } | null = null;
   private startupAbort: { generation: number; controller: AbortController } | null = null;
 
   constructor(options: {
@@ -401,6 +402,7 @@ export class CodexAppServerClient extends EventEmitter implements CodexRuntime {
     if (!this.startPromise) {
       const generation = this.nextGeneration++;
       this.activeGeneration = generation;
+      this.cachedQuotaAccount = null;
       const startPromise = this.start(generation);
       this.startPromise = startPromise;
       void startPromise.catch(() => {
@@ -665,6 +667,7 @@ export class CodexAppServerClient extends EventEmitter implements CodexRuntime {
     // Invalidate the generation before closing/killing. Both operations can
     // synchronously re-enter through close/exit in fakes and some runtimes.
     this.activeGeneration = null;
+    this.cachedQuotaAccount = null;
     this.process = null;
     this.startPromise = null;
     this.writeChain = Promise.resolve();
@@ -902,7 +905,27 @@ export class CodexAppServerClient extends EventEmitter implements CodexRuntime {
 
   async readOfficialQuota(params: import('@gian/proxy-protocol').OfficialQuotaReadParams) {
     const { queryCodexOfficialQuota } = await import('../core/official-quota.js');
-    return queryCodexOfficialQuota((method, body) => this.request(method, body), params);
+    const generation = this.activeGeneration;
+    const cachedAccount =
+      generation !== null && this.cachedQuotaAccount && this.cachedQuotaAccount.generation === generation
+        ? { auth: this.cachedQuotaAccount.auth, observedAt: this.cachedQuotaAccount.observedAt }
+        : null;
+    return queryCodexOfficialQuota(
+      (method, body, options) => this.request(method, body, options),
+      params,
+      process.env,
+      {
+        cachedAccount,
+        onAccountRead: (auth) => {
+          if (this.activeGeneration !== null) {
+            this.cachedQuotaAccount = { generation: this.activeGeneration, auth, observedAt: Date.now() };
+          }
+        },
+        onAuthInvalidated: () => {
+          this.cachedQuotaAccount = null;
+        },
+      },
+    );
   }
 
   async startThread(options: {

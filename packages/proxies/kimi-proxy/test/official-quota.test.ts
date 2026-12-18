@@ -17,9 +17,34 @@ test('live Kimi account route checks model ownership and returns no account prof
   assert.equal(result.status, 'ready');
   assert.equal(result.windows.length, 1);
   assert.equal(result.windows[0]?.id, 'limit7d');
+  assert.deepEqual(calls, [
+    '/api/v1/auth',
+    '/api/v1/config',
+    '/api/v1/oauth/userinfo?provider=managed:kimi-code',
+    '/api/v1/oauth/usage?provider=managed:kimi-code',
+  ]);
   assert.equal(calls.some(path => path.includes('/sessions')), false);
   assert.equal(JSON.stringify(result).includes('fixture-user'), false);
   assert.equal(JSON.stringify(result).includes('must-not-leak'), false);
+});
+test('Kimi does not run redundant identify calls when usage request fails', async () => {
+  const calls: string[] = [];
+  const failed = await queryKimiOfficialQuota(async path => {
+    calls.push(path);
+    if (path === '/api/v1/auth') return { managed_provider: { name: 'managed:kimi-code', status: 'authenticated' } };
+    if (path === '/api/v1/config') return { default_model: 'official', models: { official: { provider: 'managed:kimi-code' } } };
+    if (path.includes('/userinfo')) return { kind: 'ok', userInfo: { userId: 'fixture-user' } };
+    throw Object.assign(new Error('rate limited'), { status: 429 });
+  }, selection, env);
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.error, 'rate_limited');
+  assert.match(failed.authRevision!, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(calls, [
+    '/api/v1/auth',
+    '/api/v1/config',
+    '/api/v1/oauth/userinfo?provider=managed:kimi-code',
+    '/api/v1/oauth/usage?provider=managed:kimi-code',
+  ]);
 });
 test('Kimi third-party model and missing login do not query quota', async () => {
   const result = await queryKimiOfficialQuota(async path => {

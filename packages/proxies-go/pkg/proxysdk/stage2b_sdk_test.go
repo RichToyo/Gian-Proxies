@@ -1,0 +1,151 @@
+package proxysdk
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// TestSDKP21_LeakedDescendantFailsClosedOnExitZero verifies SDK-P2-1:
+// an exit-0 command that leaks a surviving descendant past the 100ms grace
+// window is reaped and fails closed with ReapFailed=true.
+func TestSDKP21_LeakedDescendantFailsClosedOnExitZero(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix process-group test")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Spawn a background descendant that sleeps 5s while parent exits 0 immediately.
+	_, err := RunBoundedCommand(ctx, "/bin/sh", []string{"-c", "sleep 5 </dev/null >/dev/null 2>&1 & exit 0"}, "", nil, 5*time.Second, 64*1024)
+	var bErr *BoundedCommandError
+	if !errors.As(err, &bErr) || !bErr.ReapFailed {
+		t.Fatalf("expected ReapFailed BoundedCommandError on leaked descendant, got err=%v", err)
+	}
+}
+
+// TestSDKP23_ShutdownDrainsConcurrentHandlersBeforeCancel verifies SDK-P2-3:
+// shutdown stops reading new frames and lets in-flight concurrent handlers finish
+// before cancelling runCtx.
+type drainCheckHandler struct {
+	mu          sync.Mutex
+	inFlight    chan struct{}
+	releaseWork chan struct{}
+	ctxErrSeen  error
+}
+
+func (h *drainCheckHandler) Dispatch(ctx context.Context, req WireRequest, respond RespondFunc) error {
+	switch req.Method {
+	case "test.slow":
+		close(h.inFlight)
+		<-h.releaseWork
+		h.mu.Lock()
+		h.ctxErrSeen = ctx.Err()
+		h.mu.Unlock()
+		respond(map[string]bool{"ok": true}, nil)
+	case MethodShutdown:
+		respond(map[string]bool{"ok": true}, nil)
+	default:
+		respond(nil, &WireRequestError{Code: CodeMethodNotFound, Message: "not found"})
+	}
+	return nil
+}
+
+func (h *drainCheckHandler) Close() error { return nil }
+
+func TestSDKP23_ShutdownDrainsConcurrentHandlersBeforeCancel(t *testing.T) {
+	inR, inW := io.Pipe()
+	var outBuf bytes.Buffer
+	var errBuf bytes.Buffer
+
+	h := &drainCheckHandler{
+		inFlight:    make(chan struct{}),
+		releaseWork: make(chan struct{}),
+	}
+
+	done := make(chan int, 1)
+	go func() {
+		done <- RunServer(context.Background(), ServerOptions{
+			Tag:              "test-drain",
+			Input:            inR,
+			Output:           &outBuf,
+			Stderr:           &errBuf,
+			PipelinedMethods: map[string]bool{"test.slow": true},
+			OvertakeMethods:  map[string]bool{MethodShutdown: true},
+			CreateHandler: func(_, _ NotificationSink) (Handler, error) {
+				return h, nil
+			},
+		})
+	}()
+
+	writeReq := func(id, method string) {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": map[string]any{}})
+		_, _ = inW.Write(append(b, '\n'))
+	}
+
+	writeReq("1", "test.slow")
+	<-h.inFlight
+	writeReq("2", MethodShutdown)
+
+	// Give shutdown time to respond and enter scheduler.drain().
+	time.Sleep(80 * time.Millisecond)
+	close(h.releaseWork)
+	_ = inW.Close()
+
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("expected exit code 0, got %d (stderr=%s)", code, errBuf.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not finish after shutdown drain")
+	}
+
+	h.mu.Lock()
+	ctxErr := h.ctxErrSeen
+	h.mu.Unlock()
+	if ctxErr != nil {
+		t.Fatalf("expected in-flight handler context to remain uncancelled during shutdown drain, got %v", ctxErr)
+	}
+}
+
+// TestSDKP24_RedactionEdgeCases verifies SDK-P2-4:
+// nested braces in resumeRef, short Bearer/Basic tokens in shell commands, and RedactCredentialArgs.
+func TestSDKP24_RedactionEdgeCases(t *testing.T) {
+	// Nested braces inside resumeRef fragment.
+	frag := `prefix resumeRef: {"id": {"nested": "top-secret-value"}, "extra": 1} suffix`
+	got := RedactSensitiveText(frag)
+	if strings.Contains(got, "top-secret-value") {
+		t.Fatalf("expected nested resumeRef secret redacted, got %q", got)
+	}
+	if !strings.Contains(got, `{"id":"[REDACTED]"}`) || !strings.Contains(got, "suffix") {
+		t.Fatalf("unexpected nested resumeRef output: %q", got)
+	}
+
+	// Short Bearer / Basic tokens (<8 chars) in shell commands.
+	cmd := `curl -H "Authorization: Bearer abc" -H "Authorization: Basic xyz" https://example.com`
+	redactedCmd := RedactShellCommandText(cmd)
+	if strings.Contains(redactedCmd, "Bearer abc") || strings.Contains(redactedCmd, "Basic xyz") {
+		t.Fatalf("expected short Bearer/Basic tokens redacted in shell command, got %q", redactedCmd)
+	}
+
+	// RedactCredentialArgs.
+	args := []string{"--token", "tok123", "--api-key=secret456", "MY_PASSWORD=pw", "--verbose", "plain"}
+	redArgs := RedactCredentialArgs(args)
+	want := []string{"--token", RedactedPlaceholder, "--api-key=" + RedactedPlaceholder, "MY_PASSWORD=" + RedactedPlaceholder, "--verbose", "plain"}
+	if len(redArgs) != len(want) {
+		t.Fatalf("RedactCredentialArgs len mismatch: got %v want %v", redArgs, want)
+	}
+	for i := range want {
+		if redArgs[i] != want[i] {
+			t.Fatalf("arg[%d]: got %q want %q", i, redArgs[i], want[i])
+		}
+	}
+}

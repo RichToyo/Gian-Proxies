@@ -1,5 +1,5 @@
 # Official DSH standard Agent preset for the Gian Bridge profile, synced with
-# @deepseek-ai/dsh-web-app@0.2.2-rc.5 presets/standard.patch.yml.
+# @deepseek-ai/dsh-web-app@0.3.0-rc.3 presets/standard.patch.yml.
 # Gian deviation: tool-plugin-manager stays disabled, so the model cannot
 # install plugins into the Proxy-managed gian-<hash> profile.
 - insert:
@@ -27,9 +27,6 @@
             disabled: !!js process.platform !== 'win32'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
-            config:
-              # Set false to drop the apply_patch tool beside edit.
-              applyPatch: false
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
@@ -126,10 +123,12 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
-          - id: tool-office
-            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-document
+            name: '@deepseek-ai/dsh-tool-document'
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: true

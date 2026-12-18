@@ -348,9 +348,9 @@ export function describeNativeTurnError(error: Record<string, unknown>, turnPhas
         ? `ZCode could not read its credential key from the macOS Keychain: ${message} `
           + 'Allow access to the "ZCode Credential Encryption" Keychain item when macOS asks (Always Allow avoids repeat prompts), '
           + 'or sign in again with `zcode login`, then retry.'
-        : `ZCode is not signed in or its provider rejected the credentials: ${message} `
-          + 'Sign in with `zcode login` (Z.ai or BigModel), or fix the API key of the selected provider in '
-          + 'the ZCode home (v2/provider_config.json), then retry.',
+        : `ZCode provider rejected the credentials or no provider is configured: ${message} `
+          + 'Configure OPENAI_API_KEY or fix the API key of the selected provider in '
+          + 'the ZCode home (v2/provider_config.json), or sign in with `zcode login`, then retry.',
       retryable: false,
       details,
     };
