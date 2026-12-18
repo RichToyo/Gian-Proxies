@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.5**, Runtime **0.177.3**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **0.177.4**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-18T08:25:51Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0): 2026-12-18T08:25:51Z.
+- CLI: 0.177.4 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Ship the standalone Go Codex Proxy binary (codex-proxy) and upgrade the managed Codex Runtime from 0.177.3 to official 0.177.4 with pinned archive bytes. Retain per-session lanes, bounded interrupts, CODEX_HOME mapping, and read-only ChatGPT subscription quota inspection. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-codex-v0.8.0/packages/proxies/codex-proxy/README.md)
 
 ## 0.4.5
 

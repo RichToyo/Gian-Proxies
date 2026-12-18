@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "codex",
-  "currentVersion": "0.4.5",
+  "currentVersion": "0.8.0",
   "entries": [
+    {
+      "version": "0.8.0",
+      "firstPublishedAt": "2026-12-18T08:25:51Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-codex-v0.8.0",
+          "publishedAt": "2026-12-18T08:25:51Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.0/gian-proxy-codex-0.8.0-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "7ccd1ffd44069a0803a7756c9eb37a0ba065ee1140c7115d079af0f4941bfc99",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.0/gian-proxy-codex-0.8.0-darwin-arm64.tar.gz",
+            "sha256": "367d1b5f68c29802662b4d406c3dbc6bfd715d630adeeaf2e42ad957873b4a64",
+            "size": 1605799
+          },
+          "runtimeDeclaration": {
+            "id": "codex",
+            "versions": [
+              "0.177.4"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Ship the standalone Go Codex Proxy binary (codex-proxy) and upgrade the managed Codex Runtime from 0.177.3 to official 0.177.4 with pinned archive bytes. Retain per-session lanes, bounded interrupts, CODEX_HOME mapping, and read-only ChatGPT subscription quota inspection. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-codex-v0.8.0/packages/proxies/codex-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.5",
       "firstPublishedAt": "2026-12-12T06:18:04Z",
