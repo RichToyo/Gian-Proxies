@@ -8263,7 +8263,7 @@
     {
       "path": "scripts/run-dsh-proxy-canary.mjs",
       "mode": 420,
-      "sha256": "d48a1cc95ffcaa522a084a821b53df4e6fb45d5858e18801a61532e2b9388ec2"
+      "sha256": "fe2aa11b0fb8251ad6f41a3b03d0c5ca1df78edafe7c892d7e2caa66591388c0"
     },
     {
       "path": "scripts/runtime-qualification.test.mjs",
