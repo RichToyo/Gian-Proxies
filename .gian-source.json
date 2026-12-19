@@ -8303,7 +8303,7 @@
     {
       "path": "support/runtime-extractor/dev-runtime-coordinates.json",
       "mode": 420,
-      "sha256": "0ccfdbc96fe09f931869400fb25d390e77a8075487ce1b7a8080bde051dd6c05"
+      "sha256": "036ac353d0d22c268e82f4153adf4a83c367cff50882b8608d6c7039f77b7007"
     },
     {
       "path": "support/runtime-extractor/src/errors.ts",
