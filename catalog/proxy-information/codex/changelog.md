@@ -6,9 +6,9 @@ Release combination snapshot: Proxy **0.8.0**, Runtime **0.177.4**. These are di
 
 ## 0.8.0
 
-First published: 2026-12-18T08:25:51Z (UTC).
+First published: 2026-12-19T09:39:01Z (UTC).
 
-- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0): 2026-12-18T08:25:51Z.
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0): 2026-12-19T09:39:01Z.
 - CLI: 0.177.4 (Manifest compatibility declaration, not local installation state).
 
 ### Changed

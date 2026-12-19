@@ -5,20 +5,20 @@
   "entries": [
     {
       "version": "0.8.0",
-      "firstPublishedAt": "2026-12-18T08:25:51Z",
+      "firstPublishedAt": "2026-12-19T09:39:01Z",
       "evidenceCoverage": "detailed",
       "distributions": [
         {
           "repository": "RichToyo/Gian-Proxies",
           "tag": "proxy-codex-v0.8.0",
-          "publishedAt": "2026-12-18T08:25:51Z",
+          "publishedAt": "2026-12-19T09:39:01Z",
           "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0",
           "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.0/gian-proxy-codex-0.8.0-darwin-arm64.tar.gz.manifest.json",
           "manifestSha256": "7ccd1ffd44069a0803a7756c9eb37a0ba065ee1140c7115d079af0f4941bfc99",
           "archive": {
             "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.0/gian-proxy-codex-0.8.0-darwin-arm64.tar.gz",
-            "sha256": "367d1b5f68c29802662b4d406c3dbc6bfd715d630adeeaf2e42ad957873b4a64",
-            "size": 1605799
+            "sha256": "dc8ec96ffe0a53dc9125f7b3469bd557061f58027ab9f4ff5d64cce56f7dec2c",
+            "size": 1605804
           },
           "runtimeDeclaration": {
             "id": "codex",

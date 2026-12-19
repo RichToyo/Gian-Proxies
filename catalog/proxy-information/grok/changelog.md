@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.3**, Runtime **1.0.109**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **1.0.112**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-19T09:39:28Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.0): 2026-12-19T09:39:28Z.
+- CLI: 1.0.112 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Ship the standalone Go Grok Build Proxy binary (grok-proxy) and upgrade the managed Grok CLI Runtime from 1.0.109 to official 1.0.112 with pinned archive bytes. Retain session-scoped isolation, turn-bound model switching, and ACP capability parity. Exact artifacts pass hosted qualification and native ACP capability comparison; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-grok-v0.8.0/packages/proxies/grok-proxy/README.md)
 
 ## 0.4.3
 

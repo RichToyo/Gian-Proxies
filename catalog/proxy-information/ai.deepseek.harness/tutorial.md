@@ -16,7 +16,7 @@ You choose a workspace and task settings in Gian; DSH executes through its own A
 - Failures show DSH's own error text. A missing or rejected credential is reported as sign-in/credential required with the file to edit; rate limits and transient server errors are marked retryable; quota exhaustion and content refusals are not.
 - Usage counts cached prompt tokens inside input tokens and reports context occupancy against the model's advertised window.
 - Customization inventory distinguishes readable, partially visible and upstream-unsupported data. Unsupported does not mean absent.
-- Bots and their Workers get Gian tools on DeepSeek Harness 0.2.2-rc.5. The bundled Bridge mounts each conversation's own Gian tool server on that session's DSH Agent with DSH's own MCP client, so other sessions in the shared DSH process never see its tools or headers. New, resumed and forked conversations get only their own server. If the server cannot connect within 15 seconds, the request fails instead of running without the tools.
+- Bots and their Workers get Gian tools on DeepSeek Harness 0.3.0-rc.3. The bundled Bridge mounts each conversation's own Gian tool server on that session's DSH Agent with DSH's own MCP client, so other sessions in the shared DSH process never see its tools or headers. New, resumed and forked conversations get only their own server. If the server cannot connect within 15 seconds, the request fails instead of running without the tools.
 
 Do not treat all tool activity as successful. Gian tools work only when the connected Bridge declares them; question support also depends on the Bridge.
 

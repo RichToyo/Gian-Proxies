@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "claude",
-  "currentVersion": "0.4.6",
+  "currentVersion": "0.8.0",
   "entries": [
+    {
+      "version": "0.8.0",
+      "firstPublishedAt": "2026-12-19T09:38:57Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-claude-v0.8.0",
+          "publishedAt": "2026-12-19T09:38:57Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.0",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.0/gian-proxy-claude-0.8.0-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "5e04183b3b42f16eadfd219784bed97e9c1f373167197f03e22e348bfc53deeb",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.0/gian-proxy-claude-0.8.0-darwin-arm64.tar.gz",
+            "sha256": "0fb438892387349fd865b126134cc019b18f30500ed419e37a836067e1303dbb",
+            "size": 1622078
+          },
+          "runtimeDeclaration": {
+            "id": "claude",
+            "versions": [
+              "2.1.346"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Ship the standalone Go Claude Code Proxy binary (cc-proxy) paired with the pinned official Claude Code 2.1.346 managed Runtime. Retain session-scoped isolation, streaming input, native control requests, and turn steering. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.0",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-claude-v0.8.0/packages/proxies/cc-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.6",
       "firstPublishedAt": "2026-12-12T06:18:00Z",

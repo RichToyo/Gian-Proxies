@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.6**, Runtime **2.1.346**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **2.1.346**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-19T09:38:57Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.0): 2026-12-19T09:38:57Z.
+- CLI: 2.1.346 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Ship the standalone Go Claude Code Proxy binary (cc-proxy) paired with the pinned official Claude Code 2.1.346 managed Runtime. Retain session-scoped isolation, streaming input, native control requests, and turn steering. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-claude-v0.8.0/packages/proxies/cc-proxy/README.md)
 
 ## 0.4.6
 

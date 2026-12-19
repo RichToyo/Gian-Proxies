@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.5.6**, Runtime **2.10.0**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **2.10.0**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-19T09:39:35Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.8.0): 2026-12-19T09:39:35Z.
+- CLI: 2.10.0 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Ship the standalone Go Kimi Code Proxy binary (kimi-proxy) paired with the pinned official Kimi Code 2.10.0 managed Runtime archive. Retain shared ACP server lifecycle, turn-bound model switching, file history, and Gian tool relay. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-kimi-v0.8.0/packages/proxies/kimi-proxy/README.md)
 
 ## 0.5.6
 

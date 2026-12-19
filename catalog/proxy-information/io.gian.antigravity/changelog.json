@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "io.gian.antigravity",
-  "currentVersion": "0.1.11",
+  "currentVersion": "0.8.0",
   "entries": [
+    {
+      "version": "0.8.0",
+      "firstPublishedAt": "2026-12-19T09:38:42Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-antigravity-v0.8.0",
+          "publishedAt": "2026-12-19T09:38:42Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.8.0",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.8.0/gian-proxy-antigravity-0.8.0-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "898638a310aa87f5bb25038360aebab7373d99f4808c9c25fff7898e7b92e842",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.8.0/gian-proxy-antigravity-0.8.0-darwin-arm64.tar.gz",
+            "sha256": "84a8bb24a8f49a974fb965253d07322714ee678e7b5b93cb35ac09805bbadde4",
+            "size": 2963212
+          },
+          "runtimeDeclaration": {
+            "id": "antigravity-acp",
+            "versions": [
+              "1.5.30"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Ship the standalone Go Antigravity Proxy binary (antigravity-proxy) paired with the pinned Antigravity CLI 1.5.30 managed Runtime archive. Retain model catalog discovery, thinking configuration, ACP tool relay, and quota inspection. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.8.0",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.8.0/packages/proxies/antigravity-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.1.11",
       "firstPublishedAt": "2026-12-12T18:19:41Z",

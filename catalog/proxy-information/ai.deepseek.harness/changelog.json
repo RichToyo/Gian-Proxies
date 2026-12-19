@@ -1,8 +1,56 @@
 {
   "schemaVersion": 1,
   "pluginId": "ai.deepseek.harness",
-  "currentVersion": "0.4.2",
+  "currentVersion": "0.8.0",
   "entries": [
+    {
+      "version": "0.8.0",
+      "firstPublishedAt": "2026-12-19T09:39:14Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-dsh-v0.8.0",
+          "publishedAt": "2026-12-19T09:39:14Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.0",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.0/gian-proxy-dsh-0.8.0-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "29e8d6d8a809b4c69d596b21730ed8c3d7864882b5f90544da3a92c5969217f8",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.0/gian-proxy-dsh-0.8.0-darwin-arm64.tar.gz",
+            "sha256": "a98b2f076928f021344c082470962f7706b5d21a95fe13793369cd8e49ac169c",
+            "size": 1534556
+          },
+          "runtimeDeclaration": {
+            "id": "deepseek-harness",
+            "versions": [
+              "0.3.0-rc.3"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [
+            {
+              "id": "@gian/dsh-bridge",
+              "version": "0.1.14",
+              "basis": "bundled-package-source"
+            }
+          ],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Ship the standalone Go DeepSeek Harness Proxy binary (dsh-proxy) with bundled @gian/dsh-bridge 0.1.14 and upgrade the managed DeepSeek Harness Runtime from 0.2.2-rc.5 to locked 0.3.0-rc.3 with pinned MCP SDK and tar dependency overrides. Exact artifacts and hosted bridge/proxy canaries pass qualification; real Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.0",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-dsh-v0.8.0/packages/proxies/dsh-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.2",
       "firstPublishedAt": "2026-12-07T05:18:31Z",

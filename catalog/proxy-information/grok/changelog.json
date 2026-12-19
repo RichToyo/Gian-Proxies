@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "grok",
-  "currentVersion": "0.4.3",
+  "currentVersion": "0.8.0",
   "entries": [
+    {
+      "version": "0.8.0",
+      "firstPublishedAt": "2026-12-19T09:39:28Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-grok-v0.8.0",
+          "publishedAt": "2026-12-19T09:39:28Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.0",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.0/gian-proxy-grok-0.8.0-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "0d06ed87d2063f664e0909051d6695182f4f2d002c073ab5009b22acfd1b0493",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.0/gian-proxy-grok-0.8.0-darwin-arm64.tar.gz",
+            "sha256": "f09e2eb55a17d47daafaef7aa84a424ac8785d6930be259f7c65c514aecda92f",
+            "size": 1535114
+          },
+          "runtimeDeclaration": {
+            "id": "grok",
+            "versions": [
+              "1.0.112"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Ship the standalone Go Grok Build Proxy binary (grok-proxy) and upgrade the managed Grok CLI Runtime from 1.0.109 to official 1.0.112 with pinned archive bytes. Retain session-scoped isolation, turn-bound model switching, and ACP capability parity. Exact artifacts pass hosted qualification and native ACP capability comparison; real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.0",
+            "https://github.com/RichToyo/Gian-Proxies/blob/proxy-grok-v0.8.0/packages/proxies/grok-proxy/README.md"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.4.3",
       "firstPublishedAt": "2026-12-09T19:58:58Z",

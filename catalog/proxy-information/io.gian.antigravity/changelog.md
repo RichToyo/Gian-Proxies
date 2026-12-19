@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.1.11**, Runtime **1.5.30**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **1.5.30**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-19T09:38:42Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.8.0): 2026-12-19T09:38:42Z.
+- CLI: 1.5.30 (Manifest compatibility declaration, not local installation state).
+
+### Changed
+
+- Ship the standalone Go Antigravity Proxy binary (antigravity-proxy) paired with the pinned Antigravity CLI 1.5.30 managed Runtime archive. Retain model catalog discovery, thinking configuration, ACP tool relay, and quota inspection. Exact artifacts pass hosted qualification; real account, Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-antigravity-v0.8.0/packages/proxies/antigravity-proxy/README.md)
 
 ## 0.1.11
 

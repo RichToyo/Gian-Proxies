@@ -2,7 +2,18 @@
 
 Generated from the structured changelog, newest Proxy version first. Original publication and later repository distributions are recorded separately; missing historical details are not invented.
 
-Release combination snapshot: Proxy **0.4.2**, Runtime **0.2.2-rc.5**. These are distribution targets, not this machine's installed state.
+Release combination snapshot: Proxy **0.8.0**, Runtime **0.3.0-rc.3**. These are distribution targets, not this machine's installed state.
+
+## 0.8.0
+
+First published: 2026-12-19T09:39:14Z (UTC).
+
+- [RichToyo/Gian-Proxies distribution](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.0): 2026-12-19T09:39:14Z.
+- CLI: 0.3.0-rc.3 (Manifest compatibility declaration, not local installation state). Bridge: 0.1.14 (source package corresponding to this archive).
+
+### Changed
+
+- Ship the standalone Go DeepSeek Harness Proxy binary (dsh-proxy) with bundled @gian/dsh-bridge 0.1.14 and upgrade the managed DeepSeek Harness Runtime from 0.2.2-rc.5 to locked 0.3.0-rc.3 with pinned MCP SDK and tar dependency overrides. Exact artifacts and hosted bridge/proxy canaries pass qualification; real Provider and Desktop acceptance are not claimed. [Source 1](https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.0) [Source 2](https://github.com/RichToyo/Gian-Proxies/blob/proxy-dsh-v0.8.0/packages/proxies/dsh-proxy/README.md)
 
 ## 0.4.2
 

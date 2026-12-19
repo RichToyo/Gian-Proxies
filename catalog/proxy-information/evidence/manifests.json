@@ -4121,6 +4121,56 @@
     }
   },
   {
+    "tag": "proxy-antigravity-v0.8.0",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.8.0",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.8.0/gian-proxy-antigravity-0.8.0-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:898638a310aa87f5bb25038360aebab7373d99f4808c9c25fff7898e7b92e842",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "io.gian.antigravity",
+    "pluginVersion": "0.8.0",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "antigravity-acp",
+      "displayName": "Antigravity ACP Server",
+      "verifiedVersions": [
+        "1.5.30"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-claude-v0.8.0",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.0",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.0/gian-proxy-claude-0.8.0-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:5e04183b3b42f16eadfd219784bed97e9c1f373167197f03e22e348bfc53deeb",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "claude",
+    "pluginVersion": "0.8.0",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "claude",
+      "displayName": "Claude Code",
+      "verifiedVersions": [
+        "2.1.346"
+      ]
+    },
+    "process": {
+      "scope": "session"
+    }
+  },
+  {
     "tag": "proxy-codex-v0.8.0",
     "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.0",
     "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.0/gian-proxy-codex-0.8.0-darwin-arm64.tar.gz.manifest.json",
@@ -4139,6 +4189,81 @@
       "displayName": "Codex CLI",
       "verifiedVersions": [
         "0.177.4"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-dsh-v0.8.0",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.0",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.0/gian-proxy-dsh-0.8.0-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:29e8d6d8a809b4c69d596b21730ed8c3d7864882b5f90544da3a92c5969217f8",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "ai.deepseek.harness",
+    "pluginVersion": "0.8.0",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "deepseek-harness",
+      "displayName": "DeepSeek Harness",
+      "verifiedVersions": [
+        "0.3.0-rc.3"
+      ]
+    },
+    "process": {
+      "scope": "shared"
+    }
+  },
+  {
+    "tag": "proxy-grok-v0.8.0",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.0",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.0/gian-proxy-grok-0.8.0-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:0d06ed87d2063f664e0909051d6695182f4f2d002c073ab5009b22acfd1b0493",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "grok",
+    "pluginVersion": "0.8.0",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "grok",
+      "displayName": "Grok CLI",
+      "verifiedVersions": [
+        "1.0.112"
+      ]
+    },
+    "process": {
+      "scope": "session"
+    }
+  },
+  {
+    "tag": "proxy-kimi-v0.8.0",
+    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.8.0",
+    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.0/gian-proxy-kimi-0.8.0-darwin-arm64.tar.gz.manifest.json",
+    "digest": "sha256:c7203a8dbc5e2ad85450c0e4acb26d88e0f002eb38996e905911db674109de79",
+    "assetDigestVerified": true,
+    "schemaVersion": 4,
+    "pluginId": "kimi",
+    "pluginVersion": "0.8.0",
+    "protocol": {
+      "name": "gian.proxy",
+      "range": ">=2.2 <3.0"
+    },
+    "runtime": {
+      "kind": "external",
+      "id": "kimi",
+      "displayName": "Kimi Code",
+      "verifiedVersions": [
+        "2.10.0"
       ]
     },
     "process": {
