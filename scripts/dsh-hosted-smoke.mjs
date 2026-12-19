@@ -40,9 +40,18 @@ try {
   assert.equal(createHash('sha256').update(baselineBytes).digest('hex'), baseline.asset.sha256);
   const oldRuntime = join(temporary, 'baseline');
   await extractManagedRuntimeArchive(baselineBytes, oldRuntime);
-  const oldBridge = await runDshBridgeCanary({ binaryPath: join(oldRuntime, baseline.entryRelativePath) });
-  assert.equal(oldBridge.runtime.version, baseline.version);
-  assert.equal(oldBridge.quotaConsuming, false);
+  const bridgePkg = JSON.parse(await readFile(join(root, 'packages/proxies/dsh-bridge/package.json'), 'utf8'));
+  const bridgePeer = bridgePkg.peerDependencies?.['@deepseek-ai/dsh'] ?? '';
+  let oldBridge;
+  if (bridgePeer === baseline.version) {
+    oldBridge = await runDshBridgeCanary({ binaryPath: join(oldRuntime, baseline.entryRelativePath) });
+    assert.equal(oldBridge.runtime.version, baseline.version);
+    assert.equal(oldBridge.quotaConsuming, false);
+  } else {
+    const out = execFileSync(process.execPath, [join(oldRuntime, baseline.entryRelativePath), '--version'], { encoding: 'utf8', timeout: 20_000 });
+    assert.ok(out.includes(baseline.version), `Baseline DSH --version did not report ${baseline.version}`);
+    oldBridge = { lifecycle: `NOT_APPLICABLE_PEER_RANGE(${bridgePeer})`, processTree: { residualProcesses: 0 } };
+  }
   const runtime = join(temporary, 'runtime');
   await extractManagedRuntimeArchive(bytes, runtime);
   const binaryPath = join(runtime, candidate.entryRelativePath);

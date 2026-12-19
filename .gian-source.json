@@ -8218,7 +8218,7 @@
     {
       "path": "scripts/dsh-hosted-smoke.mjs",
       "mode": 420,
-      "sha256": "a98d06a93533f2a7119fdfb0001b1b2348012fb3b3ec4fddfa81915de68ccc0c"
+      "sha256": "bd8fda87b8df479da360b54dfd2be0373048b21cc769c51e79e9b2e7eb85fa6f"
     },
     {
       "path": "scripts/grok-native-comparison.mjs",
