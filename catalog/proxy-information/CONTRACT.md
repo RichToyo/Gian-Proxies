@@ -14,7 +14,7 @@ Compatible publication projects the nine-chapter tutorial into setup (chapters 1
 | First-install target location | The Host, from the current dataDir and the certified install plan | The Web concatenating a user-editable CLI path |
 | Tutorial, operational notes, troubleshooting | Hand-maintained tutorial.md, checked against source and behavior evidence | Copying a stale README or a design-draft example |
 | Version history | One record per Proxy version in changelog.json | Presenting the App changelog, or a cross-Proxy compare link, as a complete history |
-| HOME | The Host's Agent and Home records; ZCode uses the external application's state boundary | Writing it into the signed Catalog, or mixing it into the Runtime program identity |
+| HOME | The Host's Agent and Home records | Writing it into the signed Catalog, or mixing it into the Runtime program identity |
 
 Current tutorials must not enumerate a model table that never changes. Available models, reasoning levels, modes, and actions come from the current Runtime and Proxy. Capability lists must separate what the protocol implements, what the runtime condition allows, and what the user can use right now.
 
@@ -26,7 +26,6 @@ The body is three lines, in this order: Runtime path, Runtime version, Proxy ver
 - Not installed: the Runtime version says "Not installed". The path shows the planned location returned by the Host and is labeled as an install location. If there is no Proxy, the Proxy version says "Not installed". A target version belongs in the install preview. It is not marked installed.
 - Source development: the source Proxy's real version may be shown, labeled as a development source. That does not mean the certified Runtime combination is active.
 - Update: current values still show the old combination. Version changes and Update sit in the action area after the three lines. An inactive new value must not replace the current value early.
-- ZCode: show the embedded program location discovered in the real App. When it is not found, show "ZCode.app was not detected". Do not invent a verified path or download target.
 - Paths are read-only. Copy copies the full canonical path. Opening a file location is done by the Host. The Web does not accept an arbitrary path.
 
 basic.md is a status sample, not a static machine state to publish. Target display data should at least distinguish current, candidate, origin, and availability, instead of a single version field.
@@ -96,7 +95,7 @@ Use the existing SemVer and Markdown parser. Do not implement this with string s
 
 ## 7. File review acceptance
 
-- Each shipping Proxy has a complete nine-chapter tutorial. DeepSeek Harness and ZCode are not renamed copies of a generic CLI page.
+- Each shipping Proxy has a complete nine-chapter tutorial. DeepSeek Harness is not a renamed copy of a generic CLI page.
 - A user can tell the Proxy program, the vendor Runtime, HOME, and an LLM API proxy apart.
 - The current real version comes only from the structured record. "The source runs" is not written as "the release combination is installed".
 - History is bounded to one Proxy. Distributions of the same version are merged. Versions, dates, and features are not invented.

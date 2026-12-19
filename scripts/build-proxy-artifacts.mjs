@@ -103,6 +103,8 @@ export async function discoverProxyDefinitions(repoRoot = root) {
     .map(entry => entry.name)
     .sort();
   for (const directory of directories) {
+    // Retain the dormant source without loading its release or version metadata.
+    if (directory === 'zcode-proxy') continue;
     let packageMetadata;
     let manifest;
     try {

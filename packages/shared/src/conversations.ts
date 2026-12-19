@@ -23,12 +23,20 @@ const deliveryStatus = z.strictObject({
   queuePosition: z.int().positive().optional(),
   error: z.string().max(2048).optional(),
 });
+export const conversationDeliveryStateSchema = z.enum(['pending', 'sent', 'failed']);
+export type ConversationDeliveryState = z.infer<typeof conversationDeliveryStateSchema>;
 const message = { ...composerFields, id, seq: z.int().positive(), createdAt: count, author: actor, text: z.string().max(262144),
   decision: publicDecision.optional(), mentionedBotIds: z.array(id), attachments: z.array(z.strictObject({ ref: id, name: label, kind: z.enum(['image', 'file']) })),
   /** Emoji reactions (0.7.6), set through the bot's reaction route. Absent:
    *  the message takes none there (a question) or the Host predates them. */
   reactions: z.array(reactionSchema).optional(),
-  deliveries: z.array(deliveryStatus).max(64).optional() };
+  deliveries: z.array(deliveryStatus).max(64).optional(),
+  /** IM V2 additive metadata (backward-compatible with V1 payloads). */
+  editedAt: count.nullable().optional(),
+  deletedAt: count.nullable().optional(),
+  deliveryState: conversationDeliveryStateSchema.optional(),
+  deliveryError: z.string().max(2048).nullable().optional(),
+  clientMsgId: z.string().max(256).nullable().optional() };
 const summary = z.strictObject({ replyCount: count, latestReply: z.strictObject({
   id, author: actor, at: count,
 }).nullable(), hasUnreadReplies: z.boolean() });
@@ -36,7 +44,7 @@ export const conversationRootSchema = z.strictObject({ ...message, kind: z.liter
 export const conversationReplySchema = z.strictObject({ ...message, kind: z.literal('reply'), rootId: id, alsoSend: z.boolean(), rootExcerpt: z.string().max(120).optional(), rootReplyCount: count.optional() });
 const sharedReply = conversationReplySchema.extend({ alsoSend: z.literal(true) });
 const cursor = z.string().min(1).max(2048);
-const page = { ...position, readThrough: count, deliveredThrough: count, visibleFence: z.string().max(8192).nullable(), nextCursor: cursor.nullable(), newerCursor: cursor.nullable(), historyTruncated: z.boolean().optional() };
+const page = { ...position, readThrough: count, deliveredThrough: count, visibleFence: z.string().max(8192).nullable(), nextCursor: cursor.nullable(), newerCursor: cursor.nullable(), historyTruncated: z.boolean().optional(), canSendOffline: z.boolean().optional() };
 export const conversationHistorySchema = z.strictObject({ ...page, items: z.array(z.union([
   conversationRootSchema, sharedReply,
 ])).max(100) });
@@ -45,7 +53,7 @@ export const conversationThreadSchema = z.strictObject({ ...page, root: conversa
 }).refine(p => p.items.every(row => row.rootId === p.root.id));
 export const conversationDirectorySchema = z.strictObject({ nextCursor: cursor.nullable(), items: z.array(
   z.strictObject({ ...position, title: label, kind: z.enum(['dm', 'group']), members: z.array(actor),
-    busy: z.boolean(), unread: count, needsYou: count }),
+    busy: z.boolean(), unread: count, needsYou: count, canSendOffline: z.boolean().optional() }),
 ).max(100) });
 export const conversationEventSchema = z.strictObject({ ...position,
   reason: z.enum(['messages', 'attention', 'membership', 'revoked', 'tasks', 'hints']), rootId: id.optional() });

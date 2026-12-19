@@ -1,7 +1,15 @@
 {
   "schema": 1,
   "providers": [
-    "codex"
+    "antigravity",
+    "claude",
+    "codex",
+    "dsh",
+    "grok",
+    "kimi"
+  ],
+  "removedPluginIds": [
+    "com.zhipu.zcode"
   ],
   "baseCatalogTag": "catalog-v1.91.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"

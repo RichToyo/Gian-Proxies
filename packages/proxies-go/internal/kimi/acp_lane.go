@@ -199,12 +199,136 @@ type acpSession struct {
 	model             string
 	thinking          string
 	mode              string
+	configOptions     []acp.ConfigOption
 	createdAt         string
 	updatedAt         string
 	turn              *acpTurn
 	steers            [][]map[string]any
 	terminalBusy      int
 	terminalDone      chan struct{}
+}
+
+func isKimiModelOpt(o acp.ConfigOption) bool {
+	return o.ID == "model" || o.Category == "model"
+}
+
+func isKimiThinkingOpt(o acp.ConfigOption) bool {
+	return o.ID == "thinking" || o.Category == "thought_level" || o.Category == "thinking" || o.Category == "reasoning_effort"
+}
+
+func isKimiModeOpt(o acp.ConfigOption) bool {
+	return o.ID == "mode" || o.Category == "mode"
+}
+
+// applyKimiConfigOptionsLocked adopts updated ACP configOptions (and optional
+// modes.currentModeId) returned by session/new, session/resume, or
+// session/set_config_option. Returns true when configOptions were present.
+func applyKimiConfigOptionsLocked(s *acpSession, raw json.RawMessage) bool {
+	if s == nil || len(raw) == 0 {
+		return false
+	}
+	var resp struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+		Modes         *struct {
+			CurrentModeID string `json:"currentModeId"`
+		} `json:"modes"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		return false
+	}
+	modeFromModes := false
+	if resp.Modes != nil && resp.Modes.CurrentModeID != "" {
+		s.mode = resp.Modes.CurrentModeID
+		modeFromModes = true
+	}
+	if len(resp.ConfigOptions) == 0 {
+		return false
+	}
+	cloned := make([]acp.ConfigOption, len(resp.ConfigOptions))
+	copy(cloned, resp.ConfigOptions)
+	s.configOptions = cloned
+
+	var modelOpt, thinkingOpt, modeOpt *acp.ConfigOption
+	for i := range cloned {
+		switch {
+		case isKimiModelOpt(cloned[i]):
+			modelOpt = &cloned[i]
+		case isKimiThinkingOpt(cloned[i]):
+			thinkingOpt = &cloned[i]
+		case isKimiModeOpt(cloned[i]):
+			modeOpt = &cloned[i]
+		}
+	}
+	if modelOpt != nil {
+		if cur, ok := modelOpt.CurrentValue.(string); ok && cur != "" {
+			s.model = cur
+		}
+	}
+	if thinkingOpt != nil {
+		cur, _ := thinkingOpt.CurrentValue.(string)
+		s.thinking = cur
+	} else if modelOpt != nil {
+		// Destination model's returned configOptions explicitly omit thinking.
+		s.thinking = ""
+	}
+	if !modeFromModes && modeOpt != nil {
+		if cur, ok := modeOpt.CurrentValue.(string); ok && cur != "" {
+			s.mode = cur
+		}
+	}
+	return true
+}
+
+func kimiThinkingOptionLocked(s *acpSession) (*acp.ConfigOption, bool) {
+	if s == nil || len(s.configOptions) == 0 {
+		return nil, false
+	}
+	var thinkingOpt *acp.ConfigOption
+	hasModelOpt := false
+	for i := range s.configOptions {
+		if isKimiModelOpt(s.configOptions[i]) {
+			hasModelOpt = true
+		} else if isKimiThinkingOpt(s.configOptions[i]) {
+			thinkingOpt = &s.configOptions[i]
+		}
+	}
+	return thinkingOpt, hasModelOpt
+}
+
+func kimiOptionContainsValue(raw json.RawMessage, value string) (bool, bool) {
+	if len(raw) == 0 {
+		return false, false
+	}
+	var items []map[string]any
+	if json.Unmarshal(raw, &items) != nil || len(items) == 0 {
+		return false, false
+	}
+	hasChoices := false
+	check := func(m map[string]any) bool {
+		v, _ := m["value"].(string)
+		if v == "" {
+			v, _ = m["id"].(string)
+		}
+		if v == "" {
+			return false
+		}
+		hasChoices = true
+		return v == value
+	}
+	for _, it := range items {
+		if nested, ok := it["options"].([]any); ok {
+			for _, sub := range nested {
+				if sm, ok := sub.(map[string]any); ok && check(sm) {
+					return true, true
+				}
+			}
+			continue
+		}
+		if check(it) {
+			return true, true
+		}
+	}
+	return hasChoices, false
 }
 
 func acpServersCredentialHash(servers []ACPHTTPServer) string {
@@ -689,6 +813,7 @@ func (l *ACPLane) CreateSession(ctx context.Context, sessionID, cwd, nativeSessi
 		createdAt:         now,
 		updatedAt:         now,
 	}
+	applyKimiConfigOptionsLocked(sess, rawResp)
 
 	l.mu.Lock()
 	if existing, ok := l.sessions[sessionID]; ok {
@@ -917,16 +1042,15 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 		return proxysdk.ErrSessionBusy("A turn is already active.", true)
 	}
 	curModel := s.model
-	curThinking := s.thinking
-	curMode := s.mode
 	nativeID := s.nativeSessionID
 	l.mu.Unlock()
 
 	// Apply turn config options on the exact attached ACP generation.
 	if m, ok := params.Config["model"].(string); ok && m != "" && m != curModel {
-		if _, cerr := cli.CallOnGeneration(ctx, cliGen, "session/set_config_option", map[string]any{
+		setRaw, cerr := cli.CallOnGeneration(ctx, cliGen, "session/set_config_option", map[string]any{
 			"sessionId": nativeID, "configId": "model", "value": m,
-		}, 15*time.Second); cerr != nil {
+		}, 15*time.Second)
+		if cerr != nil {
 			if errors.Is(cerr, acp.ErrGenerationRetired) {
 				return proxysdk.ErrSessionStale("The Kimi ACP session generation is retired.")
 			}
@@ -934,20 +1058,48 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 		}
 		l.mu.Lock()
 		s.model = m
+		if !applyKimiConfigOptionsLocked(s, setRaw) {
+			// Model switch succeeded without returning updated configOptions;
+			// clear cached thinking state so subsequent checks do not skip on
+			// stale pre-switch model defaults.
+			s.thinking = ""
+			s.configOptions = nil
+		}
 		l.mu.Unlock()
 	}
-	if th, ok := params.Config["thinking"].(string); ok && th != "" && th != curThinking {
-		if _, cerr := cli.CallOnGeneration(ctx, cliGen, "session/set_config_option", map[string]any{
-			"sessionId": nativeID, "configId": "thinking", "value": th,
-		}, 15*time.Second); cerr != nil {
-			if errors.Is(cerr, acp.ErrGenerationRetired) {
-				return proxysdk.ErrSessionStale("The Kimi ACP session generation is retired.")
-			}
-			return mapACPError(cerr, false)
-		}
+	if th, ok := params.Config["thinking"].(string); ok && th != "" {
 		l.mu.Lock()
-		s.thinking = th
+		curThinking := s.thinking
+		thinkingOpt, hasModelOpt := kimiThinkingOptionLocked(s)
+		activeModel := s.model
 		l.mu.Unlock()
+		if hasModelOpt && thinkingOpt == nil {
+			return proxysdk.ErrConfigValueInvalid(fmt.Sprintf("The current Kimi model %s does not offer a thinking level.", activeModel))
+		}
+		thinkingID := "thinking"
+		if thinkingOpt != nil {
+			if thinkingOpt.ID != "" {
+				thinkingID = thinkingOpt.ID
+			}
+			if hasChoices, allowed := kimiOptionContainsValue(thinkingOpt.Options, th); hasChoices && !allowed {
+				return proxysdk.ErrConfigValueInvalid(fmt.Sprintf("Unknown Kimi thinking level %q for model %s.", th, activeModel))
+			}
+		}
+		if th != curThinking {
+			setRaw, cerr := cli.CallOnGeneration(ctx, cliGen, "session/set_config_option", map[string]any{
+				"sessionId": nativeID, "configId": thinkingID, "value": th,
+			}, 15*time.Second)
+			if cerr != nil {
+				if errors.Is(cerr, acp.ErrGenerationRetired) {
+					return proxysdk.ErrSessionStale("The Kimi ACP session generation is retired.")
+				}
+				return mapACPError(cerr, false)
+			}
+			l.mu.Lock()
+			s.thinking = th
+			applyKimiConfigOptionsLocked(s, setRaw)
+			l.mu.Unlock()
+		}
 	}
 	if am, ok := params.Config["approval_mode"].(string); ok && am != "" {
 		modeMap := map[string]string{"manual": "default", "auto": "auto", "yolo": "yolo"}
@@ -955,6 +1107,9 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 		if !valid {
 			return proxysdk.ErrConfigValueInvalid("Unknown approval mode " + am)
 		}
+		l.mu.Lock()
+		curMode := s.mode
+		l.mu.Unlock()
 		if modeID != curMode {
 			if _, cerr := cli.CallOnGeneration(ctx, cliGen, "session/set_mode", map[string]any{
 				"sessionId": nativeID, "modeId": modeID,

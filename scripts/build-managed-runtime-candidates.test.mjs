@@ -202,5 +202,5 @@ test('explicit Runtime selection excludes unrelated builds and rejects ambiguous
   for (const selection of [[], ['kimi', 'kimi'], ['unknown'], [undefined]]) {
     assert.throws(() => selectRuntimeProviders(selection), /provider selection/);
   }
-  assert.deepEqual(selectRuntimeProviders(), ['claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode', 'antigravity']);
+  assert.deepEqual(selectRuntimeProviders(), ['claude', 'codex', 'kimi', 'grok', 'dsh', 'antigravity']);
 });

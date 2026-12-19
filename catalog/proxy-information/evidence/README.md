@@ -11,14 +11,13 @@ Old Release bodies are often generated cross-Proxy compare links, for example fr
 
 Current source references:
 
-- Capabilities: each Proxy's protocol/v2-adapter.ts; ZCode's identity.ts and adapter.ts.
+- Capabilities: each Proxy's protocol/v2-adapter.ts.
 - HOME: packages/host/src/agents/home.ts.
 - Install layout: packages/proxy-protocol/src/runtime-install.ts and each Proxy's runtime/install.ts.
 - Real target combinations: current-combinations.json.
 - Kimi 0.3.2: 4f145332, b6191ced, 763ed833, and the public source at that time.
-- ZCode 0.3.2: 6af05744 and Issue #163.
 - DeepSeek Harness Bridge in the newer repository distribution: 9b39f25c, bundlePackages in packages/proxies/dsh-proxy/package.json, and runtime/profile.ts.
 
-The tutorials describe capabilities and limits that the source implements. They do not claim that installation, model calls, history recovery, or UI tests were rerun for this documentation pass. Statements in old READMEs such as "protocol only 2.1" or "current ZCode 0.1.1" are not current version facts.
+The tutorials describe capabilities and limits that the source implements. They do not claim that installation, model calls, history recovery, or UI tests were rerun for this documentation pass. Statements in old READMEs such as "protocol only 2.1" are not current version facts.
 
 These evidence files record already published coordinates. They are not retargeted at a repository that does not hold those assets.

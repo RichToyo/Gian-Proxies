@@ -11,8 +11,12 @@ export {
   ATTENTION_EVENT_KINDS,
   ATTENTION_SESSION_NAME_MAX,
   ATTENTION_LOOKUP_MAX,
+  DEFAULT_ATTENTION_BURST_WINDOW_MS,
   safeAttentionSessionName,
   attentionSessionName,
+  attentionBurstKey,
+  formatAttentionBurstBody,
+  AttentionBurstCoalescer,
   isAttentionInboxRef,
   isAttentionNavigationTarget,
   isAttentionMessage,
@@ -24,6 +28,8 @@ export {
 } from './attention.js';
 export type {
   AttentionEvent,
+  AttentionBurstDecision,
+  AttentionBurstEntry,
   SessionAttentionMessage,
   ScheduleConfirmationAttentionMessage,
   AttentionInboxRef,

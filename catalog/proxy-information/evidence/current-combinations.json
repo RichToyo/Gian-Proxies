@@ -112,33 +112,6 @@
       }
     },
     {
-      "id": "com.zhipu.zcode",
-      "displayName": "ZCode",
-      "version": "0.5.1",
-      "protocolRange": ">=2.2 <3.0",
-      "processScope": "shared",
-      "combination": {
-        "certificate": {
-          "id": "proxies-9544bf1c4d917852171bf8259117ebd26e3708d4-47753482088-1",
-          "sha256": "e7473dd0018cb2d6b9969ae1622ebc1acdd596906accdf67ed6673ef38e342f8"
-        },
-        "companions": [],
-        "generationId": "zcode-0.5.1-runtime-0.17.1",
-        "runtime": {
-          "asset": {
-            "sha256": "0cde6200e401c720f42f4528ad6ca36d4755814958a9a2b69a6ff9eb460ccb70",
-            "size": 89012072,
-            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.1/zcode.tar.gz"
-          },
-          "entryRelativePath": "zcode/agent/zcode.cjs",
-          "format": "tar.gz",
-          "kind": "native-binary",
-          "runtimeId": "zcode",
-          "version": "0.17.1"
-        }
-      }
-    },
-    {
       "id": "grok",
       "displayName": "Grok Build",
       "version": "0.4.3",

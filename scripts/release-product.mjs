@@ -17,12 +17,14 @@ import {
   assertSelectedCatalogExecutables, CATALOG_SEQUENCE_REPOSITORIES, catalogDocumentationReleaseNotes,
   PUBLICATION_CATALOG_REPOSITORY, assertSelectedCatalogPlan, assertQualifiedRuntime,
   certifiedStable, retainedCatalogContent, selectedCatalogRecords, selectReleaseDefinitions,
+  selectRemovedPluginIds,
 } from './catalog-docs-policy.mjs';
 
 const repository = PUBLICATION_CATALOG_REPOSITORY;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const releaseSelection = JSON.parse(readFileSync(join(root, 'release-selection.json')));
 const shipping = selectReleaseDefinitions(proxyDefinitions, releaseSelection);
+const removedPluginIds = selectRemovedPluginIds(proxyDefinitions, releaseSelection);
 const output = join(root, 'artifacts/release');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = path => JSON.parse(readFileSync(path));
@@ -199,7 +201,7 @@ async function qualify({ legacyTS = false } = {}) {
     certificateId: `proxies-${revision}-${runner.runId}-${runner.runAttempt}`, completedAt: new Date().toISOString(), steps,
     protocolPackage: json(join(root, 'protocol-package.json')), proxies,
     assets: readdirSync(output).sort().map(name => asset(join(output, name))),
-    exclusions: ['App/Desktop acceptance', 'Host/Web journeys', 'real Provider turns', 'external ZCode App execution'] };
+    exclusions: ['App/Desktop acceptance', 'Host/Web journeys', 'real Provider turns'] };
   validateCertificate(certificate, {}, { legacyTS });
   put(join(output, 'certificate.json'), certificate);
   console.log(`Qualified ${proxies.length} exact Proxy archives; no App or real Provider acceptance claimed`);
@@ -318,7 +320,7 @@ async function publish(directory, { legacyTS = false } = {}) {
     publishRelease(record.tag, names.map(name => join(directory, name)),
       certificate.releaseMode === 'owner-authorized-no-tests'
         ? `${record.provider} Proxy ${record.version}: native model metadata and Thinking configuration compatibility. Owner-selected direct publication; all tests, Runtime probes and archive self-tests NOT_RUN. Declared Runtime: ${record.runtime.version}. Artifact hashes and source provenance are bound by ${certificate.certificateId}.`
-        : `Independent Proxy ${record.version}. Exact hosted artifacts from ${certificate.certificateId}. DSH includes its Bridge. ZCode includes a managed CLI Runtime built from its pinned upstream Git commit. No App or real-provider acceptance is claimed.`);
+        : `Independent Proxy ${record.version}. Exact hosted artifacts from ${certificate.certificateId}. DSH includes its Bridge. No App or real-provider acceptance is claimed.`);
   }
 }
 
@@ -376,7 +378,7 @@ async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {})
     }
   }
   const { projectInformation } = await import('../catalog/proxy-information/project.mjs');
-  const catalogRecords = selectedCatalogRecords(inherited.previous, certificate.proxies);
+  const catalogRecords = selectedCatalogRecords(inherited.previous, certificate.proxies, { removedPluginIds });
   const { localizations } = projectInformation(source, catalogRecords, {
     selectedIds: certificate.proxies.map(record => record.pluginId), inheritedLocalizations: inherited.localizations,
   });
@@ -402,13 +404,14 @@ async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {})
     allowedArtifactRepositories: inherited.repositories,
     allowedRuntimeAssetPrefixes: [...policy.runtimeAssetPrefixes, `https://github.com/${repository}/releases/download/`],
   });
-  assertSelectedCatalogExecutables(inherited.previous, bundle.index, certificate.proxies.map(record => record.pluginId), proof);
+  assertSelectedCatalogExecutables(inherited.previous, bundle.index, certificate.proxies.map(record => record.pluginId), proof, { removedPluginIds });
   await writeCompiledCatalogBundle(join(root, 'output/catalog-bundle'), bundle.files);
   const { stageOfficialCatalogRelease } = await import('./stage-official-catalog-release.mjs');
   const target = join(root, 'output/catalog-release');
   await stageOfficialCatalogRelease({ bundleDir: join(root, 'output/catalog-bundle'), outputDir: target });
+  const removalNote = removedPluginIds.length ? ` Explicitly removed retired Proxies: ${removedPluginIds.join(', ')}.` : '';
   publishRelease(tag, readdirSync(target).sort().map(name => join(target, name)),
-    `Signed official Catalog sequence ${sequence}. Updated selected Proxy/Runtime combinations from ${certificate.certificateId}; excluded Proxies retain exact signed coordinates from ${releaseSelection.baseCatalogRepository}@${releaseSelection.baseCatalogTag}. No App release.`, true);
+    `Signed official Catalog sequence ${sequence}. Updated selected Proxy/Runtime combinations from ${certificate.certificateId}; excluded Proxies retain exact signed coordinates from ${releaseSelection.baseCatalogRepository}@${releaseSelection.baseCatalogTag}.${removalNote} No App release.`, true);
 }
 
 async function inheritCatalogExecutables(source, sequence, proof) {
@@ -427,11 +430,12 @@ async function inheritCatalogExecutables(source, sequence, proof) {
     if (files.size !== readdirSync(temporary).length) throw new Error('Duplicate base Catalog asset path');
     const previous = verifyCatalogBundleFiles({ files, pinnedPublicKeys: policy.pinnedPublicKeys, expectedSourceId: policy.sourceId });
     if (`catalog-v1.${previous.sequence}.0` !== releaseSelection.baseCatalogTag || previous.sequence >= sequence) throw new Error('Signed base Catalog identity mismatch');
-    // Reject an unauthorized addition before touching the temporary base copy.
-    if (proof) assertSelectedCatalogPlan(previous, sequence, proof);
-    const retained = retainedCatalogContent(previous, files, shipping.map(definition => definition.pluginId), readCatalogLocalizations(files, previous));
+    // Reject an unauthorized addition or removal before touching the temporary base copy.
+    if (proof) assertSelectedCatalogPlan(previous, sequence, proof, { removedPluginIds });
+    const retained = retainedCatalogContent(previous, files, shipping.map(definition => definition.pluginId), readCatalogLocalizations(files, previous), { removedPluginIds });
     const repositories = [...new Set([...policy.artifactRepositories, repository, baseCatalog.repository])];
     for (const plugin of previous.plugins) {
+      if (removedPluginIds.includes(plugin.pluginId)) continue;
       const stable = plugin.stable;
       if (!stable.manifest || !stable.combination || !Object.keys(stable.artifacts).length) throw new Error('Base combination is not installable');
       let manifestRelease;

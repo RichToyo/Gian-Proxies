@@ -64,18 +64,6 @@
     }
   },
   {
-    "pluginId": "com.zhipu.zcode",
-    "runtimeId": "zcode",
-    "version": "0.17.1",
-    "format": "tar.gz",
-    "entryRelativePath": "zcode/agent/zcode.cjs",
-    "asset": {
-      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.0/zcode.tar.gz",
-      "sha256": "5845804b315e419ef17e99cec0c60e93e96dd26ee414827b26e134614735a5e5",
-      "size": 89011649
-    }
-  },
-  {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
     "version": "1.5.30",

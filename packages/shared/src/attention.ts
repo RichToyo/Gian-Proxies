@@ -371,3 +371,105 @@ export function isAttentionBadgeMessage(value: unknown): value is AttentionBadge
     && isNonNegativeInt(value.count)
     && value.count <= ATTENTION_BADGE_MAX;
 }
+
+/** Default sliding cooldown window (ms) for coalescing rapid sequential
+ *  non-urgent notifications in the same conversation/thread and sender. */
+export const DEFAULT_ATTENTION_BURST_WINDOW_MS = 6_000;
+
+/**
+ * Coalescing key for rapid sequential completion notifications.
+ * Urgent/actionable alerts (`approval`, `question`, `error`, schedule
+ * confirmations) and inbox-tracked notifications return `null` so they are
+ * never coalesced or silenced. Legacy messages without `target` also return
+ * `null` to preserve their per-message contract.
+ */
+export function attentionBurstKey(message: AttentionMessage): string | null {
+  if (message.kind !== 'turn-completed') return null;
+  if (message.inbox_ref) return null;
+  if (!('target' in message) || !message.target) return null;
+  const target = message.target;
+  if (target.type === 'channel_entry') {
+    return `channel_entry\0${target.channel_id}\0${target.root_id ?? ''}\0${message.session_id}`;
+  }
+  if (target.type === 'session') {
+    return `session\0${target.session_id}`;
+  }
+  if (target.type === 'side_chat') {
+    return `side_chat\0${target.sidechat_id}`;
+  }
+  return null;
+}
+
+export function formatAttentionBurstBody(count: number): string {
+  return `${count} new messages`;
+}
+
+export interface AttentionBurstEntry {
+  notificationId: string;
+  count: number;
+  lastAt: number;
+}
+
+export interface AttentionBurstDecision {
+  coalesced: boolean;
+  /** Stable OS notification id or Web Notification tag to post with. */
+  notificationId: string;
+  /** 1 for the first message in a burst; 2, 3, ... for coalesced follow-ups. */
+  count: number;
+}
+
+/** Bounded sliding-window coalescer for desktop notification bursts. */
+export class AttentionBurstCoalescer {
+  private readonly windowMs: number;
+  private readonly maxEntries: number;
+  private readonly entries = new Map<string, AttentionBurstEntry>();
+
+  constructor(options: { windowMs?: number; maxEntries?: number } = {}) {
+    this.windowMs = Math.max(0, options.windowMs ?? DEFAULT_ATTENTION_BURST_WINDOW_MS);
+    this.maxEntries = Math.max(1, options.maxEntries ?? 256);
+  }
+
+  /** Inspect whether `key` belongs to an active burst at `now` without mutating state. */
+  evaluate(key: string, defaultNotificationId: string, now: number): AttentionBurstDecision {
+    if (this.windowMs <= 0) {
+      return { coalesced: false, notificationId: defaultNotificationId, count: 1 };
+    }
+    const existing = this.entries.get(key);
+    if (!existing || now < existing.lastAt || now - existing.lastAt >= this.windowMs) {
+      return { coalesced: false, notificationId: defaultNotificationId, count: 1 };
+    }
+    return {
+      coalesced: true,
+      notificationId: existing.notificationId,
+      count: existing.count + 1,
+    };
+  }
+
+  /** Record a successfully delivered notification for `key`. */
+  record(key: string, decision: AttentionBurstDecision, now: number): void {
+    if (this.windowMs <= 0) return;
+    this.entries.delete(key);
+    this.entries.set(key, {
+      notificationId: decision.notificationId,
+      count: decision.count,
+      lastAt: now,
+    });
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value as string | undefined;
+      if (!oldest) break;
+      this.entries.delete(oldest);
+    }
+  }
+
+  /** Clear `key` only if it is still owned by `notificationId` (and optionally `count`). */
+  clearIfMatches(key: string, notificationId: string, count?: number): void {
+    const existing = this.entries.get(key);
+    if (!existing || existing.notificationId !== notificationId) return;
+    if (count !== undefined && existing.count !== count) return;
+    this.entries.delete(key);
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}

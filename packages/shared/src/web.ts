@@ -191,6 +191,13 @@ export interface QueueUpdatedMessage {
   }>;
 }
 
+export interface CatalogChangedMessage {
+  type: 'catalog:changed';
+  executor?: Executor;
+  agentId?: string;
+  data?: unknown;
+}
+
 export interface RunnerUpdatedMessage {
   type: 'runner:updated';
   runner: Partial<RunnerInfo>;
@@ -327,6 +334,7 @@ export type ServerToClientMessage =
   | ApprovalCreatedMessage
   | ApprovalUpdatedMessage
   | QueueUpdatedMessage
+  | CatalogChangedMessage
   | RunnerUpdatedMessage
   | TermOutputMessage
   | TermReplayMessage
@@ -351,6 +359,8 @@ export type ServerToClientMessage =
   | ImChangedMessage
   | ImMessageMessage
   | ImMessageUpdatedMessage
+  | ImMessagePendingMessage
+  | ImMessageFailedMessage
   | ImConversationMessage
   | ImMemberMessage
   | ImReadMessage
@@ -415,6 +425,26 @@ export interface ImMessageUpdatedMessage {
   type: 'im:message_updated';
   conversation_id: string;
   message: unknown;
+}
+
+/** Pending offline-queued IM V2 message broadcast by host-go. */
+export interface ImMessagePendingMessage {
+  type: 'im:message_pending';
+  conversation_id?: string;
+  message?: unknown;
+  message_id?: string;
+  client_msg_id?: string;
+}
+
+/** Terminally failed offline-queued IM V2 message broadcast by host-go. */
+export interface ImMessageFailedMessage {
+  type: 'im:message_failed';
+  conversation_id?: string;
+  message?: unknown;
+  message_id?: string;
+  client_msg_id?: string;
+  code?: string;
+  error?: string;
 }
 
 /** Company IM conversation update broadcast by host-go. */

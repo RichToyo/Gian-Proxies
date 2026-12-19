@@ -6,8 +6,8 @@ source export, not a copy of private Git history.
 
 ## Contents
 
-- Seven independently versioned shipping Proxies: Claude, Codex, Kimi,
-  Grok, DSH, ZCode and Antigravity.
+- Six independently versioned shipping Proxies: Claude, Codex, Kimi,
+  Grok, DSH and Antigravity.
 - Release versions come from each Proxy package on GianDev main. Export does
   not assign a repository-wide version or automatically bump Proxy versions.
 - DSH Proxy includes its exact Bridge rather than relying on an App-bundled copy.
@@ -64,22 +64,7 @@ generic latest release as a Proxy version. Proxy releases use `--latest=false`.
 
 Certificates bind actual bytes and explicitly exclude App/Desktop acceptance,
 Host/Web journeys and real Provider turns. Those are separate consumer checks,
-not invented successful stages in this product's certificate. ZCode's managed
-CLI is built from the full Git commit in its `src/runtime/source.json`, using
-the pinned toolchain and frozen dependency lock. Its complete distribution and
-source provenance are repacked as a Host-compatible archive. Qualification
-checks the extracted entry, Provider resources and app-server catalog boundary;
-an upstream protocol mismatch blocks publication even when `--version` works.
-Published Runtime archives are copied from qualification, never rebuilt by
-the publisher. Updating the source pin requires a new Proxy release.
-
-ZCode Proxy 0.4.7 pins reviewed App-source 3.16.2 at 3c5b227, with CLI
-0.17.0. Its versioned integration provides model metadata and standalone
-authentication, and native MCP form answers retain free text, optional fields
-and indexed identity. Proxy requests use complete model/reasoning selections.
-The input source hash and resulting source digests are checked and recorded;
-upstream changes require renewed review and exact hosted qualification.
-Real-provider acceptance remains separate from artifact qualification.
+not invented successful stages in this product's certificate.
 Before Catalog publication, capture the newly published release/Manifest and
 Runtime coordinate in `catalog/proxy-information/evidence/` and author its
 history entry. Historical snapshots must not be filled with invented hashes.

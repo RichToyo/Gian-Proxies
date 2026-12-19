@@ -14,7 +14,6 @@ the currently visible official Proxies:
 | `codex` | Codex | 0.2.16 |
 | `kimi` | Kimi Code | 0.2.10 |
 | `ai.deepseek.harness` | DeepSeek Harness | 0.1.6 |
-| `com.zhipu.zcode` | ZCode | 0.1.1 |
 
 `io.gian.fixture` and `grok` are not official Catalog source entries.
 `grok` remains a shipped executor but is hidden from the product surface.

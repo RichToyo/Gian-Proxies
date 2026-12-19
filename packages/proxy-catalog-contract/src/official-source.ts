@@ -23,7 +23,6 @@ const REQUIRED_OFFICIAL_PLUGIN_IDS = [
   'codex',
   'kimi',
   'ai.deepseek.harness',
-  'com.zhipu.zcode',
 ] as const;
 export const OFFICIAL_PROXY_REPOSITORY = 'RichToyo/Gian-Proxies' as const;
 export const OFFICIAL_APP_REPOSITORY = 'RichToyo/Gian' as const;

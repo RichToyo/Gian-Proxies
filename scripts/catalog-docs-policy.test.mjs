@@ -6,7 +6,7 @@ import {
   assertApprovedBaseCatalog, assertNextCatalogSequence, assertSameCatalogExecutables,
   assertSelectedCatalogExecutables, CATALOG_SEQUENCE_REPOSITORIES, catalogDocumentationReleaseNotes,
   assertSelectedCatalogPlan, assertQualifiedRuntime, certifiedStable, expectedProxyManifest,
-  retainedCatalogContent, selectedCatalogRecords, selectReleaseDefinitions,
+  retainedCatalogContent, selectedCatalogRecords, selectReleaseDefinitions, selectRemovedPluginIds,
 } from './catalog-docs-policy.mjs';
 
 const base = { sourceId: 'gian-official', sequence: 8, plugins: [{ pluginId: 'fixture', tagline: 'Old',
@@ -31,6 +31,15 @@ test('selected releases preserve excluded executable and certificate coordinates
   next.plugins[1].stable.combination.certificate.sha256 = 'changed';
   assert.throws(() => assertSelectedCatalogExecutables(previous, next, ['fixture']), /Excluded/);
   assert.throws(() => assertSelectedCatalogExecutables(previous, { ...next, plugins: [next.plugins[0]] }, ['fixture']), /remove/);
+  const trimmed = { ...next, plugins: [next.plugins[0]] };
+  assert.doesNotThrow(() => assertSelectedCatalogExecutables(previous, trimmed, ['fixture'], undefined, { removedPluginIds: ['excluded'] }));
+  assert.throws(() => assertSelectedCatalogExecutables(previous, next, ['fixture'], undefined, { removedPluginIds: ['excluded'] }), /removal identity/);
+  assert.throws(() => assertSelectedCatalogExecutables(previous, trimmed, ['fixture'], undefined, { removedPluginIds: ['unknown'] }), /removal identity/);
+  assert.throws(() => assertSelectedCatalogExecutables(previous, trimmed, ['fixture'], undefined, { removedPluginIds: ['fixture'] }), /removal identity/);
+  assert.deepEqual(selectRemovedPluginIds([{ id: 'claude', pluginId: 'claude', shipping: true }], { ...selection, removedPluginIds: ['com.zhipu.zcode'] }), ['com.zhipu.zcode']);
+  assert.throws(() => selectRemovedPluginIds([{ id: 'claude', pluginId: 'claude', shipping: true }], { ...selection, removedPluginIds: ['claude'] }), /removal selection/);
+  assert.throws(() => selectRemovedPluginIds([{ id: 'claude', pluginId: 'claude', shipping: true }], { ...selection, removedPluginIds: ['com.zhipu.zcode', 'com.zhipu.zcode'] }), /removal selection/);
+  assert.deepEqual(selectedCatalogRecords(previous, [{ pluginId: 'fixture', version: '0.4.0', runtime: base.plugins[0].stable.combination.runtime }], { removedPluginIds: ['excluded'] }).map(item => item.pluginId), ['fixture']);
 });
 
 test('documentation refresh preserves exact executable and proof identities', () => {
@@ -228,6 +237,7 @@ test('excluded documents, localized documents and branding come only from verifi
   assert.deepEqual(retained.plugins[0].branding.dark.bytes, files.get(branding.dark.path));
   assert.deepEqual(retained.localizations.fixture.en.documents.usage, files.get(documentation.usage.path));
   assert.deepEqual(retainedCatalogContent(previous, files, ['fixture'], localized), { plugins: [], localizations: {} });
+  assert.deepEqual(retainedCatalogContent(previous, files, [], localized, { removedPluginIds: ['fixture'] }), { plugins: [], localizations: {} });
   for (const path of [documentation.overview.path, branding.light.path]) {
     const invalid = new Map(files); invalid.set(path, Buffer.from('tampered'));
     assert.throws(() => retainedCatalogContent(previous, invalid, [], localized), /content changed/);

@@ -10,10 +10,9 @@ This directory holds tutorials and version history. After review, the Gian-Proxi
 | Codex | [Basic information](codex/basic.md) | [Tutorial](codex/tutorial.md) | [Version history](codex/changelog.md) |
 | Kimi Code | [Basic information](kimi/basic.md) | [Tutorial](kimi/tutorial.md) | [Version history](kimi/changelog.md) |
 | DeepSeek Harness | [Basic information](ai.deepseek.harness/basic.md) | [Tutorial](ai.deepseek.harness/tutorial.md) | [Version history](ai.deepseek.harness/changelog.md) |
-| ZCode | [Basic information](com.zhipu.zcode/basic.md) | [Tutorial](com.zhipu.zcode/tutorial.md) | [Version history](com.zhipu.zcode/changelog.md) |
 | Grok Build | [Basic information](grok/basic.md) | [Tutorial](grok/tutorial.md) | [Version history](grok/changelog.md) |
 
-Read Claude's full flow first, then DeepSeek Harness dependencies, ZCode's external-app exception, and Grok's per-session Runtime. All six tutorials use the same nine chapters. Capabilities, runtime behavior, and limits follow each implementation. They do not share one capability sheet.
+Read Claude's full flow first, then DeepSeek Harness dependencies, and Grok's per-session Runtime. All six tutorials use the same nine chapters. Capabilities, runtime behavior, and limits follow each implementation. They do not share one capability sheet.
 
 ## Boundaries of this draft
 
@@ -29,7 +28,7 @@ Read Claude's full flow first, then DeepSeek Harness dependencies, ZCode's exter
 1. Can a user install, create an Agent, configure HOME, sign in the first time, and update from the tutorial alone?
 2. Can they tell a Gian Proxy, a vendor Runtime, and an LLM reverse proxy apart?
 3. Can they tell "Proxy present, Runtime not installed", "new HOME not signed in", and "upstream Runtime incompatible" apart?
-4. Are the DeepSeek Harness Bridge, Kimi's different distributions, and ZCode's known limits stated clearly?
+4. Are the DeepSeek Harness Bridge and Kimi's different distributions stated clearly?
 5. Is version history specific and traceable, and does it leave unknown history unknown?
 
 ## Files used by implementation and publication

@@ -299,7 +299,7 @@ export function validateRuntimeCandidateDefinitions() {
 }
 
 export function selectRuntimeProviders(providers = null) {
-  const supported = [...Object.keys(upstreamRuntimeCandidates), 'dsh', 'zcode', 'antigravity'];
+  const supported = [...Object.keys(upstreamRuntimeCandidates), 'dsh', 'antigravity'];
   if (providers === null) return supported.filter(provider => shippingProxyIds.includes(provider));
   if (!Array.isArray(providers) || providers.length === 0
     || new Set(providers).size !== providers.length

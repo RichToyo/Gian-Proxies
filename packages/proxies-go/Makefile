@@ -13,7 +13,6 @@ build:
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/kimi-proxy ./cmd/kimi-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/grok-proxy ./cmd/grok-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/dsh-proxy ./cmd/dsh-proxy
-	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/zcode-proxy ./cmd/zcode-proxy
 
 test:
 	go test -count=1 ./...

@@ -1082,6 +1082,12 @@ func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (
 		}
 		native = append([]ACPConfigOption(nil), sess.nativeOptions...)
 		p.mu.Unlock()
+		if len(coldNative) == 0 {
+			if fetched, ferr := p.getColdNativeOptions(ctx); ferr == nil && len(fetched) > 0 {
+				coldNative = fetched
+				coldRev = ProjectCatalog(coldNative, nil, includePerms, supportsImg, supportsFk).CatalogRevision
+			}
+		}
 	} else {
 		var err error
 		native, err = p.getColdNativeOptions(ctx)
@@ -1285,7 +1291,7 @@ func shouldRefreshConfigOnTurnError(opts []ACPConfigOption, cfg proxysdk.ConfigM
 		}
 	}
 	if strings.HasPrefix(domErr.Message, "Unknown config id ") {
-		for _, key := range []string{`"model"`, `"mode"`, `"thinking"`, `"thought_level"`} {
+		for _, key := range []string{`"model"`, `"mode"`, `"thinking"`, `"thought_level"`, `"thinking_level"`} {
 			if strings.Contains(domErr.Message, key) {
 				return true
 			}

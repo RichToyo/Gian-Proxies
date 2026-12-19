@@ -1267,9 +1267,7 @@ func (p *Proxy) adoptNativeConfigLocked(s *grokSession, opts []acp.ConfigOption)
 	}
 	if effortOpt != nil {
 		effCur, _ := effortOpt.CurrentValue.(string)
-		if effCur != "" {
-			s.effort = effCur
-		}
+		s.effort = effCur
 		effChoices := flattenGrokACPChoices(effortOpt.Options)
 		if s.model != "" && len(effChoices) > 0 {
 			for i := range p.models {
@@ -1614,7 +1612,57 @@ func (p *Proxy) handleSessionReplay(raw json.RawMessage) (proxysdk.SessionReplay
 	return proxysdk.SessionReplayResult{ReplayStreamID: streamID, Events: page, NextCursor: next}, nil
 }
 
-func (p *Proxy) setConfigOption(ctx context.Context, cli *acp.Client, gen int64, s *grokSession, configID, value string) error {
+func (p *Proxy) applyConfigOptionResponseLocked(s *grokSession, raw json.RawMessage) (adopted bool, catChanged bool, newCatRev string, turnOpts []proxysdk.ConfigOption, turnRev string, now string, scope proxysdk.SessionScope, state string) {
+	if s == nil || len(raw) == 0 {
+		return false, false, "", nil, "", "", proxysdk.SessionScope{}, ""
+	}
+	var resp struct {
+		ConfigOptions []acp.ConfigOption `json:"configOptions"`
+	}
+	if json.Unmarshal(raw, &resp) != nil || len(resp.ConfigOptions) == 0 {
+		return false, false, "", nil, "", "", proxysdk.SessionScope{}, ""
+	}
+	catChanged, newCatRev = p.adoptNativeConfigLocked(s, resp.ConfigOptions)
+	now = time.Now().UTC().Format(time.RFC3339Nano)
+	s.updatedAt = now
+	turnOpts, turnRev = p.projectTurnConfigLocked(s)
+	scope = proxysdk.SessionScope{SessionID: s.id, StreamID: s.streamID}
+	state = s.state
+	return true, catChanged, newCatRev, turnOpts, turnRev, now, scope, state
+}
+
+func (p *Proxy) emitAdoptedConfigUpdate(catChanged bool, newCatRev string, turnOpts []proxysdk.ConfigOption, turnRev string, now string, scope proxysdk.SessionScope, state string) {
+	if p.notifier == nil {
+		return
+	}
+	p.notifier.SessionUpdated(scope, proxysdk.SessionUpdatedData{
+		State:              state,
+		TurnConfigOptions:  turnOpts,
+		TurnConfigRevision: turnRev,
+		UpdatedAt:          now,
+	})
+	if catChanged {
+		p.notifier.CatalogChanged("updated", newCatRev)
+	}
+}
+
+func grokEffortOptionLocked(s *grokSession) (*acp.ConfigOption, bool) {
+	if s == nil || len(s.nativeConfigOptions) == 0 {
+		return nil, false
+	}
+	var effortOpt *acp.ConfigOption
+	hasModelOpt := false
+	for i := range s.nativeConfigOptions {
+		if isGrokModelOpt(s.nativeConfigOptions[i]) {
+			hasModelOpt = true
+		} else if isGrokEffortOpt(s.nativeConfigOptions[i]) {
+			effortOpt = &s.nativeConfigOptions[i]
+		}
+	}
+	return effortOpt, hasModelOpt
+}
+
+func (p *Proxy) setConfigOption(ctx context.Context, cli *acp.Client, gen int64, s *grokSession, configID, value string) (json.RawMessage, error) {
 	shapes := []string{"nested", "flat"}
 	p.mu.Lock()
 	if s.configShape == "flat" {
@@ -1628,7 +1676,7 @@ func (p *Proxy) setConfigOption(ctx context.Context, cli *acp.Client, gen int64,
 		if shape == "nested" {
 			val = map[string]any{"value": value}
 		}
-		_, err := cli.CallOnGeneration(ctx, gen, "session/set_config_option", map[string]any{
+		raw, err := cli.CallOnGeneration(ctx, gen, "session/set_config_option", map[string]any{
 			"sessionId": nativeID,
 			"configId":  configID,
 			"value":     val,
@@ -1637,18 +1685,18 @@ func (p *Proxy) setConfigOption(ctx context.Context, cli *acp.Client, gen int64,
 			p.mu.Lock()
 			s.configShape = shape
 			p.mu.Unlock()
-			return nil
+			return raw, nil
 		}
 		if errors.Is(err, acp.ErrGenerationRetired) {
-			return proxysdk.ErrSessionStale("Grok runtime attachment is stale; re-attach with a fresh verified session.")
+			return nil, proxysdk.ErrSessionStale("Grok runtime attachment is stale; re-attach with a fresh verified session.")
 		}
 		var rpcErr *acp.RPCError
 		if !errors.As(err, &rpcErr) || rpcErr.Code != -32602 {
-			return mapGrokACPError(err, false)
+			return nil, mapGrokACPError(err, false)
 		}
 		lastErr = err
 	}
-	return mapGrokACPError(lastErr, false)
+	return nil, mapGrokACPError(lastErr, false)
 }
 
 func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxysdk.AcceptedTurnResult, error) {
@@ -1703,14 +1751,14 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrSessionBusy("Session already has an active turn.", true)
 	}
 	curModel := s.model
-	curEffort := s.effort
 	curPerm := s.permMode
 	nativeID := s.nativeSessionID
 	p.mu.Unlock()
 
 	// Apply turn config options before dispatching prompt.
 	if m, ok := params.Config["model"].(string); ok && m != "" && m != curModel {
-		if err := p.setConfigOption(ctx, cli, cliGen, s, "model", m); err != nil {
+		setRaw, err := p.setConfigOption(ctx, cli, cliGen, s, "model", m)
+		if err != nil {
 			p.mu.Lock()
 			delete(p.turnFingerpr, turnKey)
 			p.mu.Unlock()
@@ -1718,18 +1766,69 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		}
 		p.mu.Lock()
 		s.model = m
+		adopted, catChanged, newCatRev, turnOpts, turnRev, now, scope, state := p.applyConfigOptionResponseLocked(s, setRaw)
+		if !adopted {
+			// Model switch succeeded without returning updated configOptions;
+			// clear stale pre-switch effort and cached native options so
+			// reasoning_effort is not skipped or validated against the old model.
+			s.effort = ""
+			s.nativeConfigOptions = nil
+		}
 		p.mu.Unlock()
+		if adopted {
+			p.emitAdoptedConfigUpdate(catChanged, newCatRev, turnOpts, turnRev, now, scope, state)
+		}
 	}
-	if eff, ok := params.Config["reasoning_effort"].(string); ok && eff != "" && eff != curEffort {
-		if err := p.setConfigOption(ctx, cli, cliGen, s, "reasoning_effort", eff); err != nil {
+	if eff, ok := params.Config["reasoning_effort"].(string); ok && eff != "" {
+		p.mu.Lock()
+		curEffort := s.effort
+		effortOpt, hasModelOpt := grokEffortOptionLocked(s)
+		activeModel := s.model
+		p.mu.Unlock()
+		if hasModelOpt && effortOpt == nil {
 			p.mu.Lock()
 			delete(p.turnFingerpr, turnKey)
 			p.mu.Unlock()
-			return proxysdk.AcceptedTurnResult{}, err
+			return proxysdk.AcceptedTurnResult{}, proxysdk.ErrConfigValueInvalid(fmt.Sprintf("The current Grok model %s does not offer a thinking level.", activeModel))
 		}
-		p.mu.Lock()
-		s.effort = eff
-		p.mu.Unlock()
+		effortID := "reasoning_effort"
+		if effortOpt != nil {
+			if effortOpt.ID != "" {
+				effortID = effortOpt.ID
+			}
+			choices := flattenGrokACPChoices(effortOpt.Options)
+			if len(choices) > 0 {
+				allowed := false
+				for _, c := range choices {
+					if c.Value == eff {
+						allowed = true
+						break
+					}
+				}
+				if !allowed {
+					p.mu.Lock()
+					delete(p.turnFingerpr, turnKey)
+					p.mu.Unlock()
+					return proxysdk.AcceptedTurnResult{}, proxysdk.ErrConfigValueInvalid(fmt.Sprintf("Unknown Grok reasoning effort %q for model %s.", eff, activeModel))
+				}
+			}
+		}
+		if eff != curEffort {
+			setRaw, err := p.setConfigOption(ctx, cli, cliGen, s, effortID, eff)
+			if err != nil {
+				p.mu.Lock()
+				delete(p.turnFingerpr, turnKey)
+				p.mu.Unlock()
+				return proxysdk.AcceptedTurnResult{}, err
+			}
+			p.mu.Lock()
+			s.effort = eff
+			adopted, catChanged, newCatRev, turnOpts, turnRev, now, scope, state := p.applyConfigOptionResponseLocked(s, setRaw)
+			p.mu.Unlock()
+			if adopted {
+				p.emitAdoptedConfigUpdate(catChanged, newCatRev, turnOpts, turnRev, now, scope, state)
+			}
+		}
 	}
 	if pm, ok := params.Config["permission_mode"].(string); ok && pm != "" {
 		if !slices.Contains(validPermMode, pm) {
@@ -4055,9 +4154,14 @@ func (p *Proxy) ensureAttached(ctx context.Context, s *grokSession) (*acp.Client
 			curM := s.model
 			p.mu.Unlock()
 			if curM != wantModel {
-				if err := p.setConfigOption(ctx, cli, cliGen, s, "model", wantModel); err == nil {
+				if setRaw, err := p.setConfigOption(ctx, cli, cliGen, s, "model", wantModel); err == nil {
 					p.mu.Lock()
 					s.model = wantModel
+					adopted, _, _, _, _, _, _, _ := p.applyConfigOptionResponseLocked(s, setRaw)
+					if !adopted {
+						s.effort = ""
+						s.nativeConfigOptions = nil
+					}
 					p.mu.Unlock()
 				}
 			}
@@ -4065,11 +4169,29 @@ func (p *Proxy) ensureAttached(ctx context.Context, s *grokSession) (*acp.Client
 		if wantEffort != "" {
 			p.mu.Lock()
 			curE := s.effort
+			effortOpt, hasModelOpt := grokEffortOptionLocked(s)
 			p.mu.Unlock()
-			if curE != wantEffort {
-				if err := p.setConfigOption(ctx, cli, cliGen, s, "reasoning_effort", wantEffort); err == nil {
+			effortAllowed := !hasModelOpt || effortOpt != nil
+			effortID := "reasoning_effort"
+			if effortOpt != nil {
+				if effortOpt.ID != "" {
+					effortID = effortOpt.ID
+				}
+				if choices := flattenGrokACPChoices(effortOpt.Options); len(choices) > 0 {
+					effortAllowed = false
+					for _, c := range choices {
+						if c.Value == wantEffort {
+							effortAllowed = true
+							break
+						}
+					}
+				}
+			}
+			if effortAllowed && curE != wantEffort {
+				if setRaw, err := p.setConfigOption(ctx, cli, cliGen, s, effortID, wantEffort); err == nil {
 					p.mu.Lock()
 					s.effort = wantEffort
+					p.applyConfigOptionResponseLocked(s, setRaw)
 					p.mu.Unlock()
 				}
 			}

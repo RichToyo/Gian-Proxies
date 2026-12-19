@@ -50,56 +50,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.3.1",
-    "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-zcode-v0.3.1",
-    "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-zcode-v0.3.1/gian-proxy-zcode-0.3.1-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:62ef1e836a7b1a4ba909bcbee3caf8d3d606c90b620fec770561d1b9d71ec2d0",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.3.1",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.5"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.3.0",
-    "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-zcode-v0.3.0",
-    "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-zcode-v0.3.0/gian-proxy-zcode-0.3.0-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:2c6fc9c30cd2566d6eb96d0660b86899a08e048dfaa8aa23cc8ceef31e60aa58",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.3.0",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.5"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-kimi-v0.3.1",
     "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-kimi-v0.3.1",
     "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-kimi-v0.3.1/gian-proxy-kimi-0.3.1-darwin-arm64.tar.gz.manifest.json",
@@ -300,31 +250,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.1.2",
-    "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-zcode-v0.1.2",
-    "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-zcode-v0.1.2/gian-proxy-zcode-0.1.2-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:5dd510aa9bf4f4d8c0ceed60ee31a3f3d27cf2be1e12224792bbbbc4f82ef9ef",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.1.2",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.5"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-dsh-v0.1.7",
     "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-dsh-v0.1.7",
     "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-dsh-v0.1.7/gian-proxy-dsh-0.1.7-darwin-arm64.tar.gz.manifest.json",
@@ -393,31 +318,6 @@
       "displayName": "Codex CLI",
       "verifiedVersions": [
         "0.153.4"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.1.1",
-    "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-zcode-v0.1.1",
-    "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-zcode-v0.1.1/gian-proxy-zcode-0.1.1-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:41d15779e050f3cbb50d8066d1cb6cb38e735dbf7221a75094cc4c0e1a7b3c00",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.1.1",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.5"
       ]
     },
     "process": {
@@ -590,30 +490,6 @@
       "displayName": "Codex CLI",
       "verifiedCliVersions": [
         "0.146.0"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.1.0",
-    "url": "https://github.com/RichLogic/Gian/releases/tag/proxy-zcode-v0.1.0",
-    "manifestUrl": "https://github.com/RichLogic/Gian/releases/download/proxy-zcode-v0.1.0/gian-proxy-zcode-0.1.0-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:261aa34310f4e19727575513cfaa9f0250105bac94c9870ef8c4e15ade7c793b",
-    "assetDigestVerified": true,
-    "schemaVersion": 3,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.1.0",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.1 <3.0"
-    },
-    "runtime": {
-      "id": "zcode",
-      "displayName": "ZCode CLI",
-      "verifiedCliVersions": [
-        "0.16.5"
       ]
     },
     "process": {
@@ -1094,31 +970,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.3.2",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.3.2",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.3.2/gian-proxy-zcode-0.3.2-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:a4224cbf80405556e97bad064544c233fe3731607408d61242f23b86794671a7",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.3.2",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.5"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-kimi-v0.3.2",
     "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-kimi-v0.3.2",
     "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-kimi-v0.3.2/gian-proxy-kimi-0.3.2-darwin-arm64.tar.gz.manifest.json",
@@ -1345,31 +1196,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.4.1",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.4.1",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.1/gian-proxy-zcode-0.4.1-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:01f65f496458df058e718f34832eb07bf86dce532b7aab33fd5c601416181282",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.1",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.9"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-kimi-v0.4.1",
     "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-kimi-v0.4.1",
     "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-kimi-v0.4.1/gian-proxy-kimi-0.4.1-darwin-arm64.tar.gz.manifest.json",
@@ -1388,31 +1214,6 @@
       "displayName": "Kimi Code",
       "verifiedVersions": [
         "2.1.1"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.4.2",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.4.2",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.2/gian-proxy-zcode-0.4.2-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:7edc05c64413c2733971ff12beac9b11d13a34191af7ba8789e75dc1891af963",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.2",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.9"
       ]
     },
     "process": {
@@ -1745,31 +1546,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.4.4",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.4.4",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.4/gian-proxy-zcode-0.4.4-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:55541ee2c920bd5d10718c4b267fb182ca493ea42d7f88f97da2b9e67474b315",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.4",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.16.9"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-claude-v0.3.6",
     "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-claude-v0.3.6",
     "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-claude-v0.3.6/gian-proxy-claude-0.3.6-darwin-arm64.tar.gz.manifest.json",
@@ -2095,31 +1871,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.4.5",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.4.5",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.5/gian-proxy-zcode-0.4.5-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:37c30ee591c08a92cbbcea3e32fabd024a69d2eca7e03cdbfe6ec21b5d0e3a3d",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.5",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.17.0"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-claude-v0.3.10",
     "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-claude-v0.3.10",
     "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-claude-v0.3.10/gian-proxy-claude-0.3.10-darwin-arm64.tar.gz.manifest.json",
@@ -2142,31 +1893,6 @@
     },
     "process": {
       "scope": "session"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.4.6",
-    "url": "https://github.com/RichLogic/Gian-Proxies/releases/tag/proxy-zcode-v0.4.6",
-    "manifestUrl": "https://github.com/RichLogic/Gian-Proxies/releases/download/proxy-zcode-v0.4.6/gian-proxy-zcode-0.4.6-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:3e836d6c07a528277f2f394bc60a91f96d74c3336639047b85600ccaa429137d",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.6",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.17.0"
-      ]
-    },
-    "process": {
-      "scope": "shared"
     }
   },
   {
@@ -2288,31 +2014,6 @@
       "displayName": "DeepSeek Harness",
       "verifiedVersions": [
         "0.2.1-rc.2"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.4.7",
-    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.4.7",
-    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.4.7/gian-proxy-zcode-0.4.7-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:a8f62c138e997d4c1ce61b9dcd3f8b0e53240664328d7e0ad38164c8540f7e50",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.4.7",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.17.0"
       ]
     },
     "process": {
@@ -3745,31 +3446,6 @@
     }
   },
   {
-    "tag": "proxy-zcode-v0.5.0",
-    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.0",
-    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.0/gian-proxy-zcode-0.5.0-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:00e522fce24947ce67c8029e90ff1449b5b14d13080cdda3eb1be1e3dc18a684",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.5.0",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.17.1"
-      ]
-    },
-    "process": {
-      "scope": "shared"
-    }
-  },
-  {
     "tag": "proxy-antigravity-v0.1.1",
     "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-antigravity-v0.1.1",
     "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-antigravity-v0.1.1/gian-proxy-antigravity-0.1.1-darwin-arm64.tar.gz.manifest.json",
@@ -4092,31 +3768,6 @@
     },
     "process": {
       "scope": "session"
-    }
-  },
-  {
-    "tag": "proxy-zcode-v0.5.1",
-    "url": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-zcode-v0.5.1",
-    "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-zcode-v0.5.1/gian-proxy-zcode-0.5.1-darwin-arm64.tar.gz.manifest.json",
-    "digest": "sha256:e8678e9b90fac368ab06b596b33fbbe8f533b3a26f25cddde19df8e00c5f9c36",
-    "assetDigestVerified": true,
-    "schemaVersion": 4,
-    "pluginId": "com.zhipu.zcode",
-    "pluginVersion": "0.5.1",
-    "protocol": {
-      "name": "gian.proxy",
-      "range": ">=2.2 <3.0"
-    },
-    "runtime": {
-      "kind": "external",
-      "id": "zcode",
-      "displayName": "ZCode Runtime",
-      "verifiedVersions": [
-        "0.17.1"
-      ]
-    },
-    "process": {
-      "scope": "shared"
     }
   },
   {

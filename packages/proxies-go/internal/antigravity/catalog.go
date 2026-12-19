@@ -599,8 +599,13 @@ func ProjectCatalog(
 		{ID: "sidechat.create", Supported: supportsFork},
 	}
 
+	structuralNative := make([]ACPConfigOption, len(native))
+	for i, opt := range native {
+		opt.CurrentValue = nil
+		structuralNative[i] = opt
+	}
 	revObj := map[string]any{
-		"native":     native,
+		"native":     structuralNative,
 		"projection": "family-thinking-v2",
 	}
 	if includeAgyPermissions {
@@ -788,10 +793,16 @@ func TranslateNativeConfig(native []ACPConfigOption, values proxysdk.ConfigMap) 
 	if proj != nil {
 		mVal := resolved[proj.modelID]
 		tVal := resolved[projectedThinkingID]
-		if mVal != "" || tVal != "" {
-			if mVal == "" {
+		explicitModel := mVal != ""
+		if explicitModel || tVal != "" {
+			if !explicitModel {
 				if opt, ok := byID[proj.modelID]; ok {
 					mVal, _ = opt.CurrentValue.(string)
+				}
+				// Resolve the current native variant back to its model family so
+				// a thinking-only update selects the requested sibling variant.
+				if v, ok := proj.variants[mVal]; ok {
+					mVal = v.family
 				}
 			}
 			if v, ok := proj.variants[mVal]; ok {
