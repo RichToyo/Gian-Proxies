@@ -6,7 +6,8 @@ const id = z.string().min(1).max(128);
 const label = z.string().min(1).max(512);
 const count = z.int().nonnegative();
 const text = z.string().min(1).max(262144);
-const actor = z.strictObject({ kind: z.enum(['owner', 'bot', 'human']), id, name: label, remote: remoteMemberOriginSchema.optional() });
+const actor = z.strictObject({ kind: z.enum(['owner', 'bot', 'human']), id, name: label, remote: remoteMemberOriginSchema.optional(),
+  avatarUrl: z.string().max(2048).startsWith('https://').optional() });
 const scope = { channelId: id, epoch: id };
 const position = { ...scope, revision: count };
 export const conversationEntryTargetSchema = z.strictObject({
@@ -384,6 +385,8 @@ export const remoteBotSummarySchema = z.strictObject({
   handle: id.optional(),
   hostDeviceId: id.optional(),
   avatarUrl: z.string().min(1).max(2048).optional(),
+  dmVisibility: z.enum(['private', 'public']).optional(),
+  canDm: z.boolean().optional(),
 });
 export type RemoteBotSummary = z.infer<typeof remoteBotSummarySchema>;
 

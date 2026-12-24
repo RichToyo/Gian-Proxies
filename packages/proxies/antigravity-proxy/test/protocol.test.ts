@@ -2368,7 +2368,8 @@ test('cold catalog falls back to verified warm cache on transient timeout withou
   t.after(() => cli.dispose());
   const f = await fixture({
     ...cli.options,
-    cliModels: { ...cli.options.cliModels, timeoutMs: 180, stopMs: 500 },
+    // Allow a normal cold process start; the simulated 5s stall exceeds the fixture's 2s deadline.
+    cliModels: { ...cli.options.cliModels, stopMs: 500 },
     catalogTtlMs: ANTIGRAVITY_COLD_CATALOG_TTL_MS,
     now: () => clock,
   });

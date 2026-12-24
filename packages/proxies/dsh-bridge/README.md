@@ -9,9 +9,9 @@ the base global tools, and preserves native preset activation diagnostics.
 
 ## Runtime baseline
 
-Bridge 0.1.14 requires exactly `@deepseek-ai/dsh@0.3.0-rc.3` and a matching
+Bridge 0.1.15 requires exactly `@deepseek-ai/dsh@0.3.0-rc.4` and a matching
 `@deepseek-ai/dsh-mcp-client` for per-Agent host services. Session format
-remains 4. Use Bridge 0.1.13 for 0.2.2-rc.5. The new presets depend on Office
+remains 4. Use Bridge 0.1.14 for 0.3.0-rc.3 and 0.1.13 for 0.2.2-rc.5. The new presets depend on Office
 Kit, tool-document, the base preset registry and tool-registry-ptc. The old
 tool-office and tool-executor-ptc packages are not interchangeable. Upgrade
 the runtime lock and Proxy manifest together before packaging this candidate.

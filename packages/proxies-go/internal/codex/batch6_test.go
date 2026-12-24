@@ -48,7 +48,7 @@ func TestCodexCLIBaselines(t *testing.T) {
 		}
 	}
 	bin := filepath.Join(t.TempDir(), "codex")
-	for _, v := range []string{"0.177.4", "0.178.0-alpha.5", "0.178.0"} {
+	for _, v := range []string{"0.177.4", "0.178.0-alpha.5", "0.178.0", "0.179.0", "0.180.0"} {
 		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho codex-cli "+v+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}

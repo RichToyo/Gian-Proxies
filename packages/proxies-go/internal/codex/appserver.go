@@ -517,11 +517,38 @@ func (c *AppServerClient) EnsureStarted(ctx context.Context) error {
 	}
 }
 
-func (c *AppServerClient) startOnce(ctx context.Context) error {
-	args := []string{"-c", "check_for_update_on_startup=false", "app-server", "--listen", "stdio://"}
-	if len(c.opts.ExtraArgs) > 0 {
-		args = append(c.opts.ExtraArgs, args...)
+// ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
+// GIAN_AGENT_CUSTOM_ARGS (never passed through a shell).
+func ParseCustomArgsEnv(getenv func(string) string) []string {
+	if getenv == nil {
+		getenv = os.Getenv
 	}
+	raw := strings.TrimSpace(getenv("GIAN_AGENT_CUSTOM_ARGS"))
+	if raw == "" {
+		return nil
+	}
+	var args []string
+	if err := json.Unmarshal([]byte(raw), &args); err != nil || len(args) == 0 {
+		return nil
+	}
+	return args
+}
+
+// BuildAppServerArgs constructs the exact `codex app-server` CLI argument list.
+// User global flags precede the `app-server` subcommand.
+func BuildAppServerArgs(extraArgs []string) []string {
+	managed := []string{"-c", "check_for_update_on_startup=false", "app-server", "--listen", "stdio://"}
+	if len(extraArgs) == 0 {
+		return managed
+	}
+	out := make([]string, 0, len(extraArgs)+len(managed))
+	out = append(out, extraArgs...)
+	out = append(out, managed...)
+	return out
+}
+
+func (c *AppServerClient) startOnce(ctx context.Context) error {
+	args := BuildAppServerArgs(c.opts.ExtraArgs)
 	env := c.opts.Env
 	if env == nil {
 		env = os.Environ()

@@ -19,8 +19,8 @@ import (
 )
 
 func TestStage2A_AGY_P0_1_Qualification1530AndVersion(t *testing.T) {
-	if PluginVersion != "0.8.0" {
-		t.Fatalf("expected PluginVersion 0.8.0, got %q", PluginVersion)
+	if PluginVersion != "0.8.1" {
+		t.Fatalf("expected PluginVersion 0.8.1, got %q", PluginVersion)
 	}
 	const wantDigest = "7cd27f5a70f4ac8987f71f63bd46cea9be4eb02eb7782495dce665c7b37adc11"
 	if Agy1530Digest != wantDigest {
@@ -47,7 +47,7 @@ func TestStage2A_AGY_P0_1_Qualification1530AndVersion(t *testing.T) {
 		t.Fatalf("unexpected 1.5.30 qualification entry: %+v", found1530)
 	}
 
-	// Verify initialize reports plugin.version == 0.8.0.
+	// Verify initialize reports plugin.version == 0.8.1.
 	fakeBin := makeFakeAgyScript(t)
 	tc, exitCh := newTestHarness(t, fakeBin, 8)
 	initRes := tc.call("1", proxysdk.MethodInitialize, map[string]any{
@@ -55,8 +55,8 @@ func TestStage2A_AGY_P0_1_Qualification1530AndVersion(t *testing.T) {
 		"host":     map[string]any{"name": "gian-test", "version": "0.8.0"},
 	})
 	plugin, _ := initRes["plugin"].(map[string]any)
-	if plugin["version"] != "0.8.0" {
-		t.Fatalf("expected initialize plugin.version 0.8.0, got %v", plugin["version"])
+	if plugin["version"] != "0.8.1" {
+		t.Fatalf("expected initialize plugin.version 0.8.1, got %v", plugin["version"])
 	}
 	tc.call("2", proxysdk.MethodShutdown, map[string]any{})
 	_ = tc.inW.Close()

@@ -1,4 +1,5 @@
-import { FRAME_OPACITY_MIN, FRAME_OPACITY_MAX, type Accent } from './model.js';
+import { FRAME_OPACITY_MIN, FRAME_OPACITY_MAX } from './model.js';
+import { isGradientSkinId, isSkinId, type SkinId } from './skins.js';
 
 /** Menubar v1. This boundary contains no credentials, native paths or transcript. */
 export interface UsageSelection {
@@ -68,6 +69,26 @@ export interface MenubarSnapshot extends MenubarPending {
   selectedRange: UsageSummary;
 }
 
+/** Active tokens exclude cache reads. Bucket counts remain total tokens. */
+export type ActiveGroup = UsageGroup & { activeTokens: number };
+export interface UsageSummaryV2 extends UsageSummary {
+  activeTokens: number;
+  byAgent: ActiveGroup[];
+  byModel: ActiveGroup[];
+  byProvider: ActiveGroup[];
+}
+
+export interface MenubarSnapshotV2 {
+  asOf: number;
+  today: UsageSummaryV2;
+  selectedRange: UsageSummaryV2;
+  officialQuota: OfficialQuotaSnapshot;
+}
+
+export interface MenubarBridgeV2 extends GianMenubarBridge {
+  getSnapshotV2(selection: UsageSelection): Promise<MenubarSnapshotV2>;
+}
+
 /** Whole Host refresh budget, including waiting for a query slot. */
 export const OFFICIAL_QUOTA_REFRESH_TIMEOUT_MS = 35_000;
 
@@ -117,9 +138,9 @@ export interface MenubarPreferences {
 }
 
 export interface MenubarAppearance {
-  theme: 'light' | 'warm' | 'dark';
-  accent: Accent;
-  frameOpacity: number;
+  skin: SkinId;
+  glass: boolean;
+  opacity: number;
 }
 
 export type MenubarChange =
@@ -180,17 +201,13 @@ export function isUsageClearRequest(value: unknown): value is { generation: numb
     && isMenubarId(value.idempotencyKey);
 }
 
-const MENUBAR_ACCENTS = {
-  rose: true, ember: true, citron: true, moss: true,
-  teal: true, azure: true, ink: true, plum: true,
-} satisfies Record<Accent, boolean>;
-
 export function isMenubarAppearance(value: unknown): value is MenubarAppearance {
-  return record(value) && exact(value, ['theme', 'accent', 'frameOpacity'])
-    && (value.theme === 'light' || value.theme === 'warm' || value.theme === 'dark')
-    && typeof value.accent === 'string' && Object.hasOwn(MENUBAR_ACCENTS, value.accent)
-    && typeof value.frameOpacity === 'number' && Number.isInteger(value.frameOpacity)
-    && value.frameOpacity >= FRAME_OPACITY_MIN && value.frameOpacity <= FRAME_OPACITY_MAX;
+  return record(value) && exact(value, ['skin', 'glass', 'opacity'])
+    && isSkinId(value.skin)
+    && typeof value.glass === 'boolean'
+    && typeof value.opacity === 'number' && Number.isInteger(value.opacity)
+    && value.opacity >= FRAME_OPACITY_MIN && value.opacity <= FRAME_OPACITY_MAX
+    && !(value.glass && isGradientSkinId(value.skin));
 }
 
 export function isMenubarChange(value: unknown): value is MenubarChange {

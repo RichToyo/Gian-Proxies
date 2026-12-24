@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       owner_no_tests:
-        description: Skip documentation tests for explicitly allowlisted Owner-selected publication
+        description: Skip catalog tests for explicitly allowlisted Owner-selected publication
         required: false
         default: false
         type: boolean
@@ -45,9 +45,10 @@ jobs:
         run: node scripts/check-public-english.mjs --ref "${{ github.sha }}"
       - run: pnpm install --frozen-lockfile
       - run: node scripts/verify-source.mjs
-      - name: Validate and check documentation projection
+      - run: pnpm --filter @gian/proxy-catalog-contract build
+      - name: Validate the two-file signed Catalog and qualification policy
         if: ${{ !inputs.owner_no_tests }}
-        run: node --test catalog/proxy-information/project.test.mjs scripts/catalog-docs-policy.test.mjs scripts/runtime-qualification.test.mjs
+        run: node --test scripts/catalog-docs-policy.test.mjs scripts/runtime-qualification.test.mjs
       - name: Authenticate and download the qualification
         id: source
         env:
@@ -65,7 +66,7 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "attempt=$ATTEMPT" >> "$GITHUB_OUTPUT"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "proxy-artifacts-$SHA-$ATTEMPT" --dir certification
-      - name: Verify coordinates, sign and publish the Catalog
+      - name: Verify coordinates, sign and publish only catalog.json and catalog.sig
         env:
           GH_TOKEN: ${{ github.token }}
           GIAN_CATALOG_SIGNING_KEY_PEM: ${{ secrets.GIAN_CATALOG_SIGNING_KEY_PEM }}

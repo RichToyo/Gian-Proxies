@@ -247,12 +247,11 @@ func UsageFromNative(usage map[string]any, stepID string, contextWindow *int64) 
 	outputTokens := count("outputTokens")
 	out := map[string]any{
 		"stepId": stepID,
-		"conversation": map[string]any{
-			"mode":              "delta",
-			"inputTokens":       inputTokens,
-			"outputTokens":      outputTokens,
-			"cachedInputTokens": cachedInput,
-			"totalTokens":       inputTokens + outputTokens,
+		"conversation": &proxysdk.ConversationUsage{
+			Mode: "delta", InputTokens: &inputTokens, OutputTokens: &outputTokens,
+			CachedInputTokens: proxysdk.Int64Ptr(count("cacheReadTokens")),
+			CacheWriteTokens:  proxysdk.Int64Ptr(count("cacheWriteTokens")),
+			TotalTokens:       proxysdk.Int64Ptr(inputTokens + outputTokens),
 		},
 	}
 	if inputTokens > 0 {

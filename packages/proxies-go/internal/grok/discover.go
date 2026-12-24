@@ -15,7 +15,7 @@ import (
 const (
 	PluginID       = "grok"
 	PluginName     = "Grok Build"
-	PluginVersion  = "0.8.0"
+	PluginVersion  = "0.8.1"
 	RuntimeID      = "grok"
 	RuntimeDisplay = "Grok CLI"
 	OriginClientID = "gian-grok-proxy"

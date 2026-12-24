@@ -8,9 +8,6 @@
     "grok",
     "kimi"
   ],
-  "removedPluginIds": [
-    "com.zhipu.zcode"
-  ],
-  "baseCatalogTag": "catalog-v1.91.0",
+  "baseCatalogTag": "catalog-v1.94.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"
 }

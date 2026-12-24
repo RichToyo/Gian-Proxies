@@ -17,9 +17,9 @@ import (
 const (
 	PluginID           = "kimi"
 	PluginName         = "Kimi Code"
-	PluginVersion      = "0.8.0"
+	PluginVersion      = "0.8.1"
 	RuntimeID          = "kimi"
-	ManagedKimiVersion = "2.10.0"
+	ManagedKimiVersion = "2.11.0"
 	MinKimiVersion     = "2.7.1"
 	MaxKimiMajor       = 3
 	SetupURL           = "https://code.kimi.com/kimi-code/install.sh"
@@ -28,7 +28,7 @@ const (
 // SupportedKimiVersions lists the compatibility baselines, not a runtime allowlist.
 // AssertSupportedVersion accepts any Kimi Code SemVer in [2.7.1, 3.0.0) so minor/patch
 // CLI updates (2.10.1+, 2.11.x) do not break proxy startup.
-var SupportedKimiVersions = []string{"2.7.1", "2.7.2", "2.8.1", "2.9.1", "2.10.0", "2.10.1"}
+var SupportedKimiVersions = []string{"2.7.1", "2.7.2", "2.8.1", "2.9.1", "2.10.0", "2.10.1", "2.10.2", ManagedKimiVersion}
 
 var (
 	semverRe       = regexp.MustCompile(`\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b`)

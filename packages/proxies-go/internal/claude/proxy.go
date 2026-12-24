@@ -20,6 +20,7 @@ import (
 // ProxyOptions configures the Claude Code gian.proxy handler.
 type ProxyOptions struct {
 	BinaryPath          string
+	CustomArgs          []string
 	DataDir             string
 	Env                 []string
 	Getenv              func(string) string
@@ -2218,6 +2219,9 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 			}
 		},
 	})
+	if len(p.opts.CustomArgs) > 0 {
+		sp.SetCustomArgs(p.opts.CustomArgs)
+	}
 	if p.opts.IdleTimeout != nil {
 		sp.SetIdleTimeout(*p.opts.IdleTimeout)
 	}

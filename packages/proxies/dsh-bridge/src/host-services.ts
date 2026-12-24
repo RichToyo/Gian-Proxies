@@ -27,7 +27,7 @@ import { pathToFileURL } from 'node:url';
 import { BridgeProtocolError } from './jsonrpc.js';
 
 /** DSH releases on which per-Agent host services were verified end to end. */
-export const HOST_SERVICE_QUALIFIED_DSH_VERSIONS: readonly string[] = ['0.3.0-rc.3'];
+export const HOST_SERVICE_QUALIFIED_DSH_VERSIONS: readonly string[] = ['0.3.0-rc.4'];
 
 const MCP_CLIENT_PACKAGE = '@deepseek-ai/dsh-mcp-client';
 /** `dsh-mcp-client` serverName contract. */

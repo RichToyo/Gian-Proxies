@@ -1,4 +1,4 @@
-name: Publish Catalog Documentation
+name: Refresh Signed Catalog Metadata
 on:
   workflow_dispatch:
     inputs:
@@ -45,7 +45,7 @@ jobs:
       - run: node scripts/verify-source.mjs
       - run: pnpm --filter @gian/shared build
       - run: pnpm --filter @gian/proxy-catalog-contract test
-      - run: node --test catalog/proxy-information/project.test.mjs scripts/catalog-docs-policy.test.mjs
+      - run: node --test scripts/catalog-docs-policy.test.mjs
       - name: Download the existing signed Catalog
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,9 +53,14 @@ jobs:
           BASE_TAG: ${{ inputs.base_catalog_tag }}
         run: |
           node --input-type=module -e "import { assertApprovedBaseCatalog } from './scripts/catalog-docs-policy.mjs'; assertApprovedBaseCatalog(process.env.BASE_REPOSITORY, process.env.BASE_TAG);"
-          gh api "repos/$BASE_REPOSITORY/releases/tags/$BASE_TAG" | jq -e '(.draft == false) and (.prerelease == false)'
-          gh release download "$BASE_TAG" --repo "$BASE_REPOSITORY" --dir previous-catalog
-      - name: Verify retained executables, sign and publish English documents
+          release=$(gh api "repos/$BASE_REPOSITORY/releases/tags/$BASE_TAG")
+          jq -e '(.draft == false) and (.prerelease == false)' <<< "$release"
+          patterns=(--pattern catalog-v1.json --pattern catalog-assets-v1.json --pattern catalog-v1.sig)
+          if jq -e 'any(.assets[]; .name == "catalog.json" or .name == "catalog.sig")' <<< "$release"; then
+            patterns=(--pattern catalog.json --pattern catalog.sig)
+          fi
+          gh release download "$BASE_TAG" --repo "$BASE_REPOSITORY" --dir previous-catalog "${patterns[@]}"
+      - name: Verify retained executables, sign and publish only catalog.json and catalog.sig
         env:
           GH_TOKEN: ${{ github.token }}
           GIAN_CATALOG_SIGNING_KEY_PEM: ${{ secrets.GIAN_CATALOG_SIGNING_KEY_PEM }}

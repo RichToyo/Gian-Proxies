@@ -317,6 +317,39 @@ export interface ConversationLinkTargetChangedMessage {
   target: NonNullable<SystemConfig['conversation_link_target']>;
 }
 
+/** The `proxy:status` socket event (contract §4). */
+export interface ProxyStatusEvent {
+  pluginId: string;
+  status: string;
+  stage?: string;
+  operation?: string;
+  version?: string;
+  bytesDownloaded?: number;
+  totalBytes?: number;
+  errorCode?: string;
+  error?: string;
+}
+
+export interface ProxyStatusMessage {
+  type: 'proxy:status';
+  payload: ProxyStatusEvent;
+}
+
+export type SlackConnectionState = 'unconfigured' | 'stopped' | 'connecting' | 'connected' | 'error';
+
+/** The `slack_bridge:status` app-socket event (contract §3.2). */
+export interface SlackBridgeStatusEvent {
+  type: 'slack_bridge:status';
+  target: 'bot' | 'primary' | 'bridge';
+  botId?: string;
+  connectionState?: SlackConnectionState;
+  connectedAt?: string;
+  running: boolean;
+  enabled: boolean;
+  lastError?: string;
+  errorCode?: string;
+}
+
 export type ServerToClientMessage =
   | AuthOkMessage
   | StateSyncMessage
@@ -335,6 +368,8 @@ export type ServerToClientMessage =
   | ApprovalUpdatedMessage
   | QueueUpdatedMessage
   | CatalogChangedMessage
+  | ProxyStatusMessage
+  | SlackBridgeStatusEvent
   | RunnerUpdatedMessage
   | TermOutputMessage
   | TermReplayMessage

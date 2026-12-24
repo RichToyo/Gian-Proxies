@@ -81,6 +81,14 @@ export async function verifyManagedRuntimeCandidates(directory = join(rootDir, '
       if (digest(asset) !== candidate.asset.sha256 || info.size !== candidate.asset.size) {
         throw new Error(`${candidate.provider} Runtime asset differs from its manifest.`);
       }
+      if (candidate.provider === 'codex' || candidate.provider === 'kimi') {
+        const pin = devRuntimeCoordinates.find(item => item.pluginId === candidate.provider);
+        if (candidate.format !== 'tar.gz' || candidate.asset.publish !== true || candidate.version !== pin?.version
+          || candidate.entryRelativePath !== pin.entryRelativePath || candidate.asset.url !== pin.asset.url
+          || candidate.asset.sha256 !== pin.asset.sha256 || candidate.asset.size !== pin.asset.size) {
+          throw new Error(`${candidate.provider} Runtime differs from the pinned repacked release asset.`);
+        }
+      }
       let entryPath = assetPath;
       if (candidate.format === 'tar.gz') {
         const destination = join(tempRoot, candidate.provider);

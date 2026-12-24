@@ -66,14 +66,6 @@
       "sha256": "434e4bf19f8dcb0358f4ec8ccc3fcd9f25b1967dfc7cd3eb885f6e51722dc5a0"
     },
     {
-      "path": "catalog/official-source/plugins/com.zhipu.zcode/assets/logo-dark.png",
-      "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3"
-    },
-    {
-      "path": "catalog/official-source/plugins/com.zhipu.zcode/assets/logo-light.png",
-      "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3"
-    },
-    {
       "path": "catalog/official-source/plugins/grok/assets/logo-dark.png",
       "sha256": "2c645c9b9ab3a2d0669f8ac5cb41edd6e8917093d0f611ebfe99e50b4f2d233e"
     },
@@ -210,6 +202,26 @@
       "path": "packages/host-go/internal/session/assets/logos/zcode-light.png",
       "sha256": "5725ded891aa51f9f44d25b8fdab9cdbe4a04f4358821764bbb034600c2477a3",
       "reviewedOn": "2026-12-15"
+    },
+    {
+      "path": "packages/web/public/fonts/instrument-serif/InstrumentSerif-Italic.woff2",
+      "sha256": "4f7aacc18d491dea8778bbc591db87b9455625899ed5f913957e7fd82604c294",
+      "reviewedOn": "2026-12-20"
+    },
+    {
+      "path": "packages/web/public/fonts/instrument-serif/InstrumentSerif-Regular.woff2",
+      "sha256": "ca21b99b0d6b88a0dc34cebfe48104611e5c7f8f92746bed26c37aa470174322",
+      "reviewedOn": "2026-12-20"
+    },
+    {
+      "path": "packages/web/public/fonts/jetbrains-mono/JetBrainsMono-Variable.woff2",
+      "sha256": "31ec365b93e4bad6f202ce23352a56d01ca4462b2afc782ed2cf6fa42ca9ac0e",
+      "reviewedOn": "2026-12-20"
+    },
+    {
+      "path": "packages/web/public/fonts/manrope/Manrope-Variable.woff2",
+      "sha256": "30b83738add8c9edd9e3450b98036a9a8fb5668d0cbd4eb0ce5fe6761197f21f",
+      "reviewedOn": "2026-12-20"
     }
   ]
 }

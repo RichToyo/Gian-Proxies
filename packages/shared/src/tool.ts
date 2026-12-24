@@ -59,12 +59,6 @@ export const GIAN_TOOL_METHODS = [
   'browser.go_back',
   'browser.reload',
   'browser.close',
-  'computer.status',
-  'computer.screenshot',
-  'computer.mouse',
-  'computer.keyboard',
-  'computer.windows',
-  'computer.wait',
   'interaction.list',
   'interaction.respond',
   'pa.routes',
@@ -132,9 +126,6 @@ export const GIAN_TOOL_MUTATION_METHODS = [
   'browser.go_back',
   'browser.reload',
   'browser.close',
-  'computer.mouse',
-  'computer.keyboard',
-  'computer.windows',
   'interaction.respond',
   'pa.delegate',
   'pa.progress',
@@ -523,12 +514,6 @@ export interface GianToolMethodParams {
   'browser.go_back': { tab_id: string };
   'browser.reload': { tab_id: string; ignore_cache?: boolean };
   'browser.close': { tab_id: string };
-  'computer.status': Record<string, never>;
-  'computer.screenshot': { display_id?: number; region?: { x: number; y: number; width: number; height: number } };
-  'computer.mouse': { action: 'move' | 'click' | 'double_click' | 'right_click' | 'drag' | 'scroll'; x: number; y: number; to_x?: number; to_y?: number; delta_x?: number; delta_y?: number; display_id?: number };
-  'computer.keyboard': { action: 'type' | 'key_combo'; text?: string; keys?: string[] };
-  'computer.windows': { action: 'list' | 'focus'; app_name?: string; window_title?: string };
-  'computer.wait': { ms: number };
   'interaction.list': { session_id?: string };
   'interaction.respond': {
     session_id: string;
@@ -671,12 +656,6 @@ export interface GianToolMethodData {
   'browser.go_back': { tab: GianBrowserTabSnapshot };
   'browser.reload': { tab: GianBrowserTabSnapshot };
   'browser.close': { tab_id: string; closed: true };
-  'computer.status': Record<string, unknown>;
-  'computer.screenshot': Record<string, unknown>;
-  'computer.mouse': Record<string, unknown>;
-  'computer.keyboard': Record<string, unknown>;
-  'computer.windows': Record<string, unknown>;
-  'computer.wait': Record<string, unknown>;
   'interaction.list': { interactions: GianToolInteraction[] };
   'interaction.respond': { interaction_id: string; resolved: true };
   'schedule.preview': import('./schedule.js').SchedulePreviewResponse;

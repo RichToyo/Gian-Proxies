@@ -451,6 +451,7 @@ func (r *StdioMCPRelay) dispatchRPC(raw []byte, method string, rawID json.RawMes
 		}
 	}
 
+	replyLimit := relayMaxReplyBytes
 	if r.policy != nil {
 		switch method {
 		case "initialize", "notifications/initialized", "tools/list", "ping":
@@ -481,6 +482,15 @@ func (r *StdioMCPRelay) dispatchRPC(raw []byte, method string, rawID json.RawMes
 			if !r.policy(r.ctx, nativeConv, origTool, callParams.Arguments) || r.ctx.Err() != nil {
 				return nil, errors.New("Gian tool call not admitted by active session policy")
 			}
+			// Window screenshots can exceed the normal text reply cap.
+			target := origTool
+			if origTool == "gian_pa_call" || origTool == "gian_call" {
+				args, _ := callParams.Arguments.(map[string]any)
+				target, _ = args["method"].(string)
+			}
+			if strings.HasPrefix(target, "cua_") {
+				replyLimit = 17 << 20
+			}
 			// Reconstruct clean admitted JSON-RPC request matching TS stdio-relay.ts:221-222.
 			var parsedID any
 			_ = json.Unmarshal(rawID, &parsedID)
@@ -502,7 +512,7 @@ func (r *StdioMCPRelay) dispatchRPC(raw []byte, method string, rawID json.RawMes
 		}
 	}
 
-	reply, err := r.forwardHTTP(forwardBody, rawID, hasID)
+	reply, err := r.forwardHTTP(forwardBody, rawID, hasID, replyLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -513,7 +523,7 @@ func (r *StdioMCPRelay) dispatchRPC(raw []byte, method string, rawID json.RawMes
 	return reply, nil
 }
 
-func (r *StdioMCPRelay) forwardHTTP(body []byte, rawID json.RawMessage, hasID bool) ([]byte, error) {
+func (r *StdioMCPRelay) forwardHTTP(body []byte, rawID json.RawMessage, hasID bool, limit int) ([]byte, error) {
 	req, err := http.NewRequestWithContext(r.ctx, http.MethodPost, r.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -539,12 +549,12 @@ func (r *StdioMCPRelay) forwardHTTP(body []byte, rawID json.RawMessage, hasID bo
 		return nil, errors.New("Host MCP reply is not application/json")
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, relayMaxReplyBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > relayMaxReplyBytes {
-		return nil, errors.New("Host MCP reply exceeded 4 MiB limit")
+	if len(data) > limit {
+		return nil, fmt.Errorf("Host MCP reply exceeded %d MiB limit", limit>>20)
 	}
 
 	var envelope struct {

@@ -37,7 +37,7 @@ func TestHelperProcess(t *testing.T) {
 		subArgs = args[idx+1:]
 	}
 	if len(subArgs) > 0 && subArgs[0] == "--version" {
-		fmt.Println("grok 1.0.112")
+		fmt.Println("grok 1.0.116")
 		os.Exit(0)
 	}
 	if len(subArgs) > 0 && subArgs[0] == "--help" {
@@ -131,7 +131,7 @@ func runFakeGrokACP(args []string) {
 				"id":      id,
 				"result": map[string]any{
 					"protocolVersion": 1,
-					"agentInfo":       map[string]any{"name": "grok", "version": "1.0.112"},
+					"agentInfo":       map[string]any{"name": "grok", "version": "1.0.116"},
 					"agentCapabilities": map[string]any{
 						"loadSession": true,
 						"mcpCapabilities": map[string]any{
@@ -1047,7 +1047,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(initRaw, &initRes); err != nil {
 		t.Fatalf("unmarshal init: %v", err)
 	}
-	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.0" {
+	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.1" {
 		t.Fatalf("unexpected plugin identity: %+v", initRes.Plugin)
 	}
 	if initRes.Capabilities[proxysdk.CapTurnSteer] != 1 {
@@ -1076,7 +1076,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	}
 	var probeRes proxysdk.RuntimeProbeResult
 	_ = json.Unmarshal(probeRaw, &probeRes)
-	if probeRes.RuntimeID != "grok" || probeRes.Version != "1.0.112" {
+	if probeRes.RuntimeID != "grok" || probeRes.Version != "1.0.116" {
 		t.Fatalf("unexpected probe: %+v", probeRes)
 	}
 
@@ -1538,7 +1538,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	planRes, err := PlanInstall(context.Background(), proxysdk.RuntimeInstallPlanParams{
 		InstallerVersion: 1,
 		RuntimeID:        "grok",
-		Version:          "1.0.112",
+		Version:          "1.0.116",
 		ArtifactSHA256:   strings.Repeat("0", 64),
 		Platform:         "darwin-arm64",
 		Distribution:     proxysdk.RuntimeDistribution{Kind: "managed", Format: "raw", EntryRelativePath: "bin/grok"},
@@ -1906,7 +1906,7 @@ func TestGrokSelfTestManifest(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, string(out))
 	}
-	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.0" || m["ok"] != true {
+	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.1" || m["ok"] != true {
 		t.Fatalf("unexpected manifest v4: %s", string(out))
 	}
 }

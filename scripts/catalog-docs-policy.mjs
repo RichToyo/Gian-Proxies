@@ -59,15 +59,14 @@ export function certifiedStable(record, certificate, certificateSha256) {
     } };
 }
 
-export function assertSelectedCatalogPlan(previous, sequence, proof, { removedPluginIds = [] } = {}) {
+export function assertSelectedCatalogPlan(previous, sequence, proof) {
   assertQualifiedProof(proof);
-  const removed = new Set(removedPluginIds);
   const updates = new Map(proof.certificate.proxies.map(record => [record.pluginId,
     { pluginId: record.pluginId, stable: certifiedStable(record, proof.certificate, proof.certificateSha256) }]));
   const next = { sourceId: previous.sourceId, sequence,
-    plugins: [...previous.plugins.filter(plugin => !removed.has(plugin.pluginId)).map(plugin => updates.get(plugin.pluginId) ?? plugin),
+    plugins: [...previous.plugins.map(plugin => updates.get(plugin.pluginId) ?? plugin),
       ...[...updates.values()].filter(plugin => !previous.plugins.some(old => old.pluginId === plugin.pluginId))] };
-  assertSelectedCatalogExecutables(previous, next, [...updates.keys()], proof, { removedPluginIds });
+  assertSelectedCatalogExecutables(previous, next, [...updates.keys()], proof);
 }
 
 function assertQualifiedProof(proof) {
@@ -79,8 +78,7 @@ function assertQualifiedProof(proof) {
 }
 
 /** Input bytes have already passed the pinned-key bundle/localization verifier. */
-export function retainedCatalogContent(previous, files, selectedIds, localized, { removedPluginIds = [] } = {}) {
-  const excluded = new Set([...selectedIds, ...removedPluginIds]);
+export function retainedCatalogContent(previous, files, selectedIds, localized) {
   const read = ref => {
     const bytes = files.get(ref.path);
     if (!bytes || bytes.length !== ref.size || createHash('sha256').update(bytes).digest('hex') !== ref.sha256) {
@@ -88,14 +86,14 @@ export function retainedCatalogContent(previous, files, selectedIds, localized, 
     }
     return bytes;
   };
-  const plugins = previous.plugins.filter(plugin => !excluded.has(plugin.pluginId)).map(plugin => ({
+  const plugins = previous.plugins.filter(plugin => !selectedIds.includes(plugin.pluginId)).map(plugin => ({
     pluginId: plugin.pluginId, displayName: plugin.displayName, tagline: plugin.tagline, featuredOrder: plugin.featuredOrder,
     documents: Object.fromEntries(documents.map(key => [key, read(plugin.documentation[key])])),
     branding: Object.fromEntries(['light', 'dark'].map(key => [key, { ref: plugin.branding[key], bytes: read(plugin.branding[key]) }])),
   }));
   const localizations = {};
   for (const plugin of localized?.plugins ?? []) {
-    if (excluded.has(plugin.pluginId)) continue;
+    if (selectedIds.includes(plugin.pluginId)) continue;
     if (!plugins.some(item => item.pluginId === plugin.pluginId)) throw new Error('Unknown retained localized Proxy');
     localizations[plugin.pluginId] = Object.fromEntries(Object.entries(plugin.locales).map(([locale, content]) => [locale, {
       displayName: content.displayName, tagline: content.tagline,
@@ -143,18 +141,7 @@ export function assertNextCatalogSequence({ sequence, issuedAt, baseSequence, pu
 }
 
 export function catalogDocumentationReleaseNotes(sequence, baseRepository, baseTag) {
-  return `Signed Catalog sequence ${sequence}: English Proxy descriptions, tutorials, and version histories. Legacy locale keys remain only for wire compatibility. Executable and certification coordinates are unchanged from ${baseRepository}@${baseTag}; no Proxy or App release. Older clients retain the original v1 documents.`;
-}
-
-export function selectRemovedPluginIds(definitions, selection) {
-  if (selection?.removedPluginIds === undefined) return [];
-  const shippingPluginIds = new Set(definitions.filter(item => item.shipping).map(item => item.pluginId).filter(Boolean));
-  if (!Array.isArray(selection.removedPluginIds)
-    || selection.removedPluginIds.some(id => typeof id !== 'string' || !id.trim() || shippingPluginIds.has(id))
-    || new Set(selection.removedPluginIds).size !== selection.removedPluginIds.length) {
-    throw new Error('Invalid explicit Proxy removal selection');
-  }
-  return [...selection.removedPluginIds];
+  return `Signed Catalog sequence ${sequence}: signed catalog.json and catalog.sig. Executable and certification coordinates are unchanged from ${baseRepository}@${baseTag}; no Proxy or App release.`;
 }
 
 export function selectReleaseDefinitions(definitions, selection) {
@@ -171,19 +158,14 @@ export function selectReleaseDefinitions(definitions, selection) {
     || !base) {
     throw new Error('Invalid explicit Proxy release selection or signed base Catalog');
   }
-  selectRemovedPluginIds(definitions, selection);
   return selection.providers.map(id => shipping.find(item => item.id === id));
 }
 
-export function selectedCatalogRecords(previous, qualified, { removedPluginIds = [] } = {}) {
+export function selectedCatalogRecords(previous, qualified) {
   if (new Set(qualified.map(record => record.pluginId)).size !== qualified.length) throw new Error('Duplicate qualified Proxy');
-  const removed = new Set(removedPluginIds);
-  const records = new Map(previous.plugins.filter(plugin => !removed.has(plugin.pluginId)).map(plugin => [plugin.pluginId,
+  const records = new Map(previous.plugins.map(plugin => [plugin.pluginId,
     { pluginId: plugin.pluginId, version: plugin.stable.pluginVersion, runtime: plugin.stable.combination.runtime }]));
-  for (const record of qualified) {
-    if (removed.has(record.pluginId)) throw new Error(`Removed Proxy cannot be qualified: ${record.pluginId}`);
-    records.set(record.pluginId, record);
-  }
+  for (const record of qualified) records.set(record.pluginId, record);
   return [...records.values()];
 }
 
@@ -219,25 +201,17 @@ function assertQualifiedAddition(plugin, proof) {
   }
 }
 
-export function assertSelectedCatalogExecutables(previous, next, selectedIds, proof, { removedPluginIds = [] } = {}) {
+export function assertSelectedCatalogExecutables(previous, next, selectedIds, proof) {
   if (next.sourceId !== previous.sourceId || next.sequence <= previous.sequence
     || new Set(selectedIds).size !== selectedIds.length
     || selectedIds.some(id => !next.plugins.some(plugin => plugin.pluginId === id))) {
     throw new Error('Invalid selected Catalog update identity');
   }
-  const removed = new Set(removedPluginIds);
-  if (!Array.isArray(removedPluginIds) || removed.size !== removedPluginIds.length
-    || removedPluginIds.some(id => typeof id !== 'string' || !id.trim()
-      || selectedIds.includes(id)
-      || !previous.plugins.some(plugin => plugin.pluginId === id)
-      || next.plugins.some(plugin => plugin.pluginId === id))) {
-    throw new Error('Invalid explicit Proxy removal identity');
-  }
   const ids = index => index.plugins.map(plugin => plugin.pluginId).sort();
   if (new Set(ids(previous)).size !== previous.plugins.length || new Set(ids(next)).size !== next.plugins.length) {
     throw new Error('Duplicate Catalog Proxy identity');
   }
-  if (previous.plugins.some(plugin => !removed.has(plugin.pluginId) && !next.plugins.some(item => item.pluginId === plugin.pluginId))) {
+  if (previous.plugins.some(plugin => !next.plugins.some(item => item.pluginId === plugin.pluginId))) {
     throw new Error('Selected update cannot remove Proxies');
   }
   for (const plugin of next.plugins) {
@@ -246,7 +220,7 @@ export function assertSelectedCatalogExecutables(previous, next, selectedIds, pr
     assertQualifiedAddition(plugin, proof);
   }
   for (const old of previous.plugins) {
-    if (!selectedIds.includes(old.pluginId) && !removed.has(old.pluginId)
+    if (!selectedIds.includes(old.pluginId)
       && !isDeepStrictEqual(old.stable, next.plugins.find(plugin => plugin.pluginId === old.pluginId)?.stable)) {
       throw new Error(`Excluded Proxy executable identity changed: ${old.pluginId}`);
     }

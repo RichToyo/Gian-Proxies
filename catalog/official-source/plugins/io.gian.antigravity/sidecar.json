@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "io.gian.antigravity",
   "displayName": "Antigravity",
-  "pluginVersion": "0.8.0",
+  "pluginVersion": "0.8.1",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",
@@ -16,7 +16,7 @@
     "id": "antigravity-acp",
     "displayName": "Antigravity ACP Server",
     "verifiedVersions": [
-      "1.5.30"
+      "1.6.4"
     ]
   },
   "branding": {

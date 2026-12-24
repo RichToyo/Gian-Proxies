@@ -88,6 +88,7 @@ func isKimiNativeCode(err error, code int) bool {
 }
 
 type kimiActiveTurn struct {
+	usageReceipts       map[string]map[string]bool
 	turnID              string
 	promptID            string
 	admitting           bool
@@ -2319,7 +2320,14 @@ func (p *Proxy) processWebFrame(frame map[string]any) {
 		if !hasWin {
 			winF, hasWin = frame["max_tokens"].(float64)
 		}
+		tid := turn.boundNativeTurn
+		if id, _ := frame["turn_id"].(string); id != "" {
+			tid = id
+		}
 		p.mu.Unlock()
+		if message, _ := frame["message_id"].(string); message != "" {
+			p.reportWebUsage(turn, scope, tid, message, frame)
+		}
 		if ok && usedF >= 0 {
 			u := proxysdk.UsageUpdatedData{
 				HasContext: true,
@@ -3011,8 +3019,51 @@ func (p *Proxy) hydrateSnapshotTurn(s *kimiSession, turn *kimiActiveTurn, scope 
 		return
 	}
 	if tm["status"] == "ended" {
+		tid, _ := tm["turn_id"].(string)
+		p.reportWebUsage(turn, scope, tid, "", tm)
 		p.recordNativeTurnEnd(turn, tm)
 	}
+}
+
+// Reconnect snapshots can repeat terminal usage. Prefer per-message counters
+// when available and never add the turn aggregate on top of them.
+func (p *Proxy) reportWebUsage(turn *kimiActiveTurn, scope proxysdk.TurnScope, tid, message string, frame map[string]any) {
+	raw := frame["token_usage"]
+	if raw == nil {
+		raw = frame["usage"]
+	}
+	if raw == nil {
+		return
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return
+	}
+	usage := proxysdk.TokenDelta(fields)
+	if usage == nil {
+		return
+	}
+	p.mu.Lock()
+	if turn.usageReceipts == nil {
+		turn.usageReceipts = make(map[string]map[string]bool)
+	}
+	seen := turn.usageReceipts[tid]
+	if turn.finished || !turn.ownedNativeTurns[tid] || seen[message] ||
+		seen[""] || (message == "" && len(seen) > 0) {
+		p.mu.Unlock()
+		return
+	}
+	if seen == nil {
+		seen = make(map[string]bool)
+		turn.usageReceipts[tid] = seen
+	}
+	seen[message] = true
+	p.mu.Unlock()
+	p.notifier.TurnUsageUpdated(scope, proxysdk.UsageUpdatedData{Conversation: usage})
 }
 
 func (p *Proxy) recordNativeTurnEnd(turn *kimiActiveTurn, tm map[string]any) {
@@ -3570,6 +3621,8 @@ func (p *Proxy) deliverBoundWebFrame(s *kimiSession, turn *kimiActiveTurn, scope
 		if tm == nil || tm["status"] != "ended" {
 			return
 		}
+		tid, _ := tm["turn_id"].(string)
+		p.reportWebUsage(turn, scope, tid, "", tm)
 		p.recordNativeTurnEnd(turn, tm)
 		p.maybeSettleWebTurn(s, turn)
 	}

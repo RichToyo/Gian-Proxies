@@ -917,7 +917,8 @@ func TestHelperProcess(t *testing.T) {
 							},
 						},
 					})
-					writeJSON(map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"stopReason": "end_turn"}})
+					writeJSON(map[string]any{"jsonrpc": "2.0", "id": reqID, "result": map[string]any{"stopReason": "end_turn",
+						"usage": map[string]any{"inputTokens": 17, "outputTokens": 4, "cachedReadTokens": 10, "totalTokens": 21}}})
 				}(parsedID)
 				continue
 			}
@@ -1442,7 +1443,9 @@ func TestAntigravityProxyEndToEnd(t *testing.T) {
 					gotDiff = true
 				}
 			case proxysdk.NotifyUsageUpdated:
-				gotUsage = true
+				if c, ok := data["conversation"].(map[string]any); ok && c["totalTokens"] == float64(21) && c["cachedInputTokens"] == float64(10) {
+					gotUsage = true
+				}
 			case proxysdk.NotifyInteractionRequested:
 				interID := data["interactionId"].(string)
 				tc.call("8", proxysdk.MethodInteractionRespond, map[string]any{

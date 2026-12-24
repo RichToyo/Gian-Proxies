@@ -68,6 +68,24 @@ type StreamArgsSpec struct {
 	Directories     []string
 	MCPConfigPath   string
 	DisplayName     string
+	CustomArgs      []string
+}
+
+// ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
+// GIAN_AGENT_CUSTOM_ARGS (never passed through a shell).
+func ParseCustomArgsEnv(getenv func(string) string) []string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	raw := strings.TrimSpace(getenv("GIAN_AGENT_CUSTOM_ARGS"))
+	if raw == "" {
+		return nil
+	}
+	var args []string
+	if err := json.Unmarshal([]byte(raw), &args); err != nil || len(args) == 0 {
+		return nil
+	}
+	return args
 }
 
 // BuildStreamArgs constructs the exact `claude -p` streaming-input argument list.
@@ -110,6 +128,9 @@ func BuildStreamArgs(spec StreamArgsSpec) []string {
 	}
 	if spec.Model != "" {
 		args = append(args, "--model", spec.Model)
+	}
+	if len(spec.CustomArgs) > 0 {
+		args = append(args, spec.CustomArgs...)
 	}
 	return args
 }
@@ -219,6 +240,7 @@ type StreamProcess struct {
 	cwd        string
 	env        []string
 	getenv     func(string) string
+	customArgs []string
 	callbacks  StreamCallbacks
 
 	mu              sync.Mutex
@@ -250,12 +272,20 @@ func NewStreamProcess(binaryPath, cwd string, env []string, getenv func(string) 
 		cwd:             cwd,
 		env:             env,
 		getenv:          getenv,
+		customArgs:      ParseCustomArgsEnv(getenv),
 		callbacks:       cb,
 		controls:        make(map[string]*pendingControl),
 		permissions:     make(map[string]map[string]any),
 		backgroundTasks: make(map[string]bool),
 		idleTimeout:     idleTimeoutFromEnv(getenv),
 	}
+}
+
+// SetCustomArgs overrides the per-agent custom CLI arguments appended to BuildStreamArgs.
+func (sp *StreamProcess) SetCustomArgs(args []string) {
+	sp.mu.Lock()
+	sp.customArgs = slices.Clone(args)
+	sp.mu.Unlock()
 }
 
 // SetIdleTimeout overrides the idle process timeout (0 disables idle stops).
@@ -448,6 +478,10 @@ func (sp *StreamProcess) EnsureRunning(
 		}
 	}
 
+	sp.mu.Lock()
+	customArgs := slices.Clone(sp.customArgs)
+	sp.mu.Unlock()
+
 	args := BuildStreamArgs(StreamArgsSpec{
 		ClaudeSessionID: claudeSessionID,
 		Resume:          resume,
@@ -457,6 +491,7 @@ func (sp *StreamProcess) EnsureRunning(
 		Directories:     directories,
 		MCPConfigPath:   mcpPath,
 		DisplayName:     displayName,
+		CustomArgs:      customArgs,
 	})
 
 	child, err := proxysdk.StartProcess(proxysdk.ProcessSpec{
@@ -1587,7 +1622,7 @@ func parseResultUsage(ev map[string]any, contextUsed *int64, currentModel string
 				}
 			}
 		}
-		var inTot, outTot, cacheTot int64
+		var inTot, outTot, cacheTot, writeTot int64
 		var sawTokens bool
 		for _, v := range mu {
 			m, ok := v.(map[string]any)
@@ -1604,7 +1639,8 @@ func parseResultUsage(ev map[string]any, contextUsed *int64, currentModel string
 			cached := cr + cc
 			inTot += inV + cached
 			outTot += outV
-			cacheTot += cached
+			cacheTot += cr
+			writeTot += cc
 			sawTokens = true
 		}
 		if sawTokens {
@@ -1614,6 +1650,7 @@ func parseResultUsage(ev map[string]any, contextUsed *int64, currentModel string
 				InputTokens:       &inTot,
 				OutputTokens:      &outTot,
 				CachedInputTokens: &cacheTot,
+				CacheWriteTokens:  &writeTot,
 				TotalTokens:       &tot,
 			}
 		}
@@ -1633,7 +1670,8 @@ func parseResultUsage(ev map[string]any, contextUsed *int64, currentModel string
 					Mode:              "delta",
 					InputTokens:       &inTot,
 					OutputTokens:      &outV,
-					CachedInputTokens: &cached,
+					CachedInputTokens: &cr,
+					CacheWriteTokens:  &cc,
 					TotalTokens:       &tot,
 				}
 			}

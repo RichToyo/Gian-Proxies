@@ -18,7 +18,44 @@ const (
 	agyCLIDirArg         = "--cli_dir_name"
 	keptLaneLogs         = 10
 	defaultLaunchLogWait = 3 * time.Second
+	envVarCustomArgs     = "GIAN_AGENT_CUSTOM_ARGS"
+	maxCustomArgs        = 128
+	maxCustomArgBytes    = 16 * 1024
 )
+
+// ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
+// GIAN_AGENT_CUSTOM_ARGS (never passed through a shell). Invalid JSON,
+// oversized lists/tokens, empty tokens, or tokens containing NUL bytes are
+// rejected fail-closed (returning nil).
+func ParseCustomArgsEnv(getenv func(string) string) []string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	raw := strings.TrimSpace(getenv(envVarCustomArgs))
+	if raw == "" {
+		return nil
+	}
+	var args []string
+	if err := json.Unmarshal([]byte(raw), &args); err != nil || len(args) == 0 || len(args) > maxCustomArgs {
+		return nil
+	}
+	for _, arg := range args {
+		if strings.ContainsRune(arg, 0) || len(arg) > maxCustomArgBytes || strings.TrimSpace(arg) == "" {
+			return nil
+		}
+	}
+	return args
+}
+
+// BuildACPArgs constructs the final argv slice for launching `agy acp`,
+// appending per-agent extra/custom args after Gian-managed args without
+// mutating either input slice.
+func BuildACPArgs(managedArgs, extraArgs []string) []string {
+	out := make([]string, 0, len(managedArgs)+len(extraArgs))
+	out = append(out, managedArgs...)
+	out = append(out, extraArgs...)
+	return out
+}
 
 // PreparedLaunch holds the resolved `agy acp` CLI args and temporary filesystem
 // state (lane settings dir and/or isolated worker config root) to clean up on stop.

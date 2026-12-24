@@ -194,13 +194,13 @@ func TestGrokP0_2_SidechatLayer2MCPShadowing(t *testing.T) {
 }
 
 // TestGrokHostP1_2_QuotaHomeResolutionAndVersionPin044 verifies that:
-//  1. PluginVersion is pinned to "0.8.0".
+//  1. PluginVersion is pinned to "0.8.1".
 //  2. account.quota.read works whether GIAN_AGENT_HOME only, GROK_HOME only, or
 //     both (including stale GROK_HOME overridden by GIAN_AGENT_HOME) are set,
 //     and returns "unsupported" when neither is bound.
 func TestGrokHostP1_2_QuotaHomeResolutionAndVersionPin044(t *testing.T) {
-	if PluginVersion != "0.8.0" {
-		t.Fatalf("expected PluginVersion 0.8.0, got %q", PluginVersion)
+	if PluginVersion != "0.8.1" {
+		t.Fatalf("expected PluginVersion 0.8.1, got %q", PluginVersion)
 	}
 
 	bin := makeFakeGrokWrapper(t, "")

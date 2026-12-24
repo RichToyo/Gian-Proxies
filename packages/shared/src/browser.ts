@@ -18,6 +18,10 @@ export interface GianBrowserState {
   zoomFactor: number;
   recoverable?: boolean;
   error?: string;
+  /** Read-only page icon from the page itself: an http(s) URL or a small
+   * data: image, checked and size-capped by main. Absent when the page has
+   * none; the renderer then shows its own letter mark. */
+  faviconUrl?: string;
 }
 
 export const DEFAULT_BROWSER_PROFILE_ID = 'default';
@@ -247,6 +251,9 @@ export interface GianBrowserApi {
   subscribeFind(listener: (tabId: string, result: GianBrowserFindResult) => void): () => void;
   subscribeFindRequested(listener: (tabId: string) => void): () => void;
   subscribeAddressRequested(listener: (tabId: string) => void): () => void;
+  /** Cmd/Ctrl+Option+Left/Right pressed while the page itself has focus
+   * (-1 previous, 1 next Browser tab). Optional for older desktop builds. */
+  subscribeTabCycleRequested?(listener: (tabId: string, direction: -1 | 1) => void): () => void;
   subscribeDownloads(listener: (snapshot: GianBrowserDownloadsSnapshot) => void): () => void;
   subscribePermissions(listener: (snapshot: GianBrowserPermissionsSnapshot) => void): () => void;
   subscribeExtensions(listener: (snapshot: GianBrowserExtensionsSnapshot) => void): () => void;

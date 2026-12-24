@@ -2,71 +2,71 @@
   {
     "pluginId": "claude",
     "runtimeId": "claude",
-    "version": "2.1.346",
+    "version": "2.1.358",
     "format": "raw",
     "entryRelativePath": "bin/claude",
     "asset": {
-      "sha256": "65f4f3b6c732e4207d2aec33a56242f7d56174de531c76ac7ac5af402dc62136",
-      "size": 319535184,
-      "url": "https://downloads.claude.ai/claude-code-releases/2.1.346/darwin-arm64/claude"
+      "sha256": "82c0947e258f28cc8531d6d37fb367f06f2731c9bc06368a54038250c34b8d89",
+      "size": 339743312,
+      "url": "https://downloads.claude.ai/claude-code-releases/2.1.358/darwin-arm64/claude"
     }
   },
   {
     "pluginId": "codex",
     "runtimeId": "codex",
-    "version": "0.177.4",
+    "version": "0.180.0",
     "format": "tar.gz",
     "entryRelativePath": "bin/codex",
     "asset": {
-      "sha256": "3bde8796924a26ba7a424aca76c739634bad495517d605b712dbf0a1c565c32c",
-      "size": 170807262,
-      "url": "https://github.com/openai/codex/releases/download/rust-v0.177.4/codex-package-aarch64-apple-darwin.tar.gz"
+      "sha256": "7261f6ab27fd23e574c74466c4a34b6f44bd34a61cbd6e1cda36ea1bdd9c72f2",
+      "size": 185918852,
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.1/codex-0.180.0-darwin-arm64.tar.gz"
     }
   },
   {
     "pluginId": "ai.deepseek.harness",
     "runtimeId": "deepseek-harness",
-    "version": "0.3.0-rc.3",
+    "version": "0.3.0-rc.4",
     "format": "tar.gz",
     "entryRelativePath": "node_modules/@deepseek-ai/dsh/lib/bin.js",
     "build": {
       "kind": "dsh-lock",
-      "packageSha256": "d63a2be7777c9dcab81be65bdd8a51b110f4e5379fa5fb38b5670f723c1168a8",
-      "lockSha256": "510f746860ccd6f219de698b0a8183e118fff9fd5ce5013fc780216d8eef9a16"
+      "packageSha256": "5f686b83541d8634255416c278e20a6a0c8cdec4c49c1a9b625e42c586b72683",
+      "lockSha256": "378d88940a904acf06d8202595de8fa07605f537cd45c65b0a135da12245a002"
     },
     "asset": {
-      "sha256": "44cbab9526b03fd220e40914ec627e43a3616eff29396395fea33363d36d222a",
-      "size": 194087068
+      "sha256": "62d199e5eda746d2fe89e05dd4fc3912997076579dd013fc252aab65fd45d6c3",
+      "size": 197929880
     }
   },
   {
     "pluginId": "grok",
     "runtimeId": "grok",
-    "version": "1.0.112",
+    "version": "1.0.116",
     "format": "raw",
     "entryRelativePath": "bin/grok",
     "asset": {
-      "sha256": "ac589c5944722f099731e54e6e8ed13964c87a84440efc97fe7a73105c04dbd0",
-      "size": 193596768,
-      "url": "https://x.ai/cli/grok-1.0.112-macos-aarch64"
+      "sha256": "f9a61bb280d4f9995055986ff31d7f802fd4877d65fd4082e12a98c87d6e080f",
+      "size": 198066672,
+      "url": "https://x.ai/cli/grok-1.0.116-macos-aarch64"
     }
   },
   {
     "pluginId": "kimi",
     "runtimeId": "kimi",
-    "version": "2.10.0",
+    "version": "2.11.0",
     "format": "tar.gz",
     "entryRelativePath": "kimi",
     "asset": {
-      "url": "https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.10.0/kimi-code-darwin-arm64.tar.gz",
-      "sha256": "3c5d31938b702faf6744a9954faf5cb13fc1997c37a1b343733aa0f946ca33e4",
-      "size": 61719224
+      "sha256": "876431fcd08f6c6aeeb46aa638c8193079fff6d278c7ca3167e3df73ae91fbd2",
+      "size": 63320565,
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.1/kimi-2.11.0-darwin-arm64.tar.gz"
     }
   },
   {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
-    "version": "1.5.30",
+    "version": "1.6.4",
     "format": "tar.gz",
     "entryRelativePath": "agy",
     "probe": {
@@ -74,11 +74,11 @@
     },
     "build": {
       "kind": "antigravity-cli",
-      "sourceSha256": "c211043dbfdc7883dd93be668cddb0677fb95ddfeaeb5a14a732016c8755bb5e"
+      "sourceSha256": "3efb2d78bd8f0d22fa8114b04c915b242511fe7c857ebba16ab70a7126fa5ad8"
     },
     "asset": {
-      "sha256": "5e80a665cfc73a312dde0c9cf66e08a637582e526286d6a0479387acab72996c",
-      "size": 97811780
+      "sha256": "1e70866fb057a6fb74adefea784187046709a43f6c525b93853afea3f08a9363",
+      "size": 115856201
     }
   }
 ]

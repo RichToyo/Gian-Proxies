@@ -15,7 +15,7 @@ import (
 const (
 	PluginID      = "claude"
 	PluginName    = "Claude Code"
-	PluginVersion = "0.8.0"
+	PluginVersion = "0.8.1"
 	RuntimeID     = "claude"
 	SetupURL      = "https://claude.ai/install.sh"
 )

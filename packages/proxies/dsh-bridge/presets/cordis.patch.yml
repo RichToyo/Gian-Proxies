@@ -1,11 +1,11 @@
 # Official DSH Cordis Agent preset for the Gian Bridge profile, synced with
-# @deepseek-ai/dsh-web-app@0.3.0-rc.3 presets/cordis.patch.yml.
+# @deepseek-ai/dsh-web-app@0.3.0-rc.4 presets/cordis.patch.yml.
 - insert:
     - id: preset-cordis
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: cordis
-        order: 4
+        order: 5
         plugins:
           # The dsh-doc skill owns plugin implementation and authorization guidance.
           - id: persona

@@ -225,6 +225,8 @@ type ConversationUsage struct {
 	InputTokens       *int64 `json:"inputTokens,omitempty"`
 	OutputTokens      *int64 `json:"outputTokens,omitempty"`
 	CachedInputTokens *int64 `json:"cachedInputTokens,omitempty"`
+	CacheWriteTokens  *int64 `json:"-"`
+	ReasoningTokens   *int64 `json:"-"`
 	TotalTokens       *int64 `json:"totalTokens,omitempty"`
 }
 

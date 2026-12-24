@@ -231,9 +231,13 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 	}
 	p.turnCond = sync.NewCond(&p.mu)
 
+	extraArgs := append([]string(nil), opts.ExtraArgs...)
+	if envCustom := ParseCustomArgsEnv(getenv); len(envCustom) > 0 {
+		extraArgs = append(extraArgs, envCustom...)
+	}
 	p.client = NewAppServerClient(AppServerOptions{
 		BinaryPath:       opts.BinaryPath,
-		ExtraArgs:        opts.ExtraArgs,
+		ExtraArgs:        extraArgs,
 		Env:              opts.Env,
 		ClientVersion:    PluginVersion,
 		AutoReplyTimeout: opts.AutoReplyTimeout,

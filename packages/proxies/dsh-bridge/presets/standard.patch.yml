@@ -1,5 +1,5 @@
 # Official DSH standard Agent preset for the Gian Bridge profile, synced with
-# @deepseek-ai/dsh-web-app@0.3.0-rc.3 presets/standard.patch.yml.
+# @deepseek-ai/dsh-web-app@0.3.0-rc.4 presets/standard.patch.yml.
 # Gian deviation: tool-plugin-manager stays disabled, so the model cannot
 # install plugins into the Proxy-managed gian-<hash> profile.
 - insert:

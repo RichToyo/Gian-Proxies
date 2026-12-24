@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { proxyReleaseMetadata } from './proxy-release-metadata.mjs';
 import {
   ZCODE_RUNTIME_ASSET_NAME,
   upstreamRuntimeCandidates,
@@ -29,31 +30,40 @@ test('managed Runtime candidates pin exact official Claude, Codex, Kimi, and Gro
   assert.equal(upstreamRuntimeCandidates.kimi.publish, true);
   assert.equal(upstreamRuntimeCandidates.grok.format, 'raw');
   assert.equal(upstreamRuntimeCandidates.grok.entryRelativePath, 'bin/grok');
-  assert.equal(upstreamRuntimeCandidates.grok.version, '1.0.112');
+  assert.equal(upstreamRuntimeCandidates.grok.version, '1.0.116');
   assert.equal(upstreamRuntimeCandidates.grok.publish, true);
-  assert.match(upstreamRuntimeCandidates.grok.url, /^https:\/\/x\.ai\/cli\/grok-1\.0\.112-macos-aarch64$/);
+  assert.match(upstreamRuntimeCandidates.grok.url, /^https:\/\/x\.ai\/cli\/grok-1\.0\.116-macos-aarch64$/);
   assert.match(upstreamRuntimeCandidates.kimi.url, /^https:\/\/github\.com\/MoonshotAI\/kimi-code\/releases\/download\//);
 });
 
-test('Kimi Dev and release coordinates pin the same Manifest version and official archive', () => {
+test('Dev pins raw upstream bytes or the published strict USTAR product, never the source tarball', () => {
   const root = new URL('../', import.meta.url);
-  const manifest = JSON.parse(readFileSync(new URL('packages/proxies/kimi-proxy/manifest.json', root), 'utf8'));
   const sourceCoordinates = new URL('packages/host/src/runtime/dev-runtime-coordinates.json', root);
   const coordinates = JSON.parse(readFileSync(existsSync(sourceCoordinates) ? sourceCoordinates
     : new URL('support/runtime-extractor/dev-runtime-coordinates.json', root), 'utf8'));
-  const coordinate = coordinates.find(item => item.pluginId === manifest.id);
-  const candidate = upstreamRuntimeCandidates.kimi;
-  assert.ok(coordinate);
-  assert.deepEqual(manifest.runtime.verifiedVersions, [candidate.version]);
-  assert.equal(coordinate.runtimeId, manifest.runtime.id);
-  assert.equal(coordinate.version, candidate.version);
-  assert.equal(coordinate.format, candidate.format);
-  assert.equal(coordinate.entryRelativePath, candidate.entryRelativePath);
-  assert.deepEqual(coordinate.asset, {
-    url: candidate.url,
-    sha256: candidate.sha256,
-    size: candidate.size,
-  });
+  for (const [id, candidate] of Object.entries(upstreamRuntimeCandidates)) {
+    const directory = id === 'claude' ? 'cc-proxy' : `${id}-proxy`;
+    const manifest = JSON.parse(readFileSync(new URL(`packages/proxies/${directory}/manifest.json`, root), 'utf8'));
+    const coordinate = coordinates.find(item => item.pluginId === id);
+    assert.ok(coordinate, id);
+    assert.equal(manifest.id, id);
+    assert.deepEqual(manifest.runtime.verifiedVersions, [candidate.version], id);
+    assert.equal(coordinate.runtimeId, manifest.runtime.id, id);
+    assert.equal(coordinate.version, candidate.version, id);
+    assert.equal(coordinate.format, candidate.format, id);
+    assert.equal(coordinate.entryRelativePath, candidate.entryRelativePath, id);
+    const { url, sha256, size } = candidate;
+    if (candidate.format === 'raw') {
+      assert.deepEqual(coordinate.asset, { url, sha256, size }, id);
+    } else {
+      assert.equal(candidate.publish, true);
+      assert.equal(coordinate.asset.url,
+        `https://github.com/RichToyo/Gian-Proxies/releases/download/${proxyReleaseMetadata(id).tag}/${id}-${candidate.version}-darwin-arm64.tar.gz`);
+      assert.match(coordinate.asset.sha256, /^[a-f0-9]{64}$/);
+      assert.notEqual(coordinate.asset.sha256, sha256);
+      assert.ok(coordinate.asset.size > 0);
+    }
+  }
 });
 
 test('DeepSeek Harness Runtime has a complete exact npm lock', async () => {
@@ -62,12 +72,16 @@ test('DeepSeek Harness Runtime has a complete exact npm lock', async () => {
     'utf8',
   ));
   assert.equal(lock.lockfileVersion, 3);
-  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.3.0-rc.3');
+  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.3.0-rc.4');
   for (const name of ['dsh', 'dsh-mcp-client', 'dsh-office-kit', 'dsh-tool-document', 'dsh-tool-registry-ptc']) {
-    assert.equal(lock.packages[`node_modules/@deepseek-ai/${name}`].version, '0.3.0-rc.3', name);
+    assert.equal(lock.packages[`node_modules/@deepseek-ai/${name}`].version, '0.3.0-rc.4', name);
   }
   assert.equal(lock.packages['node_modules/@modelcontextprotocol/client'].version, '2.3.1');
   assert.equal(lock.packages['node_modules/fflate'].version, '0.8.3');
+  const { overrides } = JSON.parse(await readFile(new URL('../runtimes/deepseek-harness/package.json', import.meta.url), 'utf8'));
+  for (const [name, version] of Object.entries(overrides)) {
+    assert.equal(lock.packages[`node_modules/${name}`].version, version, name);
+  }
   for (const [path, candidate] of Object.entries(lock.packages)) {
     if (!path || candidate.link) continue;
     assert.match(candidate.resolved, /^https:\/\/registry\.npmjs\.org\//, path);

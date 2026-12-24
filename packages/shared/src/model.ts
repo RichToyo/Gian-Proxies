@@ -558,7 +558,7 @@ export function isChatFontSize(value: unknown): value is number {
 /** CSS stacks behind each chat font choice. Mirrors the tokens.css font
  *  variables; 'system' is the default sans stack. */
 export const CHAT_FONT_FAMILY_STACKS: Readonly<Record<ChatFontFamily, string>> = {
-  system: '"Instrument Sans", ui-sans-serif, system-ui, sans-serif',
+  system: '-apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif',
   manrope: '"Manrope", ui-sans-serif, system-ui, sans-serif',
   serif: '"Instrument Serif", ui-serif, Georgia, serif',
   mono: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',
@@ -881,6 +881,7 @@ export const SYSTEM_LIGHT_THEMES = ['light', 'warm'] as const;
  *  theme tint over the glass — the frame never goes fully see-through. */
 export const FRAME_OPACITY_MIN = 20;
 export const FRAME_OPACITY_MAX = 100;
+/** @deprecated Defaults are per skin in 0.8.2; retained for legacy callers. */
 export const FRAME_OPACITY_DEFAULT = 100;
 
 /** User-level system-notification preferences, stored in the Host config and
@@ -910,15 +911,24 @@ export interface SystemConfig {
   host: string;
   port: number;
   workspace_root: string;
+  /** Canonical v0.8.2 appearance mode ('light' | 'dark' | 'system'). */
+  appearance_mode?: import('./skins.js').AppearanceMode;
+  /** Curated light-mode skin id (default 'default-light'). */
+  skin_light?: import('./skins.js').SkinId;
+  /** Curated dark-mode skin id (default 'default-dark'). */
+  skin_dark?: import('./skins.js').SkinId;
+  /** App-wide sidebar translucency override ('on' | 'off'); absent follows each skin's default. */
+  sidebar_translucency?: import('./skins.js').SidebarTranslucency;
+  /** @deprecated Derived from appearance_mode and skin_light/skin_dark. */
   theme: 'light' | 'warm' | 'dark' | 'system';
+  /** @deprecated Derived from the active skin's accent hue. */
   accent: Accent;
   /** Destination for HTTP(S) links clicked in desktop conversations. */
   conversation_link_target?: 'system' | 'gian';
-  /** Light theme the 'system' theme resolves to in OS light mode. Optional so
-   *  older configs / test fixtures stay valid; loadConfig defaults to 'warm'. */
+  /** @deprecated Light theme the 'system' theme resolves to in OS light mode. */
   system_light_theme?: 'light' | 'warm';
-  /** Window frame opacity in percent (FRAME_OPACITY_MIN..MAX). Optional so
-   *  older configs stay valid; loadConfig defaults to FRAME_OPACITY_DEFAULT. */
+  /** Window frame opacity in percent while translucent (FRAME_OPACITY_MIN..MAX).
+   *  Painted clamped to the active skin's range; absent uses the skin default. */
   frame_opacity?: number;
   /** Personal Assistants (preview). Off unless the owner turns it on; while
    *  off the Host neither lists, starts nor runs assistant work. */

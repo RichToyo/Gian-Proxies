@@ -66,28 +66,28 @@ test('the pinned agy is qualified for the Gian tool relay', () => {
   assert.match(pinned[0].acpVersion, /^\d+\.\d+\.\d+$/);
 });
 
-test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.5.30 archive', () => {
+test('the Antigravity source recipe pins Google\'s darwin-arm64 agy 1.6.4 archive', () => {
   assert.equal(antigravityRuntimeSource.schemaVersion, 1);
   assert.equal(antigravityRuntimeSource.kind, 'antigravity-cli');
   assert.equal(antigravityRuntimeSource.provider, 'antigravity');
   assert.equal(antigravityRuntimeSource.pluginId, 'io.gian.antigravity');
   assert.equal(antigravityRuntimeSource.runtimeId, 'antigravity-acp');
-  assert.equal(antigravityRuntimeSource.version, '1.5.30');
+  assert.equal(antigravityRuntimeSource.version, '1.6.4');
   assert.equal(antigravityRuntimeSource.platform, 'darwin-arm64');
   assert.equal(antigravityRuntimeSource.upstreamPlatform, 'darwin_arm64');
   assert.equal(antigravityRuntimeSource.format, 'tar.gz');
   assert.equal(antigravityRuntimeSource.entryRelativePath, 'agy');
   assert.equal(antigravityRuntimeSource.entryMode, 0o755);
   assert.equal(antigravityRuntimeSource.sourceUrl,
-    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/darwin-arm/cli_mac_arm64.tar.gz');
+    'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/darwin-arm/cli_mac_arm64.tar.gz');
   assert.equal(antigravityRuntimeSource.sourceSha256,
-    'c211043dbfdc7883dd93be668cddb0677fb95ddfeaeb5a14a732016c8755bb5e');
-  assert.match(antigravityRuntimeSource.sourceSha512, /^e6fcb2c45c73fb38[a-f0-9]{112}$/);
-  assert.equal(antigravityRuntimeSource.sourceSize, 97826582);
+    '3efb2d78bd8f0d22fa8114b04c915b242511fe7c857ebba16ab70a7126fa5ad8');
+  assert.match(antigravityRuntimeSource.sourceSha512, /^e250fdfbb7203499[a-f0-9]{112}$/);
+  assert.equal(antigravityRuntimeSource.sourceSize, 113847356);
   assert.equal(antigravityRuntimeSource.sourceMember, 'antigravity');
   assert.equal(antigravityRuntimeSource.binarySha256,
-    '7cd27f5a70f4ac8987f71f63bd46cea9be4eb02eb7782495dce665c7b37adc11');
-  assert.equal(antigravityRuntimeSource.binarySize, 278092704);
+    '13582618a5470511c1fdecfb77f725757076785defb807e6803a06413e43f926');
+  assert.equal(antigravityRuntimeSource.binarySize, 315470000);
   assert.equal(Object.hasOwn(antigravityRuntimeSource, 'publish'), false);
 });
 
@@ -135,9 +135,7 @@ test('extraction rejects other names, links, extra members, size or digest drift
   await assert.rejects(extractAntigravityCli(tarGz([{ name: 'antigravity', data }]), link, recipe), /real directory/);
 });
 
-test('the darwin product tar.gz is reproducible, holds only agy and has no gzip timestamp', {
-  skip: process.platform !== 'darwin' ? 'The pinned Dev product uses macOS bsdtar.' : false,
-}, async t => {
+test('the darwin product tar.gz is reproducible, holds only agy and has no gzip timestamp', async t => {
   const root = await mkdtemp(join(tmpdir(), 'agy-pack-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const runtimeRoot = join(root, 'cli');
@@ -185,9 +183,9 @@ test('an archive other than the pinned official archive is rejected before packi
     archivePath: sameSize,
   }), error => {
     assert.match(error.message, /"stage":"file-integrity"/);
-    assert.match(error.message, /"actualSize":97826582/);
+    assert.match(error.message, /"actualSize":113847356/);
     assert.match(error.message, /"actualSha256":"[a-f0-9]{64}"/);
-    assert.match(error.message, /"expectedSha256":"c211043d/);
+    assert.match(error.message, /"expectedSha256":"3efb2d78/);
     return true;
   });
 });
@@ -200,7 +198,7 @@ test('download requests identity bytes and distinguishes HTTP, encoding, declare
     { name: 'no-body', response: () => new Response(null), error: /download failed \(200\)/ },
     { name: 'encoded', response: () => new Response('private response body', { headers: { 'content-encoding': 'gzip', 'content-length': '111404059' } }), error: /"stage":"content-encoding".*"declaredSize":111404059/ },
     { name: 'declared', response: () => new Response('private response body', { headers: { 'content-length': '111404059' } }), error: /"stage":"content-length".*"declaredSize":111404059/ },
-    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":97826582,"actualSize":3/ },
+    { name: 'short', response: () => new Response('tgz', { headers: { 'content-length': String(antigravityRuntimeSource.sourceSize) } }), error: /"stage":"download-size".*"declaredSize":113847356,"actualSize":3/ },
     { name: 'unknown-length', response: () => new Response('tgz'), error: /"stage":"download-size".*"declaredSize":null,"actualSize":3/ },
   ];
   for (const fixture of cases) {

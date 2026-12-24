@@ -35,7 +35,7 @@ func TestGrokModelSwitchHelperProcess(t *testing.T) {
 		}
 	}
 	if len(args) > 0 && args[0] == "--version" {
-		fmt.Println("grok 1.0.112")
+		fmt.Println("grok 1.0.116")
 		return
 	}
 

@@ -2041,24 +2041,10 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		}
 		var resp struct {
 			StopReason string `json:"stopReason"`
-			Usage      *struct {
-				InputTokens       *int64 `json:"inputTokens"`
-				OutputTokens      *int64 `json:"outputTokens"`
-				CachedInputTokens *int64 `json:"cachedReadTokens"`
-				TotalTokens       *int64 `json:"totalTokens"`
-			} `json:"usage"`
 		}
 		_ = json.Unmarshal(out.Result, &resp)
-		if resp.Usage != nil && (resp.Usage.InputTokens != nil || resp.Usage.OutputTokens != nil || resp.Usage.TotalTokens != nil) {
-			p.notifier.TurnUsageUpdated(scope, proxysdk.UsageUpdatedData{
-				Conversation: &proxysdk.ConversationUsage{
-					Mode:              "delta",
-					InputTokens:       resp.Usage.InputTokens,
-					OutputTokens:      resp.Usage.OutputTokens,
-					CachedInputTokens: resp.Usage.CachedInputTokens,
-					TotalTokens:       resp.Usage.TotalTokens,
-				},
-			})
+		if usage := proxysdk.PromptUsage(out.Result); usage != nil {
+			p.notifier.TurnUsageUpdated(scope, proxysdk.UsageUpdatedData{Conversation: usage})
 		}
 		p.mu.Lock()
 		cancelled := turn.cancelled

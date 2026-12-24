@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import {
@@ -8,15 +7,14 @@ import {
   mkdir,
   readFile,
   readdir,
-  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
-const execFileAsync = promisify(execFile);
+import { packRuntimeUstar } from './pack-runtime-ustar.mjs';
+
 const MAX_RUNTIME_ASSET_BYTES = 512 * 1024 * 1024;
 const TAR_BLOCK = 512;
 
@@ -36,19 +34,19 @@ export const antigravityRuntimeSource = Object.freeze({
   provider: 'antigravity',
   pluginId: 'io.gian.antigravity',
   runtimeId: 'antigravity-acp',
-  version: '1.5.30',
+  version: '1.6.4',
   platform: 'darwin-arm64',
   upstreamPlatform: 'darwin_arm64',
   format: 'tar.gz',
   entryRelativePath: 'agy',
   entryMode: 0o755,
-  sourceUrl: 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.30-6546581994995712/darwin-arm/cli_mac_arm64.tar.gz',
-  sourceSha256: 'c211043dbfdc7883dd93be668cddb0677fb95ddfeaeb5a14a732016c8755bb5e',
-  sourceSha512: 'e6fcb2c45c73fb3865dd7e15c41a42d93c2d20133dd99899f74e369f9e2580a40cd42b231c047948e2d41aef7400808a6a64b65002a321a5ae330f6c64c039c6',
-  sourceSize: 97826582,
+  sourceUrl: 'https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/darwin-arm/cli_mac_arm64.tar.gz',
+  sourceSha256: '3efb2d78bd8f0d22fa8114b04c915b242511fe7c857ebba16ab70a7126fa5ad8',
+  sourceSha512: 'e250fdfbb7203499e66f1516668378a42695ce4500808cfc2bed571579c0f567d66fd7918c60782021685642cf4ac1ccb371f8785e5b3c69b6ea97b6b43c31e9',
+  sourceSize: 113847356,
   sourceMember: 'antigravity',
-  binarySha256: '7cd27f5a70f4ac8987f71f63bd46cea9be4eb02eb7782495dce665c7b37adc11',
-  binarySize: 278092704,
+  binarySha256: '13582618a5470511c1fdecfb77f725757076785defb807e6803a06413e43f926',
+  binarySize: 315470000,
 });
 
 function digest(bytes, algorithm = 'sha256') {
@@ -225,36 +223,8 @@ export async function packAntigravityCli(runtimeRoot, archivePath, listPath) {
   if (!info.isFile() || info.isSymbolicLink()) {
     throw new Error('Antigravity Runtime member must be a regular file.');
   }
-  const epoch = new Date('2000-01-01T00:00:00.000Z');
-  await chmod(path, 0o644);
-  await utimes(path, epoch, epoch);
   await chmod(path, antigravityRuntimeSource.entryMode);
-  await writeFile(listPath, Buffer.from(`${name}\0`, 'utf8'));
-  await execFileAsync('/usr/bin/tar', [
-    '-czhf', archivePath,
-    '--format', 'ustar',
-    '--uid', '0',
-    '--gid', '0',
-    '--uname', 'root',
-    '--gname', 'root',
-    '--numeric-owner',
-    '--no-xattrs',
-    '--no-acls',
-    '--no-fflags',
-    '--no-mac-metadata',
-    '--options', 'gzip:!timestamp',
-    '-C', runtimeRoot,
-    '--null',
-    '-T', listPath,
-  ], {
-    maxBuffer: 1024 * 1024,
-    env: { ...process.env, COPYFILE_DISABLE: '1' },
-  });
-  const bytes = await readFile(archivePath);
-  if (bytes.length === 0 || bytes.length > MAX_RUNTIME_ASSET_BYTES) {
-    throw new Error('Antigravity Runtime archive exceeds the size limit.');
-  }
-  return bytes;
+  return packRuntimeUstar(runtimeRoot, archivePath, listPath, [name]);
 }
 
 /** Build the managed Runtime asset. `options.archivePath` selects an already

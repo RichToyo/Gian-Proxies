@@ -240,6 +240,32 @@ func makeRelaySvc(url, bearer string) []proxysdk.HostServiceDescriptor {
 	}}
 }
 
+func TestNativeComputerRelay(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Params struct{ Name string } }
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Params.Name != "cua_get_window_state" {
+			t.Error("expected original native tool name")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"image","data":"` + strings.Repeat("A", relayMaxReplyBytes) + `","mimeType":"image/png"}]}}`))
+	}))
+	defer upstream.Close()
+	relay, err := NewStdioMCPRelay("gian", makeRelaySvc(upstream.URL+"/internal/mcp", testValidMCPBearer),
+		func(_ context.Context, conversation, tool string, _ any) bool {
+			return conversation == "bot" && tool == "cua_get_window_state"
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	relay.rememberListedTools([]byte(`{"result":{"tools":[{"name":"cua_get_window_state"}]}}`), true)
+	params := json.RawMessage(`{"name":"mcp_gian_cua_get_window_state","arguments":{},"_meta":{"antigravity.google/conversation_id":"bot"}}`)
+	reply, err := relay.dispatchRPC(nil, "tools/call", json.RawMessage("1"), true, params)
+	if err != nil || len(reply) <= relayMaxReplyBytes {
+		t.Fatalf("missing native image reply: %v", err)
+	}
+}
+
 func TestPABotScopedDispatcherRelay(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/internal/mcp" || r.Header.Get("Authorization") != testValidMCPBearer {

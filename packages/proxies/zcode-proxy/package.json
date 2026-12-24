@@ -7,7 +7,7 @@
   "main": "./dist/src/cli/spawn.js",
   "gianProxy": {
     "releaseId": "zcode",
-    "shipping": true,
+    "shipping": false,
     "realAcceptance": {
       "binaryEnv": "ZCODE_BIN",
       "setup": "default"

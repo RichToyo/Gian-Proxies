@@ -1655,6 +1655,30 @@ func TestKimiRound2ForeignInteractionAndEndedSettlement(t *testing.T) {
 	if !foundUsage {
 		t.Fatalf("P2-A violation: expected usage.updated with context_tokens=4096, max_context_tokens=128000")
 	}
+	for _, id := range []string{"foreign", "nt-1", "nt-1"} {
+		p.onWebFrame(map[string]any{
+			"type": "context", "session_id": "ns-1", "agent_id": "main", "turn_id": id, "message_id": "msg",
+			"token_usage": map[string]any{"input_other": 2, "input_cache_read": 10, "input_cache_creation": 3, "output": 4},
+		})
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	count := 0
+	for _, ev := range events {
+		if ev.method != proxysdk.NotifyUsageUpdated {
+			continue
+		}
+		u := ev.params.(proxysdk.TurnNotificationParams).Data.(proxysdk.UsageUpdatedData)
+		if c := u.Conversation; c != nil {
+			count++
+			if *c.TotalTokens != 19 || *c.CachedInputTokens != 10 || *c.CacheWriteTokens != 3 {
+				t.Fatal(c)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d consumption events", count)
+	}
 }
 
 // TestKimiRound2SnapshotSteerAndResyncFailClosed verifies P1-A:

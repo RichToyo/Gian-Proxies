@@ -283,9 +283,10 @@ type jsonrpcErrorEnvelope struct {
 }
 
 type jsonrpcNotificationEnvelope struct {
-	JSONRPC string `json:"jsonrpc"`
-	Method  string `json:"method"`
-	Params  any    `json:"params"`
+	Extensions map[string]any `json:"extensions,omitempty"`
+	JSONRPC    string         `json:"jsonrpc"`
+	Method     string         `json:"method"`
+	Params     any            `json:"params"`
 }
 
 // WriteResult writes a JSON-RPC 2.0 success response. If the serialized result
@@ -325,9 +326,14 @@ func (fw *FrameWriter) WriteError(id *string, err error) error {
 
 // WriteNotification writes a JSON-RPC 2.0 notification (no id field).
 func (fw *FrameWriter) WriteNotification(method string, params any) error {
+	var extensions map[string]any
+	if method == NotifyUsageUpdated {
+		extensions = usageExtensions(params)
+	}
 	return fw.WriteValue(jsonrpcNotificationEnvelope{
-		JSONRPC: JSONRPCVersion,
-		Method:  method,
-		Params:  params,
+		Extensions: extensions,
+		JSONRPC:    JSONRPCVersion,
+		Method:     method,
+		Params:     params,
 	})
 }

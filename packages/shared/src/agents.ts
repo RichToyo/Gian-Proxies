@@ -87,11 +87,153 @@ export interface ProxyCatalogEntry {
   officialInstallUrl: string;
 }
 
+/** Redacted environment variable entry returned by the Host (secret values are never returned). */
+export interface AgentLaunchEnvEntry {
+  key: string;
+  value?: string;
+  secret: boolean;
+  hasValue?: boolean;
+}
+
+/** Public, redacted launch configuration attached to a saved Agent (v0.8.2 BE-1). */
+export interface AgentLaunchConfig {
+  supported: boolean;
+  customArgs: string[];
+  env: AgentLaunchEnvEntry[];
+  customEnv: Record<string, string>;
+  secretEnvKeys: string[];
+  secretBackend?: string;
+}
+
+export interface AgentLaunchValidationIssue {
+  code: string;
+  severity: 'error' | 'warning';
+  field: 'customArgs' | 'env';
+  index?: number;
+  key?: string;
+  token?: string;
+  message: string;
+}
+
+export interface AgentLaunchValidationResult {
+  valid: boolean;
+  errors: AgentLaunchValidationIssue[];
+  warnings: AgentLaunchValidationIssue[];
+}
+
+export interface AgentLaunchManagedArgToken {
+  token: string;
+  placeholder?: boolean;
+}
+
+export interface AgentLaunchEnvPreviewEntry {
+  key: string;
+  value: string;
+  secret: boolean;
+  source: 'gian' | 'user';
+}
+
+export interface AgentLaunchPreview {
+  supported: boolean;
+  valid: boolean;
+  command: string;
+  managedArgs: AgentLaunchManagedArgToken[];
+  customArgs: string[];
+  argv: string[];
+  displayCommand: string;
+  managedEnv: AgentLaunchEnvPreviewEntry[];
+  userEnv: AgentLaunchEnvPreviewEntry[];
+  validation: AgentLaunchValidationResult;
+  runningSessionCount: number;
+  runningSessionIds: string[];
+}
+
+export interface AgentLaunchLockedArgSpec {
+  flag: string;
+  aliases?: string[];
+  takesValue: boolean;
+  valueMatch?: string;
+  placeholder?: string;
+  reason: string;
+}
+
+export interface AgentLaunchSuggestedArgSpec {
+  flag: string;
+  aliases?: string[];
+  takesValue: boolean;
+  valueHint?: string;
+  repeatable?: boolean;
+  description: string;
+}
+
+export interface AgentLaunchLockedEnvSpec {
+  key: string;
+  prefix?: boolean;
+  reason: string;
+}
+
+export interface AgentLaunchSuggestedEnvSpec {
+  key: string;
+  secretRecommended: boolean;
+  description: string;
+}
+
+export interface ProviderLaunchCatalog {
+  pluginId: string;
+  displayName: string;
+  supported: boolean;
+  verifiedVersionMin?: string;
+  verifiedVersionMax?: string;
+  lockedArgs: AgentLaunchLockedArgSpec[];
+  suggestedArgs: AgentLaunchSuggestedArgSpec[];
+  lockedEnv: AgentLaunchLockedEnvSpec[];
+  suggestedEnv: AgentLaunchSuggestedEnvSpec[];
+}
+
+export interface AgentProbeBinaryResult {
+  ok: boolean;
+  code: string;
+  path: string;
+  version?: string;
+  verification: 'verified' | 'unverified' | 'incompatible' | 'unknown';
+  message: string;
+}
+
+export interface AgentProbeResult {
+  ok: boolean;
+  pluginId: string;
+  runtimeKind: 'managed' | 'custom' | string;
+  binary: AgentProbeBinaryResult;
+  validation: AgentLaunchValidationResult;
+  runningSessionCount: number;
+  runningSessionIds: string[];
+}
+
+export interface AgentImpactResult {
+  agentId: string;
+  runningSessionCount: number;
+  runningSessionIds: string[];
+}
+
+export interface HostFeatures {
+  agentLaunch: boolean;
+  themeSkins: boolean;
+}
+
+export interface HostCapabilitiesResponse {
+  version: string;
+  features: HostFeatures;
+}
+
 /** A saved Agent plus its live path/Proxy probe status. */
 export interface UserAgentStatus extends UserAgent {
   /** Display name of the Proxy kind (read-only on a saved card). */
   proxyName: string;
   ready: boolean;
+  /** Redacted per-agent launch settings (args, plain env, masked secret keys). */
+  launch?: AgentLaunchConfig;
+  /** Number of currently active/running sessions owned by this Agent. */
+  runningSessionCount?: number;
   cli: AgentCliStatus;
   /** Installed Proxy (plugin) status of the Agent's kind. A kind has exactly
    *  one installed Proxy no matter how many Agents reference it. */

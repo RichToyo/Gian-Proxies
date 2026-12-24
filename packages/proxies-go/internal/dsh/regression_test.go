@@ -21,6 +21,15 @@ import (
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
+func TestStepUsageSeparatesCacheCreation(t *testing.T) {
+	u := UsageFromNative(map[string]any{"inputTokens": 3, "outputTokens": 7,
+		"cacheReadTokens": 100, "cacheWriteTokens": 4}, "step", nil)
+	c := u["conversation"].(*proxysdk.ConversationUsage)
+	if *c.InputTokens != 107 || *c.CachedInputTokens != 100 || *c.CacheWriteTokens != 4 || *c.TotalTokens != 114 {
+		t.Fatal(c)
+	}
+}
+
 type stubBridge struct {
 	mu       sync.Mutex
 	handlers map[string]func(params map[string]any) (map[string]any, error)

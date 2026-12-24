@@ -60,6 +60,8 @@ export interface ProxyCatalogItem {
     latestVersion: string | null;
     updateAvailable: boolean;
     source: 'gian-official' | 'giandev' | null;
+    /** The active version ships with the app and cannot be uninstalled. */
+    bundled?: boolean;
     /** When the installed Proxy version was first published, read from the
      *  signed Catalog's release history (ISO-8601 UTC). People see this day
      *  ("updated Dec 7") instead of the Proxy's own version number. */

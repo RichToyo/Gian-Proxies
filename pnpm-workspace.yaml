@@ -19,6 +19,8 @@
     "esbuild"
   ],
   "overrides": {
+    "parse5": ">=8.1.1",
+    "es-toolkit": ">=1.53.1",
     "@hono/node-ws@1>ws": "8.23.0",
     "ws": "8.23.0",
     "cross-spawn": "7.1.2",

@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { verifyCatalogBundleFiles } from '../packages/proxy-catalog-contract/dist/src/index.js';
+import { verifySlimCatalog } from '../catalog/slim.mjs';
 import { officialCatalogSourcePolicy } from '../packages/shared/dist/index.js';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,7 +24,7 @@ export async function stageOfficialCatalogRelease({ bundleDir, outputDir }) {
   if (!(await lstat(source)).isDirectory()) throw new Error('Catalog bundle path is not a directory.');
   const files = await collectFiles(source);
   const policy = officialCatalogSourcePolicy();
-  const index = verifyCatalogBundleFiles({
+  const index = verifySlimCatalog({
     files,
     pinnedPublicKeys: policy.pinnedPublicKeys,
     expectedSourceId: policy.sourceId,
@@ -32,14 +32,10 @@ export async function stageOfficialCatalogRelease({ bundleDir, outputDir }) {
   const target = resolve(outputDir);
   await rm(target, { recursive: true, force: true });
   await mkdir(target, { recursive: true, mode: 0o700 });
-  const names = new Set();
-  for (const [path, bytes] of [...files].sort(([left], [right]) => left.localeCompare(right))) {
-    const name = path.replaceAll('/', '__');
-    if (names.has(name)) throw new Error(`Catalog release asset collision: ${name}`);
-    names.add(name);
+  for (const [name, bytes] of files) {
     await writeFile(join(target, name), bytes, { flag: 'wx', mode: 0o600 });
   }
-  return { sequence: index.sequence, files: names.size };
+  return { sequence: index.sequence, files: files.size };
 }
 
 function parseArgs(argv) {

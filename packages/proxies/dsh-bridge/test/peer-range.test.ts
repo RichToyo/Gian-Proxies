@@ -38,8 +38,9 @@ test('bridge peer range admits the pinned DSH runtime and only preset-compatible
 test('only the qualified Office Kit and PTC registry runtime is admitted', () => {
   const bridgePkg = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'));
   const range = bridgePkg.peerDependencies['@deepseek-ai/dsh'];
-  assert.equal(range, '0.3.0-rc.3');
-  assert.equal(satisfies('0.3.0-rc.3', range), true);
+  assert.equal(range, '0.3.0-rc.4');
+  assert.equal(satisfies('0.3.0-rc.4', range), true);
+  assert.equal(satisfies('0.3.0-rc.3', range), false, 'previous preset baseline');
   assert.equal(satisfies('0.2.2-rc.5', range), false, 'requires Bridge 0.1.13');
   assert.equal(satisfies('0.2.2-rc.3', range), false, 'missing tool-registry-ptc');
   assert.equal(satisfies('0.2.2-rc.4', range), false, 'an unqualified prerelease must not be admitted');

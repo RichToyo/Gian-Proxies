@@ -35,7 +35,7 @@ func TestModelSwitchHelperProcess(t *testing.T) {
 		}
 	}
 	if len(args) > 0 && args[0] == "--version" {
-		fmt.Println("2.10.0")
+		fmt.Println("2.10.2")
 		return
 	}
 
@@ -108,7 +108,7 @@ func TestModelSwitchHelperProcess(t *testing.T) {
 				"id":      req.ID,
 				"result": map[string]any{
 					"protocolVersion": 1,
-					"agentInfo":       map[string]any{"name": "kimi-code", "version": "2.10.0"},
+					"agentInfo":       map[string]any{"name": "kimi-code", "version": "2.10.2"},
 					"agentCapabilities": map[string]any{
 						"loadSession":         true,
 						"mcpCapabilities":     map[string]any{"http": true},

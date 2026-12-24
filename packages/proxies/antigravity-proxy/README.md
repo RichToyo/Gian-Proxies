@@ -138,7 +138,7 @@ Provider approvals (each Gian tool call is allowed once, see below), or enable
 arbitrary MCP commands. Unqualified runtimes without native HTTP support
 remain unsupported.
 
-For 1.5.27, 1.5.28, 1.5.29, and 1.5.30 the Proxy uses agy's per-session workers and private Gemini
+For 1.5.27, 1.5.28, 1.5.29, 1.5.30, and 1.6.1 the Proxy uses agy's per-session workers and private Gemini
 configuration for MCP discovery, while preserving account sign-in, native
 history and permission profiles. agy uses bare MCP names and writes schemas
 by server name. Each attachment has a distinct cache key. The relay lists

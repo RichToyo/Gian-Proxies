@@ -16,15 +16,13 @@ import {
   assertApprovedBaseCatalog, assertNextCatalogSequence, assertSameCatalogExecutables,
   assertSelectedCatalogExecutables, CATALOG_SEQUENCE_REPOSITORIES, catalogDocumentationReleaseNotes,
   PUBLICATION_CATALOG_REPOSITORY, assertSelectedCatalogPlan, assertQualifiedRuntime,
-  certifiedStable, retainedCatalogContent, selectedCatalogRecords, selectReleaseDefinitions,
-  selectRemovedPluginIds,
+  certifiedStable, selectReleaseDefinitions,
 } from './catalog-docs-policy.mjs';
 
 const repository = PUBLICATION_CATALOG_REPOSITORY;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const releaseSelection = JSON.parse(readFileSync(join(root, 'release-selection.json')));
 const shipping = selectReleaseDefinitions(proxyDefinitions, releaseSelection);
-const removedPluginIds = selectRemovedPluginIds(proxyDefinitions, releaseSelection);
 const output = join(root, 'artifacts/release');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = path => JSON.parse(readFileSync(path));
@@ -219,8 +217,7 @@ async function ownerSelectedBuild({ legacyTS = false } = {}) {
   command('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main']);
   await build();
   const source = join(root, 'output/owner-base-source');
-  rmSync(source, { recursive: true, force: true });
-  cpSync(join(root, 'catalog/official-source'), source, { recursive: true });
+  await prepareCatalogSource(source);
   const sequence = assertApprovedBaseCatalog(
     releaseSelection.baseCatalogRepository, releaseSelection.baseCatalogTag,
   ).sequence + 1;
@@ -355,6 +352,18 @@ function authorizeCatalogPublication(sequence, issuedAt, base) {
   return tag;
 }
 
+async function prepareCatalogSource(source) {
+  const { loadSlimSource } = await import('../catalog/slim.mjs');
+  const inputs = join(root, 'catalog/official-source');
+  const plugins = await loadSlimSource(inputs);
+  rmSync(source, { recursive: true, force: true });
+  for (const { entry } of plugins) {
+    const relative = join('plugins', entry.pluginId);
+    put(join(source, relative, 'entry.json'), entry);
+    cpSync(join(inputs, relative, 'sidecar.json'), join(source, relative, 'sidecar.json'));
+  }
+}
+
 async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {}) {
   const certificate = readCertified(directory, { legacyTS });
   const certificateBytes = readFileSync(join(directory, 'certificate.json'));
@@ -366,10 +375,10 @@ async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {})
   });
   command('pnpm', ['--filter', '@gian/shared', 'build']);
   command('pnpm', ['--filter', '@gian/proxy-catalog-contract', 'build']);
-  const { compileOfficialCatalogSource, writeCompiledCatalogBundle } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
+  const { compileSlimCatalog } = await import('../catalog/slim.mjs');
+  const { writeCompiledCatalogBundle } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
   const source = join(root, 'output/catalog-source');
-  rmSync(source, { recursive: true, force: true });
-  cpSync(join(root, 'catalog/official-source'), source, { recursive: true });
+  await prepareCatalogSource(source);
   const inherited = await inheritCatalogExecutables(source, sequence, proof);
   if (certificate.releaseMode === 'owner-authorized-no-tests' && shipping[0]?.id === 'antigravity') {
     const previous = inherited.previous.plugins.find(plugin => plugin.pluginId === 'io.gian.antigravity');
@@ -377,11 +386,6 @@ async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {})
       throw new Error('Antigravity direct publication cannot change the signed base Runtime');
     }
   }
-  const { projectInformation } = await import('../catalog/proxy-information/project.mjs');
-  const catalogRecords = selectedCatalogRecords(inherited.previous, certificate.proxies, { removedPluginIds });
-  const { localizations } = projectInformation(source, catalogRecords, {
-    selectedIds: certificate.proxies.map(record => record.pluginId), inheritedLocalizations: inherited.localizations,
-  });
   for (const record of certificate.proxies) {
     const release = JSON.parse(gh('api', `repos/${repository}/releases/tags/${record.tag}`));
     if (release.draft || release.prerelease) throw new Error('Catalog cannot reference a draft Proxy');
@@ -399,23 +403,23 @@ async function catalog(directory, sequence, issuedAt, { legacyTS = false } = {})
   if (!process.env.GIAN_CATALOG_SIGNING_KEY_PEM) throw new Error('Configure the existing GIAN_CATALOG_SIGNING_KEY_PEM in Gian-Proxies; never generate a replacement');
   const { officialCatalogSourcePolicy } = await import('../packages/shared/dist/index.js');
   const policy = officialCatalogSourcePolicy();
-  const bundle = await compileOfficialCatalogSource({ sourceRoot: source, sequence, issuedAt, localizations,
+  const bundle = await compileSlimCatalog({ sourceRoot: source, sequence, issuedAt,
     signingKey: { keyId: 'gian-official-catalog-2026-09', privateKey: process.env.GIAN_CATALOG_SIGNING_KEY_PEM },
     allowedArtifactRepositories: inherited.repositories,
     allowedRuntimeAssetPrefixes: [...policy.runtimeAssetPrefixes, `https://github.com/${repository}/releases/download/`],
   });
-  assertSelectedCatalogExecutables(inherited.previous, bundle.index, certificate.proxies.map(record => record.pluginId), proof, { removedPluginIds });
+  assertSelectedCatalogExecutables(inherited.previous, bundle.index, certificate.proxies.map(record => record.pluginId), proof);
   await writeCompiledCatalogBundle(join(root, 'output/catalog-bundle'), bundle.files);
   const { stageOfficialCatalogRelease } = await import('./stage-official-catalog-release.mjs');
   const target = join(root, 'output/catalog-release');
   await stageOfficialCatalogRelease({ bundleDir: join(root, 'output/catalog-bundle'), outputDir: target });
-  const removalNote = removedPluginIds.length ? ` Explicitly removed retired Proxies: ${removedPluginIds.join(', ')}.` : '';
-  publishRelease(tag, readdirSync(target).sort().map(name => join(target, name)),
-    `Signed official Catalog sequence ${sequence}. Updated selected Proxy/Runtime combinations from ${certificate.certificateId}; excluded Proxies retain exact signed coordinates from ${releaseSelection.baseCatalogRepository}@${releaseSelection.baseCatalogTag}.${removalNote} No App release.`, true);
+  publishRelease(tag, ['catalog.json', 'catalog.sig'].map(name => join(target, name)),
+    `Signed official Catalog sequence ${sequence}. Updated selected Proxy/Runtime combinations from ${certificate.certificateId}; excluded Proxies retain exact signed coordinates from ${releaseSelection.baseCatalogRepository}@${releaseSelection.baseCatalogTag}. No App release.`, true);
 }
 
 async function inheritCatalogExecutables(source, sequence, proof) {
-  const { verifyCatalogBundleFiles, parseGitHubReleaseAssetUrl, readCatalogLocalizations } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
+  const { verifyBaseCatalog } = await import('../catalog/slim.mjs');
+  const { parseGitHubReleaseAssetUrl } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
   const { officialCatalogSourcePolicy } = await import('../packages/shared/dist/index.js');
   const policy = officialCatalogSourcePolicy();
   const temporary = mkdtempSync(join(tmpdir(), 'gian-catalog-base-'));
@@ -425,17 +429,18 @@ async function inheritCatalogExecutables(source, sequence, proof) {
     );
     const base = JSON.parse(gh('api', `repos/${baseCatalog.repository}/releases/tags/${baseCatalog.tag}`));
     if (base.draft || base.prerelease) throw new Error('Base Catalog must be a stable public release');
-    command('gh', ['release', 'download', baseCatalog.tag, '--repo', baseCatalog.repository, '--dir', temporary]);
+    const names = base.assets.some(a => a.name === 'catalog.json' || a.name === 'catalog.sig')
+      ? ['catalog.json', 'catalog.sig'] : ['catalog-v1.json', 'catalog-assets-v1.json', 'catalog-v1.sig'];
+    command('gh', ['release', 'download', baseCatalog.tag, '--repo', baseCatalog.repository, '--dir', temporary,
+      ...names.flatMap(name => ['--pattern', name])]);
     const files = new Map(readdirSync(temporary).map(name => [name.replaceAll('__', '/'), readFileSync(join(temporary, name))]));
     if (files.size !== readdirSync(temporary).length) throw new Error('Duplicate base Catalog asset path');
-    const previous = verifyCatalogBundleFiles({ files, pinnedPublicKeys: policy.pinnedPublicKeys, expectedSourceId: policy.sourceId });
+    const previous = verifyBaseCatalog({ files, pinnedPublicKeys: policy.pinnedPublicKeys, expectedSourceId: policy.sourceId });
     if (`catalog-v1.${previous.sequence}.0` !== releaseSelection.baseCatalogTag || previous.sequence >= sequence) throw new Error('Signed base Catalog identity mismatch');
-    // Reject an unauthorized addition or removal before touching the temporary base copy.
-    if (proof) assertSelectedCatalogPlan(previous, sequence, proof, { removedPluginIds });
-    const retained = retainedCatalogContent(previous, files, shipping.map(definition => definition.pluginId), readCatalogLocalizations(files, previous), { removedPluginIds });
+    // Reject an unauthorized addition before touching the temporary base copy.
+    if (proof) assertSelectedCatalogPlan(previous, sequence, proof);
     const repositories = [...new Set([...policy.artifactRepositories, repository, baseCatalog.repository])];
     for (const plugin of previous.plugins) {
-      if (removedPluginIds.includes(plugin.pluginId)) continue;
       const stable = plugin.stable;
       if (!stable.manifest || !stable.combination || !Object.keys(stable.artifacts).length) throw new Error('Base combination is not installable');
       let manifestRelease;
@@ -451,19 +456,8 @@ async function inheritCatalogExecutables(source, sequence, proof) {
       const entryPath = join(source, 'plugins', plugin.pluginId, 'entry.json');
       const entry = json(entryPath);
       entry.channels.stable = { pluginVersion: stable.pluginVersion, manifest: stable.manifest, artifacts: stable.artifacts, combination: stable.combination };
-      const content = retained.plugins.find(item => item.pluginId === plugin.pluginId);
-      if (content) {
-        Object.assign(entry, { displayName: content.displayName, tagline: content.tagline, featuredOrder: content.featuredOrder });
-        for (const [key, bytes] of Object.entries(content.documents)) {
-          writeFileSync(join(dirname(entryPath), entry.documentation[key]), bytes);
-        }
-        for (const [key, image] of Object.entries(content.branding)) {
-          const field = key === 'light' ? 'logoLight' : 'logoDark';
-          const path = entry.branding[field].path;
-          mkdirSync(dirname(join(dirname(entryPath), path)), { recursive: true });
-          writeFileSync(join(dirname(entryPath), path), image.bytes);
-          entry.branding[field] = { path, mediaType: image.ref.mediaType };
-        }
+      if (!shipping.some(item => item.pluginId === plugin.pluginId)) {
+        Object.assign(entry, { displayName: plugin.displayName, tagline: plugin.tagline, homepageUrl: plugin.homepageUrl });
       }
       put(entryPath, entry);
       const sidecarPath = join(source, 'plugins', plugin.pluginId, 'sidecar.json');
@@ -472,7 +466,7 @@ async function inheritCatalogExecutables(source, sequence, proof) {
       const bytes = readFileSync(sidecarPath);
       if (bytes.length !== stable.manifest.size || hash(bytes) !== stable.manifest.sha256) throw new Error('Base Manifest bytes changed');
     }
-    return { previous, repositories, localizations: retained.localizations };
+    return { previous, repositories };
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
 
@@ -480,19 +474,18 @@ async function catalogDocs(directory, sequence, issuedAt) {
   const baseCatalog = assertApprovedBaseCatalog(process.env.BASE_CATALOG_REPOSITORY, process.env.BASE_CATALOG_TAG);
   const tag = authorizeCatalogPublication(sequence, issuedAt, baseCatalog);
   if (process.env.GITHUB_REPOSITORY !== repository) throw new Error('Wrong publication repository');
-  const { compileOfficialCatalogSource, writeCompiledCatalogBundle, verifyCatalogBundleFiles,
-    parseGitHubReleaseAssetUrl } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
+  const { compileSlimCatalog, verifyBaseCatalog } = await import('../catalog/slim.mjs');
+  const { writeCompiledCatalogBundle, parseGitHubReleaseAssetUrl } = await import('../packages/proxy-catalog-contract/dist/src/index.js');
   const { officialCatalogSourcePolicy } = await import('../packages/shared/dist/index.js');
   const policy = officialCatalogSourcePolicy();
   const files = new Map(readdirSync(directory).map(name => [name.replaceAll('__', '/'), readFileSync(join(directory, name))]));
   if (files.size !== readdirSync(directory).length) throw new Error('Duplicate Catalog asset path');
-  const previous = verifyCatalogBundleFiles({ files, pinnedPublicKeys: policy.pinnedPublicKeys, expectedSourceId: policy.sourceId });
+  const previous = verifyBaseCatalog({ files, pinnedPublicKeys: policy.pinnedPublicKeys, expectedSourceId: policy.sourceId });
   if (`catalog-v1.${previous.sequence}.0` !== baseCatalog.tag || previous.sequence >= sequence) {
     throw new Error('Documentation base does not match the selected signed Catalog');
   }
   const source = join(root, 'output/catalog-docs-source');
-  rmSync(source, { recursive: true, force: true });
-  cpSync(join(root, 'catalog/official-source'), source, { recursive: true });
+  await prepareCatalogSource(source);
   const repositories = [...new Set([...policy.artifactRepositories, repository, baseCatalog.repository])];
   const releases = new Map();
   const checkPublished = ref => {
@@ -528,12 +521,8 @@ async function catalogDocs(directory, sequence, issuedAt) {
       artifacts: stable.artifacts, combination: stable.combination };
     put(entryPath, entry);
   }
-  const { projectInformation } = await import('../catalog/proxy-information/project.mjs');
-  const { localizations } = projectInformation(source, previous.plugins.map(plugin => ({
-    pluginId: plugin.pluginId, version: plugin.stable.pluginVersion, runtime: plugin.stable.combination.runtime,
-  })));
   if (!process.env.GIAN_CATALOG_SIGNING_KEY_PEM) throw new Error('Existing Catalog signing key is required');
-  const bundle = await compileOfficialCatalogSource({ sourceRoot: source, sequence, issuedAt, localizations,
+  const bundle = await compileSlimCatalog({ sourceRoot: source, sequence, issuedAt,
     signingKey: { keyId: 'gian-official-catalog-2026-09', privateKey: process.env.GIAN_CATALOG_SIGNING_KEY_PEM },
     allowedArtifactRepositories: repositories,
     allowedRuntimeAssetPrefixes: [...policy.runtimeAssetPrefixes, `https://github.com/${repository}/releases/download/`],
@@ -543,7 +532,7 @@ async function catalogDocs(directory, sequence, issuedAt) {
   const { stageOfficialCatalogRelease } = await import('./stage-official-catalog-release.mjs');
   const target = join(root, 'output/catalog-release');
   await stageOfficialCatalogRelease({ bundleDir: join(root, 'output/catalog-bundle'), outputDir: target });
-  publishRelease(tag, readdirSync(target).sort().map(name => join(target, name)),
+  publishRelease(tag, ['catalog.json', 'catalog.sig'].map(name => join(target, name)),
     catalogDocumentationReleaseNotes(sequence, baseCatalog.repository, baseCatalog.tag), true);
 }
 

@@ -509,7 +509,11 @@ func (c *ACPClient) startOnce(ctx context.Context) (*ACPInitializeResponse, erro
 		home, _ = os.UserHomeDir()
 	}
 
-	overrides := map[string]*string{"GEMINI_HOME": nil, "ANTIGRAVITY_HARNESS_PATH": nil}
+	overrides := map[string]*string{
+		"GEMINI_HOME":              nil,
+		"ANTIGRAVITY_HARNESS_PATH": nil,
+		envVarCustomArgs:           nil,
+	}
 	if IsCLIBinary(c.opts.BinaryPath) {
 		overrides[DisableAutoUpdateEnv] = proxysdk.StrPtr("true")
 	} else {
@@ -526,11 +530,14 @@ func (c *ACPClient) startOnce(ctx context.Context) (*ACPInitializeResponse, erro
 			overrides["GEMINI_HOME"] = &gemini
 		}
 	}
+	if envMap["GIAN_AGY_SUBSCRIPTION_ONLY"] == "1" && len(c.opts.ExtraArgs) > 0 {
+		return nil, proxysdk.ErrRuntimeError("custom launch arguments are not supported in subscription-only mode", false)
+	}
 	prepared, err := PrepareLaunch(c.opts.BinaryPath, c.opts.Launch, home, c.opts.LaneRoot, envMap, c.opts.Qualification)
 	if err != nil {
 		return nil, proxysdk.ErrRuntimeError(err.Error(), false)
 	}
-	args := append(append([]string(nil), prepared.Args...), c.opts.ExtraArgs...)
+	args := BuildACPArgs(prepared.Args, c.opts.ExtraArgs)
 
 	env := proxysdk.EnvSlice(baseEnv, overrides)
 

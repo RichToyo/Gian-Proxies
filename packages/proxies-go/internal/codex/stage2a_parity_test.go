@@ -127,8 +127,8 @@ func callProxyExpectErr(t *testing.T, p *Proxy, method string, params any) error
 
 // Item 6: Version pin sync (0.4.6).
 func TestStage2A_VersionPin046(t *testing.T) {
-	if PluginVersion != "0.8.0" {
-		t.Fatalf("expected PluginVersion 0.8.0, got %q", PluginVersion)
+	if PluginVersion != "0.8.1" {
+		t.Fatalf("expected PluginVersion 0.8.1, got %q", PluginVersion)
 	}
 	col := newStage2ACollector()
 	p, err := NewProxy(ProxyOptions{
@@ -141,8 +141,8 @@ func TestStage2A_VersionPin046(t *testing.T) {
 	}
 	defer func() { _ = p.Close() }()
 	initRes := initStage2AProxy(t, p)
-	if initRes.Plugin.Version != "0.8.0" {
-		t.Fatalf("expected initialize plugin.version 0.8.0, got %q", initRes.Plugin.Version)
+	if initRes.Plugin.Version != "0.8.1" {
+		t.Fatalf("expected initialize plugin.version 0.8.1, got %q", initRes.Plugin.Version)
 	}
 }
 
@@ -1035,13 +1035,21 @@ done
 		return n.Method == proxysdk.NotifyTurnFailed && n.Params["sessionId"] == "s-active"
 	})
 
-	// Both threads (idle AND active) must be marked detached!
-	p.mu.Lock()
-	idleDetached := p.detachedThreads[sIdle.Session.NativeSession.ID]
-	activeDetached := p.detachedThreads[sActive.Session.NativeSession.ID]
-	p.mu.Unlock()
-	if !idleDetached || !activeDetached {
-		t.Fatalf("expected both threads detached after crash: idle=%v active=%v", idleDetached, activeDetached)
+	// onRuntimeFailure visits sessions in map order. The active turn can
+	// report failure before the same callback reaches the idle thread.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		p.mu.Lock()
+		idleDetached := p.detachedThreads[sIdle.Session.NativeSession.ID]
+		activeDetached := p.detachedThreads[sActive.Session.NativeSession.ID]
+		p.mu.Unlock()
+		if idleDetached && activeDetached {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected both threads detached after crash: idle=%v active=%v", idleDetached, activeDetached)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 
 	// Next turns on BOTH sessions auto-resume via thread/resume on restarted app-server!

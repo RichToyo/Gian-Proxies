@@ -18,7 +18,7 @@ const (
 	// PluginName is the human-readable display name.
 	PluginName = "DeepSeek Harness"
 	// PluginVersion matches Manifest v4 pluginVersion for dsh-proxy.
-	PluginVersion = "0.8.0"
+	PluginVersion = "0.8.1"
 	// RuntimeID matches Manifest v4 runtime.id.
 	RuntimeID = "deepseek-harness"
 	// NodeBinEnv overrides the Node.js executable used to launch JS runtimes.

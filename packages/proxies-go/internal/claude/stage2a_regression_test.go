@@ -15,6 +15,23 @@ import (
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
+func TestUsageSeparatesCacheCreation(t *testing.T) {
+	fields := map[string]any{"input_tokens": float64(3), "output_tokens": float64(7),
+		"cache_read_input_tokens": float64(100), "cache_creation_input_tokens": float64(4)}
+	for _, result := range []map[string]any{
+		{"usage": fields}, {"modelUsage": map[string]any{"model": fields}},
+	} {
+		u := parseResultUsage(result, nil, "model")
+		if u == nil || u.Conversation == nil {
+			t.Fatal("missing usage")
+		}
+		c := u.Conversation
+		if *c.InputTokens != 107 || *c.CachedInputTokens != 100 || *c.CacheWriteTokens != 4 || *c.TotalTokens != 114 {
+			t.Fatal(c)
+		}
+	}
+}
+
 func TestCC_P0_1_NoDuplicateConversationDeltaOnSteeredTurn(t *testing.T) {
 	t.Run("stream_process_steered_turn_emits_single_delta", func(t *testing.T) {
 		var (

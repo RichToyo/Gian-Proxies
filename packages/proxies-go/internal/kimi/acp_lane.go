@@ -1308,6 +1308,8 @@ func (l *ACPLane) runPromptLoop(cli *acp.Client, cliGen int64, s *acpSession, tu
 		// Drain queued steers if end_turn; snapshot turn.cancelled under mutex (P1-C).
 		l.mu.Lock()
 		cancelled := turn.cancelled
+		active := s.turn == turn && !turn.finished
+		scope := proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
 		var nextSteer []map[string]any
 		if res.StopReason == "end_turn" && len(s.steers) > 0 && !cancelled {
 			for _, st := range s.steers {
@@ -1317,6 +1319,12 @@ func (l *ACPLane) runPromptLoop(cli *acp.Client, cliGen int64, s *acpSession, tu
 		}
 		l.mu.Unlock()
 
+		if !active {
+			return
+		}
+		if usage := proxysdk.PromptUsage(out.Result); usage != nil {
+			l.notifier.TurnUsageUpdated(scope, proxysdk.UsageUpdatedData{Conversation: usage})
+		}
 		if len(nextSteer) > 0 {
 			nextCh, err := cli.DispatchLongOnGeneration(context.Background(), cliGen, "session/prompt", map[string]any{
 				"sessionId": s.nativeSessionID,
