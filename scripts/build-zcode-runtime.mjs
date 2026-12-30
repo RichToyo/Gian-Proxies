@@ -10,6 +10,52 @@ import { installZcodeIntegration } from './zcode-runtime-integration.mjs';
 
 const execFileAsync = promisify(execFile);
 
+const PARENT_PACKAGE_MANAGER_ENV_KEY = /^(?:npm_config_|pnpm_config_|npm_lifecycle_|npm_package_|npm_command$|npm_execpath$|npm_node_execpath$|pnpm_script_src_dir$|pnpm_package_name$)/i;
+
+/** Strip parent npm/pnpm run-script config (such as Gian-Proxies's
+ * engine-strict=true) so the isolated upstream ZCode checkout uses only its
+ * own .npmrc and lockfile while preserving runtime tool paths like PNPM_HOME. */
+export function zcodeBuildEnv(baseEnv = process.env) {
+  const env = Object.fromEntries(
+    Object.entries(baseEnv).filter(([key]) => !PARENT_PACKAGE_MANAGER_ENV_KEY.test(key)),
+  );
+  env.ELECTRON_SKIP_BINARY_DOWNLOAD = '1';
+  env.CI = 'true';
+  return env;
+}
+
+export function sanitizeZcodeCommandOutput(output, maxLength = 1200) {
+  const text = Buffer.isBuffer(output) ? output.toString('utf8') : String(output ?? '');
+  if (!text.trim()) return '';
+  const sanitized = text
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+    .replace(/\b(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, '$1[redacted]@')
+    .replace(/[^\S\r\n]*\bauthorization\s*[:=][^\r\n]*/gi, ' [redacted]')
+    .replace(/[^\S\r\n]*(?:[A-Za-z_]*(?:token|api[_-]?key|secret|password|authorization)[A-Za-z_]*)\s*[:=]\s*\S+/gi, ' [redacted]')
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|(?:sk|pk|ak)-[A-Za-z0-9_-]{6,})\b/g, '[redacted]')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join(' | ');
+  return sanitized.length > maxLength ? sanitized.slice(-maxLength) : sanitized;
+}
+
+export function formatZcodeCommandFailure(command, args, error) {
+  const label = sanitizeZcodeCommandOutput([command, ...args].join(' '), 300) || command;
+  const code = error?.code ?? 'none';
+  const signal = error?.signal ?? 'none';
+  const stdout = sanitizeZcodeCommandOutput(error?.stdout);
+  const stderr = sanitizeZcodeCommandOutput(error?.stderr);
+  const details = [
+    stdout ? `stdout: ${stdout}` : '',
+    stderr ? `stderr: ${stderr}` : '',
+  ].filter(Boolean).join('; ');
+  return new Error(
+    `ZCode build command failed: ${label} (code ${code}, signal ${signal}${details ? `; ${details}` : ''}).`,
+    { cause: error },
+  );
+}
+
 /** Native key-store binding for this platform (upstream keyringPlatformPackage). */
 export const ZCODE_KEYRING_PACKAGES = Object.freeze(['@napi-rs/keyring', '@napi-rs/keyring-darwin-arm64']);
 
@@ -67,10 +113,16 @@ export async function stageZcodeRuntime(workDir, releaseBaseUrl) {
   checkZcodeBuilder(`${process.platform}-${process.arch}`, process.versions);
   const checkout = join(workDir, 'zcode-source');
   await mkdir(checkout, { recursive: false, mode: 0o700 });
-  const env = { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1', CI: 'true' };
-  const run = (command, args, timeout = 60_000) => execFileAsync(command, args, {
-    cwd: checkout, env, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024,
-  });
+  const env = zcodeBuildEnv(process.env);
+  const run = async (command, args, timeout = 60_000) => {
+    try {
+      return await execFileAsync(command, args, {
+        cwd: checkout, env, encoding: 'utf8', timeout, maxBuffer: 32 * 1024 * 1024,
+      });
+    } catch (error) {
+      throw formatZcodeCommandFailure(command, args, error);
+    }
+  };
   const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
   if ((await run(pnpm, ['--version'])).stdout.trim() !== source.pnpmVersion) {
     throw new Error(`ZCode build requires pnpm ${source.pnpmVersion}.`);

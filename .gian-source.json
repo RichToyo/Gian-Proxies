@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "eb6d00d1d82e68373d7e65d7d9c3729270806dbf",
+  "sourceCommit": "7b89489c42e48f7790c10287867a78874c1cf99a",
   "workingTree": false,
   "externalPackages": [
     {
@@ -531,7 +531,7 @@
     {
       "source": "delivery/proxies/scripts/release-product.mjs",
       "path": "scripts/release-product.mjs",
-      "sha256": "9c67bcb467f7ac04811f66a21d59938032dc11ac451b96c84c30a89529e14d9c"
+      "sha256": "756045d22e1034119d640bf590e3858829528b74adb54d8e2f0f1013af6643e8"
     },
     {
       "source": "delivery/proxies/scripts/runtime-qualification.test.mjs",
@@ -4511,7 +4511,12 @@
     {
       "source": "scripts/build-zcode-runtime.mjs",
       "path": "scripts/build-zcode-runtime.mjs",
-      "sha256": "71eba2b2108070307376b8ad784b4b6a9838dd7714374cdfeeed38b3fd4c81e2"
+      "sha256": "16d533c06002bc3108a1079eff9f105f0bd4c7cd32886c7532c9a97bbae6265a"
+    },
+    {
+      "source": "scripts/build-zcode-runtime.test.mjs",
+      "path": "scripts/build-zcode-runtime.test.mjs",
+      "sha256": "18643f8ab25f0b3ad00e98606bae1a2d904eb524e8cff0b0bd217f7a5e5a64f3"
     },
     {
       "source": "scripts/check-node.js",
@@ -9028,7 +9033,12 @@
     {
       "path": "scripts/build-zcode-runtime.mjs",
       "mode": 420,
-      "sha256": "71eba2b2108070307376b8ad784b4b6a9838dd7714374cdfeeed38b3fd4c81e2"
+      "sha256": "16d533c06002bc3108a1079eff9f105f0bd4c7cd32886c7532c9a97bbae6265a"
+    },
+    {
+      "path": "scripts/build-zcode-runtime.test.mjs",
+      "mode": 420,
+      "sha256": "18643f8ab25f0b3ad00e98606bae1a2d904eb524e8cff0b0bd217f7a5e5a64f3"
     },
     {
       "path": "scripts/catalog-docs-policy.mjs",
@@ -9093,7 +9103,7 @@
     {
       "path": "scripts/release-product.mjs",
       "mode": 420,
-      "sha256": "9c67bcb467f7ac04811f66a21d59938032dc11ac451b96c84c30a89529e14d9c"
+      "sha256": "756045d22e1034119d640bf590e3858829528b74adb54d8e2f0f1013af6643e8"
     },
     {
       "path": "scripts/run-dsh-bridge-canary.mjs",
