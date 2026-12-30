@@ -64,20 +64,30 @@ export async function resolveDshBinary(explicitPath) {
   );
 }
 
-function isolatedEnvironment(home) {
+export function isolatedDshEnvironment(home, source = process.env) {
   const environment = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (!credentialName.test(key) && value !== undefined) environment[key] = value;
+  for (const [key, value] of Object.entries(source)) {
+    // A worker's Agent Home takes precedence over DSH_HOME. Its plugin store
+    // and launch overrides must not reach a canary either.
+    if (/^(GIAN|DSH)_/i.test(key) || credentialName.test(key) || value === undefined) continue;
+    environment[key] = value;
   }
   return {
     ...environment,
+    HOME: home,
     DSH_HOME: home,
     DSH_PERMISSION_MODE: 'read-only',
     DSH_TELEMETRY_DISABLED: '1',
-    DEEPSEEK_BASE_URL: 'http://127.0.0.1:9/v1',
-    DEEPSEEK_API_KEY: 'isolated-no-requests',
     FORCE_COLOR: '0',
     NO_COLOR: '1',
+  };
+}
+
+function isolatedEnvironment(home) {
+  return {
+    ...isolatedDshEnvironment(home),
+    DEEPSEEK_BASE_URL: 'http://127.0.0.1:9/v1',
+    DEEPSEEK_API_KEY: 'isolated-no-requests',
     GIAN_DSH_CANARY_REPORT: join(home, 'preset-report.jsonl'),
     GIAN_DSH_CANARY_SETTINGS_TRIGGER: join(home, 'set-default-preset'),
   };
@@ -325,8 +335,9 @@ async function waitForDefaultPreset(client, reportPath, expected) {
   throw new Error('Timed out waiting for the native settings update.');
 }
 
-async function installedDshVersion(binaryPath) {
+export async function installedDshVersion(binaryPath, home) {
   const result = await execFileAsync(binaryPath, ['--version'], {
+    env: isolatedDshEnvironment(home),
     timeout: 10_000,
     maxBuffer: 64 * 1024,
   });
@@ -339,7 +350,6 @@ async function installedDshVersion(binaryPath) {
 export async function runDshBridgeCanary(options = {}) {
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
   const binaryPath = await resolveDshBinary(options.binaryPath);
-  const dshVersion = await installedDshVersion(binaryPath);
   const canaryRoot = await mkdtemp(join(tmpdir(), 'gian-dsh-bridge-canary-'));
   const workspace = join(canaryRoot, 'workspace');
   let client;
@@ -352,6 +362,7 @@ export async function runDshBridgeCanary(options = {}) {
       canaryRoot,
       options.bridgePackageDir ?? bridgePackageDir,
     );
+    const dshVersion = await installedDshVersion(binaryPath, profile.home);
     client = new DshBridgeClient({
       binaryPath,
       cwd: workspace,

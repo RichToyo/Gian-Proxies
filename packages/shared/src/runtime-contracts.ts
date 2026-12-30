@@ -128,6 +128,7 @@ export function isSession(value: unknown): value is Session {
     && isOptional(value, 'created_by_actor_id', isNullableString)
     && isOptional(value, 'created_by_session_id', isNullableString)
     && isSessionExecutorIdentity(value)
+    && isOptional(value, 'agent_id', isNullableString)
     && isOptional(value, 'proxy_plugin_id', entry => entry === null || isProxyPluginId(entry))
     && isOptional(value, 'proxy_binding', entry => entry === null || isSessionProxyBinding(entry))
     && isOptional(value, 'proxy_binding_error', isNullableString)
@@ -146,6 +147,7 @@ export function isSession(value: unknown): value is Session {
     && isOptional(value, 'workspace_order', isNullableNumber)
     && isOptional(value, 'task_order', isNullableNumber)
     && isZeroOrOne(value.unread)
+    && isOptional(value, 'first_unread_event_id', isNullableString)
     && isOptional(value, 'later_at', isNullableString)
     && isOptional(value, 'later_remind_at', isNullableString)
     && isNullableString(value.worktree_path)
@@ -258,6 +260,7 @@ export function isSideChatPublicSnapshot(value: unknown): value is SideChatInfo 
     && isOneOf(value.status, ['open', 'closing', 'unavailable'])
     && isSideChatAnchor(value.anchor)
     && isRecord(value.session_config)
+    && Object.values(value.session_config).every(isNativeConfigValue)
     && isOptional(value, 'turn_config', (entry) => (
       isRecord(entry) && Object.values(entry).every(isNativeConfigValue)
     ))
@@ -269,10 +272,6 @@ export function isSideChatPublicSnapshot(value: unknown): value is SideChatInfo 
     && isArrayOf(value.user_inputs, isSideChatUserInput)
     && isString(value.created_at)
     && isString(value.updated_at);
-}
-
-export function isSideChatInfo(value: unknown): value is SideChatInfo {
-  return isSideChatPublicSnapshot(value);
 }
 
 function isWorkspace(value: unknown): value is Workspace {

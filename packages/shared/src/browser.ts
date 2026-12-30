@@ -49,6 +49,17 @@ export interface GianBrowserPageReference {
   pageGeneration: number;
 }
 
+/** Ephemeral Browser Use presence. Timestamps are Unix milliseconds.
+ * Activity survives the short exclusive lease held by a single command. */
+export interface GianBrowserAgentActivity {
+  active: true;
+  actorId: string;
+  sessionId: string | null;
+  lastAction: string;
+  updatedAt: number;
+  expiresAt: number;
+}
+
 export interface GianBrowserTabSnapshot {
   id: string;
   profileId: string;
@@ -58,6 +69,8 @@ export interface GianBrowserTabSnapshot {
   requestedVisible: boolean;
   presented: boolean;
   control: 'idle' | 'controlled';
+  /** Null when idle. Older Desktop versions may omit this field. */
+  agentActivity?: GianBrowserAgentActivity | null;
   state: GianBrowserState;
 }
 
@@ -218,7 +231,11 @@ export interface GianBrowserApi {
   reload(tabId: string): Promise<GianBrowserState>;
   recover(tabId: string): Promise<GianBrowserState>;
   stop(tabId: string): Promise<GianBrowserState>;
-  setLayout(tabId: string, bounds: GianBrowserBounds, visible: boolean): Promise<boolean>;
+  /** Where the page is to lie, as the app measured it: in its own pixels, not
+   *  rounded, whatever the interface zoom. The answer is where it lies, in the
+   *  same pixels: a native view takes only whole units of the window. Null when
+   *  it has no place. */
+  setLayout(tabId: string, bounds: GianBrowserBounds, visible: boolean): Promise<GianBrowserBounds | null>;
   /** Freeze-frame of the live page (PNG data URL) so an HTML overlay can sit
    *  where the native view was — null when the tab has no paintable view. */
   captureFrame(tabId: string): Promise<string | null>;

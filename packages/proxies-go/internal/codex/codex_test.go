@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -97,6 +98,9 @@ func TestHelperProcess(t *testing.T) {
 			var idKey string
 			if err := json.Unmarshal(msg.ID, &idKey); err != nil {
 				idKey = strings.TrimSpace(string(msg.ID))
+			}
+			if strings.HasPrefix(idKey, "profile-") {
+				profiletest.Record(idKey, msg.Result)
 			}
 			mu.Lock()
 			ch := approvalWaiters[idKey]
@@ -716,6 +720,12 @@ func TestHelperProcess(t *testing.T) {
 			callNum := turnStartCalls
 			mu.Unlock()
 			provTurnID := fmt.Sprintf("codex-turn-%d", callNum)
+			if promptText == "profile-test" {
+				profiletest.Record("turn", msg.Params)
+				for i, method := range []string{"item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval", "applyPatchApproval", "execCommandApproval"} {
+					writeJSON(map[string]any{"id": fmt.Sprintf("profile-%d", i), "method": method, "params": map[string]any{"threadId": threadID, "turnId": provTurnID}})
+				}
+			}
 			if strings.Contains(promptText, "cancel-me") {
 				provTurnID = "codex-turn-cancel"
 			}

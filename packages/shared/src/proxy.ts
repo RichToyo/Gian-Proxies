@@ -157,22 +157,6 @@ export interface ResolvedProxyCatalog extends ProxyCatalog {
   };
 }
 
-export interface InitializeResult {
-  protocol: {
-    name: 'gian.proxy';
-    version: '2.0' | '2.1';
-  };
-  plugin: {
-    id: string;
-    name: string;
-    version: string;
-  };
-  process: {
-    scope: 'shared' | 'session';
-  };
-  capabilities: Record<string, unknown>;
-}
-
 export type InputItem = TextInputItem | LocalImageInputItem | LocalFileInputItem | SkillInputItem;
 
 export interface TextInputItem {
@@ -235,23 +219,6 @@ export interface ProxySession {
   lastError: string | null;
   nativeSessionId?: string;
 }
-
-export interface JsonRpcSuccessResponse<R = unknown> {
-  id: number | string;
-  result: R;
-}
-
-export interface JsonRpcErrorResponse {
-  id: number | string;
-  error: {
-    code: string;
-    message: string;
-  };
-}
-
-export type JsonRpcResponse<R = unknown> =
-  | JsonRpcSuccessResponse<R>
-  | JsonRpcErrorResponse;
 
 export interface ProxyNotification<T = unknown> {
   method: string;

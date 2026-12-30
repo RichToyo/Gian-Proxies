@@ -9303,3 +9303,97 @@ func TestR18_P2_01_ZcodeOversizedOwnershipRejectedWithoutSilentTruncation(t *tes
 		dumpConformanceFixture("zcode_r18_p2_01_oversized_501_recovery", map[string]any{"trace": trace})
 	})
 }
+
+func TestPermissionDisplayTargets(t *testing.T) {
+	for _, tc := range []struct{ tool, key, canonical, value string }{
+		{"Bash", "command", "command", "echo hello"}, {"Edit", "file_path", "filePath", "src/main.go"},
+	} {
+		var target any
+		seq := 0
+		proj := NewSessionProjector(ProjectorServices{GianSessionID: "s", NativeSessionID: "native", NextSequence: func() int { seq++; return seq }, Emit: func(n OuterNotification) {
+			if n.Method == proxysdk.NotifyInteractionRequested {
+				target = n.Params["data"].(map[string]any)["context"].(map[string]any)[tc.canonical]
+			}
+		}})
+		proj.SetStreamID("stream")
+		proj.BindTurn("turn", "native-turn")
+		proj.HandlePermissionRequest(map[string]any{"sessionId": "native", "turnId": "native-turn", "requestId": "req", "toolCallId": "call", "toolName": tc.tool, "input": map[string]any{tc.key: tc.value}, "options": []any{map[string]any{"optionId": "allow", "response": map[string]any{"decision": "allow"}}}}, nil)
+		if target != tc.value {
+			t.Errorf("%s target: %v", tc.tool, target)
+		}
+	}
+}
+
+func TestToolRedactionLiveAndReplay(t *testing.T) {
+	const command = "true --password hunter2-secret; OPENAI_API_KEY=sk-proj-0123456789abcdef; Bearer ghp_example123"
+	const want = "true --password [REDACTED]; OPENAI_API_KEY=[REDACTED]; Bearer [REDACTED]"
+	input := map[string]any{"command": command}
+	check := func(t *testing.T, event map[string]any, completed bool) {
+		t.Helper()
+		data := event["data"].(map[string]any)
+		presentation := data["presentation"].(map[string]any)
+		fields := presentation["data"].(map[string]any)
+		if fields["input"].(map[string]any)["command"] != want {
+			t.Errorf("unexpected tool input: %v", fields["input"])
+		}
+		if completed && fields["output"] != want {
+			t.Errorf("unexpected tool output: %v", fields["output"])
+		}
+	}
+
+	t.Run("live", func(t *testing.T) {
+		var activities []map[string]any
+		seq := 0
+		p := NewSessionProjector(ProjectorServices{
+			GianSessionID: "s", NativeSessionID: "native",
+			NextSequence: func() int { seq++; return seq },
+			Emit: func(n OuterNotification) {
+				if n.Method == proxysdk.NotifyActivityUpdated {
+					activities = append(activities, n.Params)
+				}
+			},
+		})
+		p.SetStreamID("stream")
+		p.BindTurn("turn", "native-turn")
+		for i, payload := range []map[string]any{
+			{"kind": "tool_call", "toolCallId": "call", "toolName": "Bash", "input": input},
+			{"kind": "result", "toolCallId": "call", "result": command},
+		} {
+			p.HandleNotification("session/event", map[string]any{
+				"sessionId": "native", "turnId": "native-turn", "seq": i + 1,
+				"eventId": payload["kind"], "payload": payload,
+			})
+		}
+		if len(activities) != 2 {
+			t.Fatalf("got %d live activities, want 2", len(activities))
+		}
+		check(t, activities[0], false)
+		check(t, activities[1], true)
+	})
+
+	t.Run("replay", func(t *testing.T) {
+		messages := []any{map[string]any{
+			"info": map[string]any{"role": "assistant", "id": "message"},
+			"parts": []any{map[string]any{
+				"type": "tool", "tool": "Bash", "callID": "call",
+				"state": map[string]any{"status": "completed", "input": input, "output": command},
+			}},
+		}}
+		for _, event := range BuildReplayEvents("s", "stream", "native", messages, "") {
+			if event["method"] == proxysdk.NotifyActivityUpdated {
+				check(t, event, true)
+				return
+			}
+		}
+		t.Fatal("missing replay activity")
+	})
+}
+
+func TestToolRedactionPreservesZCodeTruncation(t *testing.T) {
+	output := "true --password hunter2-secret " + strings.Repeat("x", maxActivityBytes)
+	value, truncated := boundedValue(proxysdk.RedactToolValue(output))
+	marker, ok := value.(map[string]any)
+	if !truncated || !ok || marker["originalBytes"] == nil || !strings.HasPrefix(marker["preview"].(string), "true --password [REDACTED] ") {
+		t.Fatal("expected a redacted preview with ZCode truncation metadata")
+	}
+}

@@ -456,7 +456,7 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 							Status:     status,
 							Presentation: proxysdk.ActivityPresentation{
 								Type: "tool",
-								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "output": b["content"]}, proxysdk.MaxActivityJSONBytes),
+								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "output": proxysdk.RedactToolValue(b["content"])}, proxysdk.MaxActivityJSONBytes),
 							},
 						})
 				}
@@ -520,7 +520,7 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 							Status:     "running",
 							Presentation: proxysdk.ActivityPresentation{
 								Type: "tool",
-								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "input": b["input"]}, proxysdk.MaxActivityJSONBytes),
+								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "input": proxysdk.RedactToolValue(b["input"])}, proxysdk.MaxActivityJSONBytes),
 							},
 						})
 				}
@@ -533,11 +533,6 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 		events = []proxysdk.ReplayEvent{}
 	}
 	return streamID, events
-}
-
-func sha256HexBytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])[:24]
 }
 
 // ReadSavedModelUsage returns the modelUsage map from the last `cost-state`

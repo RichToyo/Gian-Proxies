@@ -9,11 +9,6 @@ export type SideChatAnchor =
   | { type: 'turn'; turn_id: string; source_turn_id: string }
   | { type: 'activeInput'; turn_id: string; source_turn_id: string };
 
-export interface SideChatAvailableAction {
-  enabled: boolean;
-  reason?: string;
-}
-
 export interface SideChatUserInput {
   turn_id: string;
   input: unknown;

@@ -50,6 +50,8 @@ func main() {
 	}
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:            "kimi-proxy",
 		InstallSignals: true,
 		BarrierMethods: map[string]bool{

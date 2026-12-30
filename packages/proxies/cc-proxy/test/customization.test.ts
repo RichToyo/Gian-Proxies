@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import {
   chmodSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -10,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import {
   customizationListResultSchema,
@@ -19,7 +23,15 @@ import {
 import { ClaudeCustomizationScanner } from '../src/core/customization.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FIXTURES = join(__dirname, '..', '..', 'test', 'fixtures', 'customization-inventory');
+// Only the isolated test workspace should contain live instruction files.
+const FIXTURES = realpathSync(mkdtempSync(join(tmpdir(), 'gian-cc-inventory-')));
+after(() => rmSync(FIXTURES, { recursive: true, force: true }));
+cpSync(join(__dirname, '..', '..', 'test', 'fixtures', 'customization-inventory'), FIXTURES, { recursive: true });
+for (const path of readdirSync(FIXTURES, { recursive: true, encoding: 'utf8' })) {
+  if (path.endsWith('AGENTS.md.fixture')) {
+    renameSync(join(FIXTURES, path), join(FIXTURES, path.slice(0, -'.fixture'.length)));
+  }
+}
 const CLAUDE_HOME = join(FIXTURES, 'claude-home');
 const WS = join(FIXTURES, 'claude-ws');
 

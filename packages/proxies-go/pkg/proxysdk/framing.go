@@ -18,8 +18,10 @@ import (
 // UTF-8. It uses bufio.Reader directly so lines larger than bufio.Scanner's
 // default 64 KiB token buffer never fail prematurely.
 type FrameReader struct {
-	r        *bufio.Reader
-	maxBytes int
+	r               *bufio.Reader
+	maxBytes        int
+	recoverOversize bool
+	discardTail     bool
 }
 
 // NewFrameReader creates a FrameReader with the specified max line length.
@@ -36,9 +38,21 @@ func NewFrameReader(r io.Reader, maxBytes int) *FrameReader {
 
 // ReadLine reads the next NDJSON line without the trailing LF (or CRLF).
 // Returns io.EOF when the stream ends with no remaining bytes.
-// Framing violations (oversized line or invalid UTF-8) return a fatal
-// *WireRequestError with CodeParseError.
+// Framing violations are fatal by default. Live servers can opt into
+// rejecting an oversized request without terminating unrelated sessions.
 func (fr *FrameReader) ReadLine() (string, error) {
+	// Report the overflow immediately, then skip the rest in bounded chunks
+	// before parsing another request. Never interpret a suffix as a new RPC.
+	for fr.discardTail {
+		_, err := fr.r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		fr.discardTail = false
+		if err != nil {
+			return "", err
+		}
+	}
 	var buf []byte
 	for {
 		frag, err := fr.r.ReadSlice('\n')
@@ -54,7 +68,7 @@ func (fr *FrameReader) ReadLine() (string, error) {
 				return "", &WireRequestError{
 					Code:    CodeParseError,
 					Message: fmt.Sprintf("NDJSON line is %d bytes; maximum is %d.", len(line), fr.maxBytes),
-					Fatal:   true,
+					Fatal:   !fr.recoverOversize,
 				}
 			}
 			if !utf8.Valid(line) {
@@ -72,10 +86,11 @@ func (fr *FrameReader) ReadLine() (string, error) {
 				limit = fr.maxBytes + 1
 			}
 			if len(buf) > limit {
+				fr.discardTail = fr.recoverOversize
 				return "", &WireRequestError{
 					Code:    CodeParseError,
 					Message: fmt.Sprintf("NDJSON line exceeds %d bytes before newline.", fr.maxBytes),
-					Fatal:   true,
+					Fatal:   !fr.recoverOversize,
 				}
 			}
 			continue

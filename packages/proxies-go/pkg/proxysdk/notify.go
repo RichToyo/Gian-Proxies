@@ -1,6 +1,7 @@
 package proxysdk
 
 import (
+	"fmt"
 	"sync"
 	"time"
 )
@@ -171,6 +172,12 @@ type RequestUpdatedData struct {
 type InteractionPresentation struct {
 	Kind string `json:"kind"`
 	Tone string `json:"tone,omitempty"`
+}
+
+// NewInteractionID keeps the diagnostic sequence while making the Host database
+// key unique across connector processes, including restarts of the same session.
+func NewInteractionID(prefix string, sequence int64) string {
+	return fmt.Sprintf("%s-%s-%d", prefix, NewUUID(), sequence)
 }
 
 type InteractionRequestedData struct {

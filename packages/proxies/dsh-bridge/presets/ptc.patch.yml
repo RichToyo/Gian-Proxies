@@ -1,5 +1,5 @@
 # Official DSH PTC Agent preset for the Gian Bridge profile, synced with
-# @deepseek-ai/dsh-web-app@0.3.0-rc.4 presets/ptc.patch.yml.
+# @deepseek-ai/dsh-web-app@0.3.0-rc.5 presets/ptc.patch.yml.
 # Keep plugin installation disabled in the managed profile.
 - insert:
     - id: preset-ptc

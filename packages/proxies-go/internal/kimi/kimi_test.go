@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +27,8 @@ import (
 
 	"github.com/RichToyo/gian-proxies-go/internal/acp"
 	"github.com/RichToyo/gian-proxies-go/internal/customscan"
+	"github.com/RichToyo/gian-proxies-go/internal/eventorder"
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -581,12 +584,14 @@ func runFakeKimiWeb() {
 		}()
 	})
 
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
-
 	origin := "http://" + ln.Addr().String()
 	ready, _ := json.Marshal(map[string]any{"origin": origin, "token": token})
 	fmt.Println(string(ready))
+	if os.Getenv("FAKE_KIMI_POST_READY_OUTPUT") == "1" {
+		fmt.Println(strings.Repeat("x", 512*1024))
+	}
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
 
 	<-shutdown
 	_ = srv.Close()
@@ -607,6 +612,7 @@ func runFakeKimiACP() {
 		mcpNames       = make(map[string][]string)
 		closedSessions = make(map[string]bool)
 		cancelChans    = make(map[string]chan struct{})
+		refuse         bool
 	)
 	if pidLog := os.Getenv("FAKE_KIMI_ACP_PID_LOG"); pidLog != "" {
 		if f, err := os.OpenFile(pidLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
@@ -615,6 +621,8 @@ func runFakeKimiACP() {
 		}
 	}
 
+	var profilePrompt any
+	profileReplies := 0
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -626,6 +634,7 @@ func runFakeKimiACP() {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params map[string]any  `json:"params"`
+			Result map[string]any  `json:"result"`
 		}
 		if json.Unmarshal([]byte(line), &msg) != nil {
 			continue
@@ -633,6 +642,14 @@ func runFakeKimiACP() {
 		var parsedID any
 		if len(msg.ID) > 0 {
 			_ = json.Unmarshal(msg.ID, &parsedID)
+		}
+		if id, ok := parsedID.(string); ok && strings.HasPrefix(id, "profile-") && msg.Method == "" {
+			profiletest.Record(id, msg.Result)
+			profileReplies++
+			if profileReplies == 3 {
+				writeJSON(map[string]any{"jsonrpc": "2.0", "id": profilePrompt, "result": map[string]any{"stopReason": "end_turn"}})
+			}
+			continue
 		}
 		if logPath := os.Getenv("FAKE_KIMI_ACP_RPC_LOG"); logPath != "" && msg.Method != "" {
 			if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
@@ -673,6 +690,7 @@ func runFakeKimiACP() {
 				},
 			})
 		case "session/new", "session/resume":
+			profiletest.Record("new", msg.Params)
 			var sid string
 			if msg.Method == "session/resume" {
 				if reqSID, ok := msg.Params["sessionId"].(string); ok && reqSID != "" {
@@ -702,7 +720,24 @@ func runFakeKimiACP() {
 			delete(closedSessions, sid)
 			mu.Unlock()
 			writeJSON(map[string]any{"jsonrpc": "2.0", "id": parsedID, "result": map[string]any{"sessionId": sid}})
+		case "test/say": // for ordertest.CheckEarly
+			lines, _ := msg.Params["lines"].([]any)
+			for times, _ := msg.Params["times"].(float64); times > 0; times-- {
+				for _, line := range lines {
+					writeJSON(line)
+				}
+			}
+			refuse = msg.Params["refuse"] == true
+			writeJSON(map[string]any{"jsonrpc": "2.0", "id": parsedID, "result": map[string]any{}})
+			if msg.Params["exit"] == true {
+				os.Exit(1)
+			}
+
 		case "session/prompt":
+			if refuse {
+				writeJSON(map[string]any{"jsonrpc": "2.0", "id": parsedID, "error": map[string]any{"code": -32603, "message": "refused"}})
+				continue
+			}
 			sid, _ := msg.Params["sessionId"].(string)
 			mu.Lock()
 			isClosed := closedSessions[sid]
@@ -737,6 +772,20 @@ func runFakeKimiACP() {
 					},
 				})
 				writeJSON(map[string]any{"jsonrpc": "2.0", "id": parsedID, "result": map[string]any{"stopReason": "end_turn"}})
+				continue
+			}
+			if text == "profile-test" {
+				profilePrompt = parsedID
+				for id, kind := range map[string]string{"gian": "other", "other": "other", "execute": "execute"} {
+					server := id
+					if id == "execute" {
+						server = "gian"
+					}
+					writeJSON(map[string]any{"id": "profile-" + id, "jsonrpc": "2.0", "method": "session/request_permission", "params": map[string]any{
+						"sessionId": sid, "toolCall": map[string]any{"title": "gian", "kind": kind, "_meta": map[string]any{"mcpServerName": server, "toolName": "lookup"}},
+						"options": []map[string]any{{"kind": "allow_once", "optionId": "yes", "name": "Allow once"}},
+					}})
+				}
 				continue
 			}
 			if text == "crash-after-reply" {
@@ -818,6 +867,9 @@ func runFakeKimiACP() {
 			}
 
 		case "session/delete", "session/set_config_option", "session/set_mode":
+			if msg.Method == "session/set_mode" {
+				profiletest.Record("mode", msg.Params)
+			}
 			writeJSON(map[string]any{"jsonrpc": "2.0", "id": parsedID, "result": map[string]any{"ok": true}})
 		}
 	}
@@ -2158,7 +2210,7 @@ func TestKimiRound3InteractionEndedWhileRespondingExactOnce(t *testing.T) {
 			go func() {
 				_, err := dispatchKimi(t, p, proxysdk.MethodInteractionRespond, map[string]any{
 					"sessionId": sess.id, "streamId": sess.streamID, "turnId": "t-int",
-					"responseId": "resp-1", "interactionId": encodeDisjointWireID("kimi-int", "int-1"), "actionId": "approved", "values": map[string]any{},
+					"responseId": "resp-1", "interactionId": eventorder.EncodeDisjointWireID("kimi-int", "int-1"), "actionId": "approved", "values": map[string]any{},
 				}, nil)
 				done <- err
 			}()
@@ -2651,7 +2703,7 @@ func TestKimiRound4DeferredTurnEndWhileApprovalPOSTInFlight(t *testing.T) {
 			go func() {
 				_, err := dispatchKimi(t, p, proxysdk.MethodInteractionRespond, map[string]any{
 					"sessionId": sess.id, "streamId": sess.streamID, "turnId": "t-p12",
-					"responseId": "resp-p12", "interactionId": encodeDisjointWireID("kimi-int", "int-p12"), "actionId": "approved", "values": map[string]any{},
+					"responseId": "resp-p12", "interactionId": eventorder.EncodeDisjointWireID("kimi-int", "int-p12"), "actionId": "approved", "values": map[string]any{},
 				}, nil)
 				respErrCh <- err
 			}()
@@ -3124,7 +3176,7 @@ func TestKimiRound5InteractionNotificationOrderingNeverInverts(t *testing.T) {
 				defer close(done)
 				_, _ = dispatchKimi(t, p, proxysdk.MethodInteractionRespond, map[string]any{
 					"sessionId": sess.id, "streamId": sess.streamID, "turnId": "t-ord",
-					"responseId": "resp-ord", "interactionId": encodeDisjointWireID("kimi-int", "int-ord"), "actionId": "approved", "values": map[string]any{},
+					"responseId": "resp-ord", "interactionId": eventorder.EncodeDisjointWireID("kimi-int", "int-ord"), "actionId": "approved", "values": map[string]any{},
 				}, nil)
 			}()
 			<-postEntered
@@ -4296,7 +4348,7 @@ func TestR7_EarlyPermissionDuringTurnStartedPreservesWaitingInteraction(t *testi
 					deadline := time.Now().Add(2 * time.Second)
 					for time.Now().Before(deadline) {
 						proxyRef.acp.mu.Lock()
-						ready := s != nil && s.turn != nil && len(s.turn.deferredPerms) == 1
+						ready := s != nil && s.turn != nil && len(s.turn.early) == 1
 						proxyRef.acp.mu.Unlock()
 						if ready {
 							break
@@ -4824,7 +4876,7 @@ func TestR8_DeferredPermissionCancelledOrRuntimeDeath(t *testing.T) {
 						deadline := time.Now().Add(2 * time.Second)
 						for time.Now().Before(deadline) {
 							proxyRef.acp.mu.Lock()
-							ready := s != nil && s.turn != nil && len(s.turn.deferredPerms) == 1
+							ready := s != nil && s.turn != nil && len(s.turn.early) == 1
 							proxyRef.acp.mu.Unlock()
 							if ready {
 								break
@@ -5074,7 +5126,7 @@ func TestR8_MultipleEarlyPermissionsStayWaitingUntilAllResolved(t *testing.T) {
 				deadline := time.Now().Add(2 * time.Second)
 				for time.Now().Before(deadline) {
 					proxyRef.acp.mu.Lock()
-					ready := s.turn != nil && len(s.turn.deferredPerms) == 2
+					ready := s.turn != nil && len(s.turn.early) == 2
 					proxyRef.acp.mu.Unlock()
 					if ready {
 						break
@@ -6187,8 +6239,8 @@ func TestR10_ForkExpandsSteerOwnedBackgroundContinuations(t *testing.T) {
 }
 
 // TestR10_ACPCloseReleasesSequencerAndSinkBookkeeping reproduces Round 10 P2-1 & P1-4:
-// After 15 ACP create/turn/close cycles with 0 attached sessions, orderedSink MUST retain
-// zero leaked entries (nextSeq=0, pending=0, flushing=0, broken=0).
+// After 15 ACP create/turn/close cycles with 0 attached sessions, orderedSink MUST have
+// forgotten every stream.
 func TestR10_ACPCloseReleasesSequencerAndSinkBookkeeping(t *testing.T) {
 	fakeBin := makeFakeKimiWrapper(t)
 	wsDir := t.TempDir()
@@ -6211,12 +6263,22 @@ func TestR10_ACPCloseReleasesSequencerAndSinkBookkeeping(t *testing.T) {
 	}
 
 	doneCh := make(chan struct{}, 32)
+	var mu sync.Mutex
+	delivered := map[string]int{} // events per stream
 	p, err := NewProxy(ProxyOptions{
 		DataDir:    t.TempDir(),
 		BinaryPath: fakeBin,
 		Env:        env,
 		Getenv:     getenv,
-		Emit: func(method string, _ any) {
+		Emit: func(method string, params any) {
+			mu.Lock()
+			switch p := params.(type) {
+			case proxysdk.SessionNotificationParams:
+				delivered[p.StreamID]++
+			case proxysdk.TurnNotificationParams:
+				delivered[p.StreamID]++
+			}
+			mu.Unlock()
 			if method == proxysdk.NotifyTurnCompleted {
 				doneCh <- struct{}{}
 			}
@@ -6268,88 +6330,29 @@ func TestR10_ACPCloseReleasesSequencerAndSinkBookkeeping(t *testing.T) {
 		}
 	}
 
-	p.orderedSink.mu.Lock()
-	ns, pd, fl, br := len(p.orderedSink.nextSeq), len(p.orderedSink.pending), len(p.orderedSink.flushing), len(p.orderedSink.broken)
-	p.orderedSink.mu.Unlock()
-	if ns != 0 || pd != 0 || fl != 0 || br != 0 {
-		t.Fatalf("P2-1 violation: leaked orderedSink bookkeeping after 15 ACP close cycles: nextSeq=%d pending=%d flushing=%d broken=%d", ns, pd, fl, br)
+	// A stream the sink still remembers would drop a first event as a late one.
+	mu.Lock()
+	before := maps.Clone(delivered)
+	mu.Unlock()
+	if len(before) < 15 {
+		t.Fatalf("expected events of 15 streams, got %d", len(before))
 	}
-}
-
-// TestR10_OrderedSinkHardening verifies Round 10 P2-2 on Kimi's orderedStreamSink.
-func TestR10_OrderedSinkHardening(t *testing.T) {
-	t.Run("rejects_late_duplicate", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			got = append(got, params.(proxysdk.SessionNotificationParams).Sequence)
-		})
-		for _, sq := range []int{1, 2, 1, 2, 3} {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-dup", Sequence: sq})
+	for streamID := range before {
+		p.orderedSink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: streamID, Sequence: 1})
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for streamID, n := range before {
+		if delivered[streamID] != n+1 {
+			t.Errorf("P2-1 violation: orderedSink still remembers closed stream %s", streamID)
 		}
-		if !slices.Equal(got, []int{1, 2, 3}) {
-			t.Fatalf("P2-2 violation: expected [1 2 3], got %v", got)
-		}
-	})
-	t.Run("bounds_missing_seq_gap", func(t *testing.T) {
-		sink := newOrderedStreamSink(func(string, any) {})
-		for sq := 2; sq <= 5001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-gap", Sequence: sq})
-		}
-		sink.mu.Lock()
-		pendLen := len(sink.pending["st-gap"])
-		isBroken := sink.broken["st-gap"]
-		sink.mu.Unlock()
-		if !isBroken || pendLen != 0 {
-			t.Fatalf("P2-2 violation: expected broken=true and pending=0 behind missing seq 1, got broken=%v pending=%d", isBroken, pendLen)
-		}
-	})
-	t.Run("recovers_after_dest_panic", func(t *testing.T) {
-		var gotPanic []int
-		var gotHealthy []int
-		panicked := false
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			p := params.(proxysdk.SessionNotificationParams)
-			if p.StreamID == "st-panic" {
-				if p.Sequence == 1 && !panicked {
-					panicked = true
-					panic("simulated dest panic")
-				}
-				gotPanic = append(gotPanic, p.Sequence)
-				return
-			}
-			gotHealthy = append(gotHealthy, p.Sequence)
-		})
-		func() {
-			defer func() { _ = recover() }()
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: 1})
-		}()
-		for sq := 2; sq <= 1001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: sq})
-		}
-		sink.mu.Lock()
-		isBroken := sink.broken["st-panic"]
-		isFlushing := sink.flushing["st-panic"]
-		pendLen := len(sink.pending["st-panic"])
-		delSeq := sink.deliveredSeq["st-panic"]
-		sink.mu.Unlock()
-		if !isBroken || isFlushing || pendLen != 0 || delSeq != 0 || len(gotPanic) != 0 {
-			t.Fatalf("R12-P2-1 violation: Kimi panicked stream state invalid: broken=%v flushing=%v pending=%d delivered=%d gotPanic=%v",
-				isBroken, isFlushing, pendLen, delSeq, gotPanic)
-		}
-		for sq := 1; sq <= 10; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-healthy", Sequence: sq})
-		}
-		if len(gotHealthy) != 10 || gotHealthy[0] != 1 || gotHealthy[9] != 10 {
-			t.Fatalf("P2-2 violation: Kimi sibling stream wedged after panic: got=%v", gotHealthy)
-		}
-	})
+	}
 }
 
 // TestR11_P1_1_KimiWebOversizedDeltasSegmentWithoutGaps reproduces Round 11 P1-1:
 // Delivering a single 16 MiB + 2 byte text payload via item.started, item.delta, or
 // running snapshot hydration MUST segment below MaxNDJSONLineBytes with zero sequence
-// gaps, AND orderedStreamSink MUST fail closed without advancing nextSeq if a single
-// frame ever exceeds MaxNDJSONLineBytes.
+// gaps. What the event order does with a frame that is too long is tested in its own package.
 func TestR11_P1_1_KimiWebOversizedDeltasSegmentWithoutGaps(t *testing.T) {
 	bigPayload := strings.Repeat("k", 16*1024*1024+2)
 
@@ -6475,37 +6478,6 @@ func TestR11_P1_1_KimiWebOversizedDeltasSegmentWithoutGaps(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("ordered_sink_fails_closed_on_oversized_frame", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			switch p := params.(type) {
-			case proxysdk.SessionNotificationParams:
-				got = append(got, p.Sequence)
-			case proxysdk.TurnNotificationParams:
-				got = append(got, p.Sequence)
-			}
-		})
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over", Sequence: 1})
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over", Sequence: 2})
-		sink.Emit(proxysdk.NotifyContentDelta, proxysdk.TurnNotificationParams{
-			StreamID: "st-over",
-			Sequence: 3,
-			Data:     proxysdk.ContentDeltaData{ContentID: "c-1", Kind: "text", Delta: bigPayload},
-		})
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over", Sequence: 4})
-
-		if !slices.Equal(got, []int{1, 2}) {
-			t.Fatalf("R11-P1-1 violation: expected fail-closed [1 2] with no gap to 4, got %v", got)
-		}
-		sink.mu.Lock()
-		isBroken := sink.broken["st-over"]
-		nextSeq := sink.nextSeq["st-over"]
-		sink.mu.Unlock()
-		if !isBroken || nextSeq != 3 {
-			t.Fatalf("R11-P1-1 violation: expected broken=true and nextSeq=3, got broken=%v nextSeq=%d", isBroken, nextSeq)
-		}
-	})
 }
 
 // TestR11_P1_3_ACPCallbackReleaseWaitsForInteractionResolvedDelivery reproduces Round 11 P1-3 on Kimi ACP:
@@ -6619,100 +6591,10 @@ func TestR11_P1_3_ACPCallbackReleaseWaitsForInteractionResolvedDelivery(t *testi
 	}
 }
 
-// TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock reproduces Round 11 P2-1 on Kimi:
-// A destination callback synchronously calling Delete on its own flushing stream MUST NOT
-// deadlock on sync.Cond.Wait and MUST leave zero leaked map entries once draining finishes.
-func TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock(t *testing.T) {
-	var sink *orderedStreamSink
-	var got []int
-	sink = newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		got = append(got, sq)
-		if sq == 1 {
-			sink.Delete("st-reentrant")
-		}
-	})
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-reentrant", Sequence: 1})
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R11-P2-1 violation: reentrant orderedStreamSink.Delete deadlocked")
-	}
-	if !slices.Equal(got, []int{1}) {
-		t.Fatalf("R11-P2-1 violation: expected [1], got %v", got)
-	}
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	if len(sink.nextSeq) != 0 || len(sink.deliveredSeq) != 0 || len(sink.maxAcceptedSeq) != 0 ||
-		len(sink.pending) != 0 || len(sink.flushing) != 0 || len(sink.broken) != 0 || len(sink.deletePending) != 0 {
-		t.Fatalf("R11-P2-1 violation: leaked sink maps after reentrant Delete: nextSeq=%d delivered=%d maxAcc=%d pending=%d flushing=%d broken=%d delPend=%d",
-			len(sink.nextSeq), len(sink.deliveredSeq), len(sink.maxAcceptedSeq), len(sink.pending), len(sink.flushing), len(sink.broken), len(sink.deletePending))
-	}
-}
-
-// TestR12_P1_1_OrderedSinkFrameLimitAndOversizedToolMetadata reproduces Round 12 P1-1 on Kimi:
-//  1. Exact 16777216-byte wire line (including '\n') passes; 16777217-byte non-content frame fails closed.
-//  2. Oversized 16 MiB+ tool name delivered via Web tool_call item is bounded cleanly with zero gaps.
-func TestR12_P1_1_OrderedSinkFrameLimitAndOversizedToolMetadata(t *testing.T) {
-	t.Run("exact_16777216_vs_16777217_newline_accounting", func(t *testing.T) {
-		makeAct := func(streamID string, seq, titleLen int) proxysdk.TurnNotificationParams {
-			return proxysdk.TurnNotificationParams{
-				SessionID: "s-1", StreamID: streamID, TurnID: "t-1", SourceTurnID: "t-1",
-				EventID: "e-1", Sequence: seq, EmittedAt: "2026-12-13T00:00:00Z",
-				Data: proxysdk.ActivityUpdatedData{
-					ActivityID: "a-1", Kind: "tool", Title: strings.Repeat("x", titleLen), Status: "running",
-					Presentation: proxysdk.ActivityPresentation{Type: "tool", Data: map[string]any{}},
-				},
-			}
-		}
-		baseRaw, err := proxysdk.MarshalCompactJSON(struct {
-			JSONRPC string `json:"jsonrpc"`
-			Method  string `json:"method"`
-			Params  any    `json:"params"`
-		}{JSONRPC: proxysdk.JSONRPCVersion, Method: proxysdk.NotifyActivityUpdated, Params: makeAct("st-exact", 1, 0)})
-		if err != nil {
-			t.Fatalf("MarshalCompactJSON: %v", err)
-		}
-		exactTitleLen := proxysdk.MaxNDJSONLineBytes - 1 - len(baseRaw)
-
-		var gotOK []int
-		sinkOK := newOrderedStreamSink(func(_ string, params any) {
-			gotOK = append(gotOK, params.(proxysdk.TurnNotificationParams).Sequence)
-		})
-		sinkOK.Emit(proxysdk.NotifyActivityUpdated, makeAct("st-exact", 1, exactTitleLen))
-		sinkOK.Emit(proxysdk.NotifyActivityUpdated, makeAct("st-exact", 2, 1))
-		if !slices.Equal(gotOK, []int{1, 2}) {
-			t.Fatalf("R12-P1-1: Kimi exact 16777216-byte frame failed: got=%v", gotOK)
-		}
-
-		var gotOver []int
-		sinkOver := newOrderedStreamSink(func(_ string, params any) {
-			switch p := params.(type) {
-			case proxysdk.TurnNotificationParams:
-				gotOver = append(gotOver, p.Sequence)
-			case proxysdk.SessionNotificationParams:
-				gotOver = append(gotOver, p.Sequence)
-			}
-		})
-		sinkOver.Emit(proxysdk.NotifyActivityUpdated, makeAct("st-over1", 1, exactTitleLen+1))
-		sinkOver.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over1", Sequence: 2})
-		if len(gotOver) != 0 {
-			t.Fatalf("R12-P1-1 violation: Kimi 16777217-byte frame emitted or skipped to seq 2: got=%v", gotOver)
-		}
-		sinkOver.mu.Lock()
-		broken := sinkOver.broken["st-over1"]
-		nextSeq := sinkOver.nextSeq["st-over1"]
-		sinkOver.mu.Unlock()
-		if !broken || nextSeq != 1 {
-			t.Fatalf("R12-P1-1 violation: expected broken=true nextSeq=1, got broken=%v nextSeq=%d", broken, nextSeq)
-		}
-	})
+// TestR12_P1_1_OversizedToolMetadata reproduces Round 12 P1-1 on Kimi: an oversized 16 MiB+ tool
+// name delivered via Web tool_call item is bounded cleanly with zero gaps. The exact limit of a
+// line is tested in package eventorder.
+func TestR12_P1_1_OversizedToolMetadata(t *testing.T) {
 
 	t.Run("oversized_tool_name_bounded_without_seq_gap", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -7047,75 +6929,6 @@ func TestR12_P1_3_DivergentTerminalOrSnapshotContentFailsTurnClosed(t *testing.T
 	}
 }
 
-// TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished reproduces Round 12 P2-1 on Kimi.
-func TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished(t *testing.T) {
-	entered1 := make(chan struct{})
-	release1 := make(chan struct{})
-	var mu sync.Mutex
-	var saw []int
-
-	sink := newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		if sq == 1 {
-			close(entered1)
-			<-release1
-			panic("simulated dest panic on seq 1")
-		}
-		mu.Lock()
-		saw = append(saw, sq)
-		mu.Unlock()
-	})
-
-	emit1Done := make(chan struct{})
-	go func() {
-		defer close(emit1Done)
-		defer func() { _ = recover() }()
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 1})
-	}()
-	<-entered1
-	sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 2})
-
-	waitPubDone := make(chan struct{})
-	go func() {
-		defer close(waitPubDone)
-		sink.WaitPublished("st-p21")
-	}()
-	waitDrainDone := make(chan struct{})
-	go func() {
-		defer close(waitDrainDone)
-		sink.WaitDrained("st-p21")
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	close(release1)
-	<-emit1Done
-
-	select {
-	case <-waitPubDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Kimi WaitPublished stranded after recovered destination panic")
-	}
-	select {
-	case <-waitDrainDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Kimi WaitDrained stranded after recovered destination panic")
-	}
-
-	sink.mu.Lock()
-	delSeq := sink.deliveredSeq["st-p21"]
-	broken := sink.broken["st-p21"]
-	flushing := sink.flushing["st-p21"]
-	pendLen := len(sink.pending["st-p21"])
-	sink.mu.Unlock()
-	mu.Lock()
-	gotSaw := append([]int(nil), saw...)
-	mu.Unlock()
-	if delSeq != 0 || !broken || flushing || pendLen != 0 || len(gotSaw) != 0 {
-		t.Fatalf("R12-P2-1 violation: Kimi expected deliveredSeq=0 broken=true flushing=false pending=0 saw=[], got del=%d broken=%v flushing=%v pending=%d saw=%v",
-			delSeq, broken, flushing, pendLen, gotSaw)
-	}
-}
-
 // TestR13_P1_1_AggregateTodoPlanU2028OverflowBounded reproduces Round 13 P1-1 on Kimi Web:
 // A todo item with 512 steps each containing 5,461 copies of U+2028 (\u2028 = 6 JSON bytes)
 // MUST be budgeted strictly below 16 MiB so the sink never breaks and turn.completed delivers cleanly.
@@ -7302,7 +7115,7 @@ func TestR13_P1_2_OversizedInteractionFieldsBoundedAndReversible(t *testing.T) {
 
 	t.Run("acp_u2028_option_name", func(t *testing.T) {
 		reqCh := make(chan proxysdk.InteractionRequestedData, 1)
-		sink := newOrderedStreamSink(func(method string, params any) {
+		sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 			raw, merr := proxysdk.MarshalCompactJSON(struct {
 				JSONRPC string `json:"jsonrpc"`
 				Method  string `json:"method"`
@@ -7389,7 +7202,7 @@ func TestR13_P1_3_DisjointACPToolActivityIDsNeverCollide(t *testing.T) {
 		running  []string
 		finished []string
 	)
-	sink := newOrderedStreamSink(func(method string, params any) {
+	sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 		if method != proxysdk.NotifyActivityUpdated {
 			return
 		}
@@ -7738,7 +7551,7 @@ func TestR13_P1_6_ACPToolPresentationIncludesCanonicalName(t *testing.T) {
 		mu   sync.Mutex
 		acts []proxysdk.ActivityUpdatedData
 	)
-	sink := newOrderedStreamSink(func(method string, params any) {
+	sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 		if method != proxysdk.NotifyActivityUpdated {
 			return
 		}
@@ -8006,7 +7819,7 @@ func TestR14_P1_2_NativeInteractionIDCannotAliasWireID(t *testing.T) {
 func TestR14_P1_3_ACPInteractionCompactsLosslesslyAndFailsClosed(t *testing.T) {
 	t.Run("300_options_preserves_reject_once", func(t *testing.T) {
 		reqCh := make(chan proxysdk.InteractionRequestedData, 1)
-		sink := newOrderedStreamSink(func(method string, params any) {
+		sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 			raw, merr := proxysdk.MarshalCompactJSON(struct {
 				JSONRPC string `json:"jsonrpc"`
 				Method  string `json:"method"`
@@ -8105,7 +7918,7 @@ func TestR14_P1_3_ACPInteractionCompactsLosslesslyAndFailsClosed(t *testing.T) {
 			methods []string
 			seqs    []int
 		)
-		sink := newOrderedStreamSink(func(method string, params any) {
+		sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 			mu.Lock()
 			defer mu.Unlock()
 			methods = append(methods, method)

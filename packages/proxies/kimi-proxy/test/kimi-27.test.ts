@@ -1,6 +1,7 @@
 /** Unit coverage for the Kimi Code 2.7 specific pieces of the Proxy. */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { KimiConversationBinding } from '../src/runtime/conversation-binding.js';
@@ -9,7 +10,7 @@ import { conversationTurnError, isKimiAuthCode } from '../src/runtime/conversati
 import { KimiConversationSettlement } from '../src/runtime/conversation-settlement.js';
 import { bindKimiCodeHome, kimiChildEnvironment, resolveKimiCodeHome } from '../src/runtime/home.js';
 import { parseReadyLine } from '../src/runtime/server-supervisor.js';
-import { assertSupportedKimiVersion, parseKimiVersion } from '../src/runtime/versions.js';
+import { assertSupportedKimiVersion, MANAGED_KIMI_VERSION, parseKimiVersion } from '../src/runtime/versions.js';
 import { normalizeKimiError } from '../src/core/service.js';
 import { KimiApiError } from '../src/runtime/rest-client.js';
 
@@ -24,6 +25,14 @@ test('GIAN_AGENT_HOME wins over the bridged KIMI_CODE_HOME, then KIMI_CODE_HOME,
   assert.equal(child.KIMI_CODE_HOME, '/agent');
   assert.equal(child.KIMI_CODE_NO_AUTO_UPDATE, '1');
   assert.equal(child.PATH, '/bin');
+});
+
+test('the managed Kimi version matches the manifest and retains the previous baseline', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../manifest.json', import.meta.url), 'utf8'));
+  assert.deepEqual(manifest.runtime.verifiedVersions, [MANAGED_KIMI_VERSION]);
+  assertSupportedKimiVersion(MANAGED_KIMI_VERSION);
+  assertSupportedKimiVersion('2.11.0');
+  assertSupportedKimiVersion('2.11.1');
 });
 
 test('only reviewed 2.7 releases are supported', () => {

@@ -24,11 +24,11 @@ export function usesCliCapabilitySurface(executor: Executor): executor is 'claud
   return legacyExecutorFeatures(executor)?.cliCapabilitySurface === true;
 }
 
-/** Kimi, Grok and DSH expose opaque native config options instead of the
+/** Native agents expose opaque config options instead of the
  * Gian ApprovalMode segmented control, so the product renders their catalog
  * options verbatim. Total for any runtime input: unknown ids answer false. */
-export function usesNativeExecutorConfig(executor: Executor): executor is 'kimi' | 'grok' | 'dsh' {
-  return legacyExecutorFeatures(executor)?.nativeExecutorConfig === true;
+export function usesNativeExecutorConfig(executor: Executor): executor is 'kimi' | 'grok' | 'dsh' | 'io.minimax.code' | 'works.earendil.pi' {
+  return executor === 'works.earendil.pi' || executor === 'io.minimax.code' || legacyExecutorFeatures(executor)?.nativeExecutorConfig === true;
 }
 
 /** How a catalog expresses its mode vocabulary. */
@@ -359,6 +359,9 @@ export interface Session {
    *  Read/unread changes do NOT bump `updated_at` — they must not reorder the
    *  list. */
   unread: 0 | 1;
+  /** The first thing that came in since the owner last read it; null once it
+   *  is read. An older Host doesn't say. */
+  first_unread_event_id?: string | null;
   /** Later (0.7 Messages): when the owner set this Done conversation aside
    *  (ISO-8601), or null. Only a Done conversation can be in Later; leaving
    *  Done (it runs again, needs the owner, or fails) takes it out Host-side.
@@ -536,16 +539,19 @@ export type Accent =
 
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
 
-/** Chat (transcript/composer) font family. 'system' is the built-in sans
- *  stack; the other ids map to the bundled Google fonts. */
-export type ChatFontFamily = 'system' | 'manrope' | 'serif' | 'mono';
+/** Chat (transcript/composer) font family. 'system' is what every install has
+ *  that never chose one: the app's own font, Lato. 'macos' is the font of
+ *  macOS (v0.8.4); the other ids map to the bundled fonts. */
+export type ChatFontFamily = 'system' | 'macos' | 'manrope' | 'serif' | 'mono';
 
-/** Chat text is 17.5px by default: the 14px base at Remote Web's 1.25 scale. */
-export const DEFAULT_CHAT_FONT_SIZE = 17.5;
+/** Chat text is 15px by default, on a line of 22.5px (v0.8.5). */
+export const DEFAULT_CHAT_FONT_SIZE = 15;
 /** Base px of chat text at scale 1; `chat_font_size / CHAT_FONT_BASE_PX` is the chat scale. */
 export const CHAT_FONT_BASE_PX = 14;
 /** The default before 0.7.0, written out explicitly in every older settings.json. */
 export const LEGACY_DEFAULT_CHAT_FONT_SIZE = 14;
+/** The default from 0.7.0 to 0.8.4, written out in the settings the same way. */
+export const PREVIOUS_DEFAULT_CHAT_FONT_SIZE = 17.5;
 export const MIN_CHAT_FONT_SIZE = 12;
 export const MAX_CHAT_FONT_SIZE = 20;
 
@@ -555,10 +561,11 @@ export function isChatFontSize(value: unknown): value is number {
     && value >= MIN_CHAT_FONT_SIZE && value <= MAX_CHAT_FONT_SIZE;
 }
 
-/** CSS stacks behind each chat font choice. Mirrors the tokens.css font
+/** CSS stacks behind each chat font choice. Mirrors the app's font
  *  variables; 'system' is the default sans stack. */
 export const CHAT_FONT_FAMILY_STACKS: Readonly<Record<ChatFontFamily, string>> = {
-  system: '-apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif',
+  system: '"Lato", -apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif',
+  macos: '-apple-system, BlinkMacSystemFont, "SF Pro Text", ui-sans-serif, system-ui, sans-serif',
   manrope: '"Manrope", ui-sans-serif, system-ui, sans-serif',
   serif: '"Instrument Serif", ui-serif, Georgia, serif',
   mono: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',

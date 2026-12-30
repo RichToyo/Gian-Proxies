@@ -6,8 +6,8 @@ source export, not a copy of private Git history.
 
 ## Contents
 
-- Six independently versioned shipping Proxies: Claude, Codex, Kimi,
-  Grok, DSH and Antigravity.
+- Nine independently versioned shipping Proxies: Claude, Codex, Kimi,
+  Grok, DSH, Antigravity, ZCode, MiniMax Code and Pi.
 - Release versions come from each Proxy package on GianDev main. Export does
   not assign a repository-wide version or automatically bump Proxy versions.
 - DSH Proxy includes its exact Bridge rather than relying on an App-bundled copy.
@@ -25,7 +25,7 @@ by `pnpm build` builds the standalone product. No Provider credentials are neede
 
 `release-selection.json` explicitly selects the Proxies to build, qualify and
 publish, plus the signed base Catalog repository and tag. The current pin is
-`RichToyo/Gian-Proxies` at the signed `catalog-v1.91.0` base.
+`RichToyo/Gian-Proxies` at the signed `catalog-v1.95.0` base.
 Publication stays on `RichToyo/Gian-Proxies`. The base is verified against the
 existing pinned key; its artifact URLs, digests and certificate stay as signed.
 Unselected Proxies retain their complete immutable executable and certificate
@@ -36,7 +36,10 @@ has complete Catalog source, and matches actual PASS-qualified artifacts and
 shipping metadata. A failed or NOT_RUN qualification cannot admit an addition.
 Update the selection in GianDev before exporting source.
 
-The selection covers all six active Proxies. Read each source Manifest for its
+The Catalog 96 selection upgrades six Proxies to 0.8.2 and restores ZCode
+at 0.8.2 after its historical 0.5.1 release. MiniMax Code (release ID
+`minimax`, Runtime ID `minimax-code`)
+and Pi are first releases at 0.1.0. Read each source Manifest for its
 managed Runtime target. A source target is not a published combination.
 
 1. Dispatch **Qualify Proxy Artifacts** on main. The hosted macOS ARM64 workflow

@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "grok",
-  "currentVersion": "0.8.0",
+  "currentVersion": "0.8.1",
   "entries": [
+    {
+      "version": "0.8.1",
+      "firstPublishedAt": "2026-12-24T07:34:42Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-grok-v0.8.1",
+          "publishedAt": "2026-12-24T07:34:42Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.1/gian-proxy-grok-0.8.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "5e760d017ea0ce270fb1cba055c39393b39d1d9284ecc7d8b334286482fa07aa",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.1/gian-proxy-grok-0.8.1-darwin-arm64.tar.gz",
+            "sha256": "3a55fed9ffcc24dcfe1cc3d5bee3187f946a33cdbfd327271c7bd35565f779a1",
+            "size": 1538284
+          },
+          "runtimeDeclaration": {
+            "id": "grok",
+            "versions": [
+              "1.0.116"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Proxy 0.8.1 ships Grok CLI 1.0.116 as the original raw binary. Real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-grok-v0.8.1",
+            "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-grok-v0.8.1/gian-proxy-grok-0.8.1-darwin-arm64.tar.gz.manifest.json"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.8.0",
       "firstPublishedAt": "2026-12-19T09:39:28Z",

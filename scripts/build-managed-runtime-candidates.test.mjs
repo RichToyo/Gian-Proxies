@@ -17,9 +17,15 @@ import { assertZcodeSourceBinding, validateZcodeRuntimeSource, zcodeRuntimeSourc
 import { verifyZcodeRuntimeProtocol } from './verify-zcode-runtime-protocol.mjs';
 import { applyZcodeIntegrationEdits, integrateZcodeEntrypoint } from './zcode-runtime-integration.mjs';
 
-test('managed Runtime candidates pin exact official Claude, Codex, Kimi, and Grok assets', () => {
+test('managed Runtime candidates pin exact official Pi, Claude, Codex, Kimi, and Grok assets', () => {
   assert.equal(validateRuntimeCandidateDefinitions(), true);
-  assert.deepEqual(Object.keys(upstreamRuntimeCandidates), ['claude', 'codex', 'kimi', 'grok']);
+  assert.deepEqual(Object.keys(upstreamRuntimeCandidates), ['pi', 'claude', 'codex', 'kimi', 'grok']);
+  assert.equal(upstreamRuntimeCandidates.pi.url, 'https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-darwin-arm64.tar.gz');
+  assert.equal(upstreamRuntimeCandidates.pi.entryRelativePath, 'pi/pi');
+  assert.equal(upstreamRuntimeCandidates.pi.format, 'tar.gz');
+  assert.equal(upstreamRuntimeCandidates.pi.publish, true);
+  assert.match(upstreamRuntimeCandidates.pi.repacked.sha256, /^[a-f0-9]{64}$/);
+  assert.notEqual(upstreamRuntimeCandidates.pi.repacked.sha256, upstreamRuntimeCandidates.pi.sha256);
   assert.equal(upstreamRuntimeCandidates.claude.format, 'raw');
   assert.equal(upstreamRuntimeCandidates.claude.publish, true);
   assert.match(upstreamRuntimeCandidates.claude.url, /^https:\/\/downloads\.claude\.ai\//);
@@ -30,10 +36,12 @@ test('managed Runtime candidates pin exact official Claude, Codex, Kimi, and Gro
   assert.equal(upstreamRuntimeCandidates.kimi.publish, true);
   assert.equal(upstreamRuntimeCandidates.grok.format, 'raw');
   assert.equal(upstreamRuntimeCandidates.grok.entryRelativePath, 'bin/grok');
-  assert.equal(upstreamRuntimeCandidates.grok.version, '1.0.116');
+  assert.equal(upstreamRuntimeCandidates.grok.version, '1.0.122');
   assert.equal(upstreamRuntimeCandidates.grok.publish, true);
-  assert.match(upstreamRuntimeCandidates.grok.url, /^https:\/\/x\.ai\/cli\/grok-1\.0\.116-macos-aarch64$/);
-  assert.match(upstreamRuntimeCandidates.kimi.url, /^https:\/\/github\.com\/MoonshotAI\/kimi-code\/releases\/download\//);
+  assert.match(upstreamRuntimeCandidates.grok.url, /^https:\/\/x\.ai\/cli\/grok-1\.0\.122-macos-aarch64$/);
+  const { kimi } = upstreamRuntimeCandidates;
+  assert.equal(kimi.url,
+    `https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%40${kimi.version}/kimi-code-darwin-arm64.tar.gz`);
 });
 
 test('Dev pins raw upstream bytes or the published strict USTAR product, never the source tarball', () => {
@@ -44,7 +52,13 @@ test('Dev pins raw upstream bytes or the published strict USTAR product, never t
   for (const [id, candidate] of Object.entries(upstreamRuntimeCandidates)) {
     const directory = id === 'claude' ? 'cc-proxy' : `${id}-proxy`;
     const manifest = JSON.parse(readFileSync(new URL(`packages/proxies/${directory}/manifest.json`, root), 'utf8'));
-    const coordinate = coordinates.find(item => item.pluginId === id);
+    const coordinate = coordinates.find(item => item.pluginId === manifest.id);
+    if (id === 'pi') {
+      assert.equal(manifest.id, 'works.earendil.pi');
+      assert.deepEqual(manifest.runtime.verifiedVersions, [candidate.version]);
+      assert.equal(coordinate, undefined, 'No Dev distribution before publication');
+      continue;
+    }
     assert.ok(coordinate, id);
     assert.equal(manifest.id, id);
     assert.deepEqual(manifest.runtime.verifiedVersions, [candidate.version], id);
@@ -72,9 +86,9 @@ test('DeepSeek Harness Runtime has a complete exact npm lock', async () => {
     'utf8',
   ));
   assert.equal(lock.lockfileVersion, 3);
-  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.3.0-rc.4');
+  assert.equal(lock.packages[''].dependencies['@deepseek-ai/dsh'], '0.3.0-rc.5');
   for (const name of ['dsh', 'dsh-mcp-client', 'dsh-office-kit', 'dsh-tool-document', 'dsh-tool-registry-ptc']) {
-    assert.equal(lock.packages[`node_modules/@deepseek-ai/${name}`].version, '0.3.0-rc.4', name);
+    assert.equal(lock.packages[`node_modules/@deepseek-ai/${name}`].version, '0.3.0-rc.5', name);
   }
   assert.equal(lock.packages['node_modules/@modelcontextprotocol/client'].version, '2.3.1');
   assert.equal(lock.packages['node_modules/fflate'].version, '0.8.3');
@@ -87,6 +101,18 @@ test('DeepSeek Harness Runtime has a complete exact npm lock', async () => {
     assert.match(candidate.resolved, /^https:\/\/registry\.npmjs\.org\//, path);
     assert.match(candidate.integrity, /^sha512-/, path);
   }
+});
+
+test('MiniMax ships the official direct CLI with its locked native SQLite dependency', async () => {
+  const lock = JSON.parse(await readFile(new URL('../runtimes/minimax-code/package-lock.json', import.meta.url)));
+  assert.deepEqual(lock.packages[''].dependencies, { '@minimax-ai/code': '0.9.4' });
+  assert.equal(lock.packages['node_modules/@minimax-ai/code'].version, '0.9.4');
+  assert.equal(lock.packages['node_modules/better-sqlite3'].version, '12.11.1');
+  assert.ok(Object.values(lock.packages).slice(1).every(pkg => pkg.integrity?.startsWith('sha512-')));
+  const metadata = proxyReleaseMetadata('minimax');
+  assert.equal(metadata.pluginId, 'io.minimax.code');
+  assert.equal(metadata.processScope, 'session');
+  assert.deepEqual(metadata.runtime.verifiedVersions, ['0.9.4']);
 });
 
 test('ZCode source lock binds CLI, immutable Git revision, toolchain and dependencies', () => {
@@ -127,13 +153,25 @@ test('ZCode qualification reports a redacted stderr tail when the probe exits ea
   );
 });
 
+test('ZCode startup diagnostics mask the value after the authorization scheme', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'zcode-protocol-auth-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const entry = join(root, 'zcode.cjs');
+  await writeFile(entry, "console.error('startup failed Authorization: Bearer fixture-only');\nprocess.exit(7);\n");
+  await assert.rejects(verifyZcodeRuntimeProtocol(entry, root, root), error => {
+    assert.match(error.message, /code 7, signal none; stderr: startup failed \[redacted\]/);
+    assert.doesNotMatch(error.message, /fixture-only/);
+    return true;
+  });
+});
+
 test('ZCode qualification rejects an upstream catalog method removal despite a valid version', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'zcode-protocol-check-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const entry = join(root, 'zcode.cjs');
   const fixture = (reply, history = { result: { sessions: [] } }) => `
     const readline = require('node:readline');
-    if (process.argv.includes('--version')) { console.log('0.16.9'); process.exit(0); }
+    if (process.argv.includes('--version')) { console.log('${zcodeRuntimeSource.cliVersion}'); process.exit(0); }
     const input = readline.createInterface({ input: process.stdin });
     input.on('line', line => {
       const request = JSON.parse(line);
@@ -216,5 +254,5 @@ test('explicit Runtime selection excludes unrelated builds and rejects ambiguous
   for (const selection of [[], ['kimi', 'kimi'], ['unknown'], [undefined]]) {
     assert.throws(() => selectRuntimeProviders(selection), /provider selection/);
   }
-  assert.deepEqual(selectRuntimeProviders(), ['claude', 'codex', 'kimi', 'grok', 'dsh', 'antigravity']);
+  assert.deepEqual(selectRuntimeProviders(), ['pi', 'claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode', 'antigravity', 'minimax']);
 });

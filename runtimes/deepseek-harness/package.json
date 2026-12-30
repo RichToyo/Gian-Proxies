@@ -1,11 +1,11 @@
 {
   "name": "@gian/runtime-deepseek-harness",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "private": true,
   "description": "Locked npm dependency graph used to assemble Gian's managed DeepSeek Harness Runtime",
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh": "0.3.0-rc.4"
+    "@deepseek-ai/dsh": "0.3.0-rc.5"
   },
   "overrides": {
     "undici": "8.12.2",

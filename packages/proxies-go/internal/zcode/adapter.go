@@ -298,11 +298,6 @@ func (a *ZcodeAdapter) HandleInnerRuntimeFailure(failure InnerRuntimeFailure) {
 	}
 }
 
-// HandleInnerRuntimeExit terminalizes open turns and quarantines sessions on unexpected exit.
-func (a *ZcodeAdapter) HandleInnerRuntimeExit(code *int, signal *string) {
-	a.HandleInnerRuntimeExitForGeneration(0, code, signal)
-}
-
 // HandleInnerRuntimeExitForGeneration fences exit handling to the exited transport
 // generation so a delayed exit callback from a retired generation cannot disrupt a resumed one.
 func (a *ZcodeAdapter) HandleInnerRuntimeExitForGeneration(gen uint64, code *int, signal *string) {
@@ -763,7 +758,7 @@ func (a *ZcodeAdapter) initialize(params map[string]any) (any, error) {
 			Version: PluginVersion,
 		},
 		Process:      proxysdk.ProcessDescriptor{Scope: proxysdk.ProcessScopeShared},
-		Capabilities: CapabilitiesFor(a.opts.InteractionEnabled, selected),
+		Capabilities: proxysdk.WithToolProfile(CapabilitiesFor(a.opts.InteractionEnabled, selected), proxysdk.BestEffort),
 	}, nil
 }
 
@@ -958,6 +953,10 @@ func withExistingRouteExpectation(ctx context.Context, streamID, nativeSessionID
 }
 
 func (a *ZcodeAdapter) sessionCreate(ctx context.Context, params map[string]any, extensions json.RawMessage) (any, error) {
+	profile, err := proxysdk.ParseToolProfile(params)
+	if err != nil {
+		return nil, err
+	}
 	sessionID, err := requireStringField(params, "sessionId")
 	if err != nil {
 		return nil, err
@@ -986,6 +985,7 @@ func (a *ZcodeAdapter) sessionCreate(ctx context.Context, params map[string]any,
 	fp := FingerprintTurn(map[string]any{
 		"cwd":     cwd,
 		"native":  nativeID,
+		"replay":  wantHistory,
 		"hostMcp": HostMCPFingerprint(mcpServers),
 	}, cfg)
 
@@ -1010,6 +1010,9 @@ func (a *ZcodeAdapter) sessionCreate(ctx context.Context, params map[string]any,
 		}
 	}
 
+	if existing != nil && existing.ToolProfile != profile {
+		return nil, &ServiceError{DomainCode: string(proxysdk.DomainConflict), Message: "Cannot change the session toolProfile."}
+	}
 	if existing != nil {
 		a.mu.Lock()
 		knownFp, hasFp := a.createFingerprints[sessionID]
@@ -1119,10 +1122,11 @@ func (a *ZcodeAdapter) sessionCreate(ctx context.Context, params map[string]any,
 		a.runtimeHostMCP[createdNativeID] = HostMCPFingerprint(mcpServers)
 		a.mu.Unlock()
 
-		rec, err = a.registry.BeginAttach(sessionID, createdNativeID, rk)
+		rec, err = a.registry.beginAttach(sessionID, createdNativeID, rk, profile)
 		if err != nil {
 			return nil, err
 		}
+
 		a.registry.SetHostMCPServers(sessionID, mcpServers)
 		rec.HostMCPServers = mcpServers
 		if err := a.adoptNativeSession(ctx, rec, createdNativeID, false); err != nil {
@@ -1249,12 +1253,9 @@ func (a *ZcodeAdapter) adoptNativeSession(ctx context.Context, rec *SessionRecor
 	if err := a.attachProjector(ctx, rec); err != nil {
 		return err
 	}
+	// History is opt-in and belongs to the replay stream only.
+	rec.ReplayHistory = wantHistory
 	a.registry.MarkOwned(rec)
-	// Do not project unsolicited live history notifications on attach/resume:
-	// Host calls session.replay (validated by ReplayPageValidator) after attach,
-	// whereas emitting turn.started / input.recorded on the live stream violates
-	// HostProtocolValidator before turn.start is accepted.
-	_ = wantHistory
 	return nil
 }
 
@@ -1314,6 +1315,7 @@ func (a *ZcodeAdapter) snapshot(rec *SessionRecord) proxysdk.Session {
 		createdAt = updatedAt
 	}
 	return proxysdk.Session{
+		ToolProfile:   rec.ToolProfile,
 		ID:            rec.SessionID,
 		NativeSession: &proxysdk.NativeSessionID{ID: rec.NativeSessionID},
 		StreamID:      rec.StreamID,
@@ -1534,7 +1536,11 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 		}
 	}
 
-	if approval, ok := cfg["approval_mode"].(string); ok && approval != "" && approval != confirmed.Mode {
+	approval, _ := cfg["approval_mode"].(string)
+	if rec.ToolProfile == proxysdk.HostOnly {
+		approval = "plan"
+	}
+	if approval != "" && approval != confirmed.Mode {
 		_, err := a.transport.Request(ctx, "session/setMode", map[string]any{
 			"sessionId": rec.NativeSessionID,
 			"mode":      approval,
@@ -1686,6 +1692,13 @@ func (a *ZcodeAdapter) turnStart(ctx context.Context, params map[string]any) (an
 	}
 	if observed == "duplicate" {
 		return proxysdk.AcceptedTurnResult{Accepted: true, TurnID: turnID}, nil
+	}
+	// The Host can dispatch the next queue entry as soon as it reads
+	// turn.failed, before the exit callback evicts this route. Reject
+	// before binding the new turn so recovery reuses its reservation.
+	if rec.State == StateQuarantined || a.transport.IsProcessDead() {
+		a.turns.Forget(sessionID, streamID, turnID)
+		return nil, staleRuntime()
 	}
 	if rec.ActiveTurnID != "" {
 		a.turns.Forget(sessionID, streamID, turnID)
@@ -1939,6 +1952,25 @@ func (a *ZcodeAdapter) handlePermissionReverseRequest(params map[string]any, tra
 				Message: "interaction/requestPermission has no relayable Gian turn.",
 			},
 		}
+	}
+	if rec := a.registry.ByNativeSession(nativeSessionID); rec != nil && rec.ToolProfile == proxysdk.HostOnly {
+		decision := "deny"
+		active := proj.ActiveNativeTurnID()
+		name := strField(params, "toolName")
+		for _, server := range rec.HostMCPServers {
+			if proxysdk.HostMCPName(name, strField(server, "name")) && rec.State == StateRunningOwned && active != "" && active == strField(params, "turnId") {
+				opts, _ := params["options"].([]any)
+				for _, raw := range opts {
+					opt, _ := raw.(map[string]any)
+					resp, _ := opt["response"].(map[string]any)
+					if opt["kind"] == "allow_once" && resp["decision"] == "allow" {
+						decision = "allow"
+						break
+					}
+				}
+			}
+		}
+		return ReverseAnswer{Result: map[string]any{"decision": decision}}
 	}
 	entry := proj.HandlePermissionRequest(params, func(e *PendingInteractionEntry) {
 		a.deferInteraction(e, nativeSessionID, proj, transportID)
@@ -2286,11 +2318,16 @@ func matchForkAnchor(rows []map[string]any, anchorType, sourceTurnID string) (ma
 		if tid == "" {
 			continue
 		}
-		if anchorType == "turn" && tid != sourceTurnID {
+		if turnState[tid] != "completedSuccess" || strField(row, "entityId") == "" {
 			continue
 		}
-		if turnState[tid] != "completedSuccess" {
-			continue
+		if anchorType == "turn" {
+			// v4 groups rows by the user message. A bubble identifies the
+			// assistant entity, while older projections may carry both IDs.
+			if sourceTurnID == "" || (sourceTurnID != tid && sourceTurnID != strField(row, "turnId") && sourceTurnID != strField(row, "entityId")) {
+				continue
+			}
+			return row, sourceTurnID
 		}
 		return row, tid
 	}
@@ -2342,6 +2379,9 @@ func (a *ZcodeAdapter) sessionFork(ctx context.Context, params map[string]any, e
 	source, err := a.registry.RequireStream(sourceSessionID, sourceStreamID)
 	if err != nil {
 		return nil, err
+	}
+	if source.ToolProfile == proxysdk.HostOnly {
+		return nil, proxysdk.ErrCapabilityNotSupported("Cannot branch host_only sessions.")
 	}
 	if source.ActiveTurnID != "" {
 		return nil, &ServiceError{DomainCode: string(proxysdk.DomainSessionBusy), Message: "Refusing to fork while a turn is active."}
@@ -2435,6 +2475,10 @@ func (a *ZcodeAdapter) sessionFork(ctx context.Context, params map[string]any, e
 			a.mu.Lock()
 			if m := a.nativeToGianTurns[sourceSessionID]; m != nil {
 				originTurnID = m[target.nativeTurnID]
+				if originTurnID == "" && m[target.entityID] != "" {
+					originTurnID = m[target.entityID]
+					target.nativeTurnID = target.entityID
+				}
 			}
 			a.mu.Unlock()
 		}
@@ -2503,12 +2547,6 @@ func (a *ZcodeAdapter) CleanupOrphanedAttachment(sessionID, streamID string) {
 	a.cleanupOrphanedAttachment(sessionID, streamID, true)
 }
 
-// CleanupOrphanedAttachmentNoPersist detaches an unpublished attachment in
-// memory only without overwriting sessions.json on disk.
-func (a *ZcodeAdapter) CleanupOrphanedAttachmentNoPersist(sessionID, streamID string) {
-	a.cleanupOrphanedAttachment(sessionID, streamID, false)
-}
-
 func (a *ZcodeAdapter) cleanupOrphanedAttachment(sessionID, streamID string, persist bool) {
 	if sessionID == "" || streamID == "" {
 		return
@@ -2549,22 +2587,6 @@ func (a *ZcodeAdapter) cleanupOrphanedAttachment(sessionID, streamID string, per
 	a.clearInterruptWatchdog(sessionID)
 	a.turns.ForgetStream(sessionID, streamID)
 	a.responses.ForgetStream(sessionID, streamID)
-}
-
-// CleanupQuarantinedByNative removes a lingering quarantined entry reloaded
-// from disk if it matches (sessionID, nativeSessionID).
-func (a *ZcodeAdapter) CleanupQuarantinedByNative(sessionID, nativeSessionID string) {
-	rec := a.registry.DetachQuarantinedByNative(sessionID, nativeSessionID)
-	if rec == nil {
-		return
-	}
-	a.mu.Lock()
-	if a.registry.Get(sessionID) == nil {
-		delete(a.createFingerprints, sessionID)
-		delete(a.forkRecords, sessionID)
-		delete(a.nativeToGianTurns, sessionID)
-	}
-	a.mu.Unlock()
 }
 
 func (a *ZcodeAdapter) sessionNativeList(ctx context.Context, params map[string]any) (any, error) {
@@ -2653,6 +2675,9 @@ func (a *ZcodeAdapter) sessionReplay(ctx context.Context, params map[string]any)
 	rec, err := a.registry.RequireStream(sessionID, streamID)
 	if err != nil {
 		return nil, err
+	}
+	if !rec.ReplayHistory {
+		return map[string]any{"replayStreamId": "replay:zcode:" + streamID + ":empty", "events": []any{}, "nextCursor": nil}, nil
 	}
 	limit := 200
 	if n, ok := asInt(params["limit"]); ok && n > 0 {

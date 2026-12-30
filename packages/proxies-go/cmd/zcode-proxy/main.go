@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -34,13 +33,13 @@ func main() {
 		return
 	}
 
+	if pid := os.Getenv(proxysdk.PluginIDEnv); pid != "" && pid != zcode.PluginID {
+		fmt.Fprintf(os.Stderr, "[zcode-proxy] expected plugin id %s.\n", zcode.PluginID)
+		os.Exit(1)
+	}
 	if proxysdk.IsRuntimeBootstrap(os.Getenv) {
-		pluginID := os.Getenv(proxysdk.PluginIDEnv)
-		if pluginID == "" {
-			pluginID = zcode.PluginID
-		}
 		err := proxysdk.ServeRuntimeBootstrap(context.Background(), proxysdk.RuntimeBootstrapConfig{
-			PluginID:      pluginID,
+			PluginID:      zcode.PluginID,
 			PluginName:    zcode.PluginName,
 			PluginVersion: zcode.PluginVersion,
 			ProcessScope:  proxysdk.ProcessScopeShared,
@@ -64,20 +63,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "[zcode-proxy] zcode-proxy requires GIAN_RUNTIME_BIN pointing at the managed ZCode CLI entry.")
 		os.Exit(1)
 	}
-	if pid := os.Getenv(proxysdk.PluginIDEnv); pid != "" && pid != zcode.PluginID {
-		fmt.Fprintf(os.Stderr, "[zcode-proxy] zcode-proxy expects plugin id %s, received %s.\n", zcode.PluginID, pid)
+	if issue := zcode.RuntimeLayoutIssue(runtimeBin, zcode.CertifiedSource.CLIVersion); issue != nil {
+		fmt.Fprintln(os.Stderr, "[zcode-proxy:runtime]", issue.Message)
 		os.Exit(1)
-	}
-
-	absBin, err := filepath.Abs(runtimeBin)
-	if err == nil {
-		if zcode.LocateBuiltinProviderConfig(absBin) == "" {
-			cands := zcode.BuiltinProviderConfigCandidates(absBin)
-			fmt.Fprintf(os.Stderr,
-				"[zcode-proxy:runtime] builtin provider config not found (checked %s, %s); reinstall the complete certified ZCode CLI Runtime package.\n",
-				cands[0], cands[1],
-			)
-		}
 	}
 
 	dataDir := os.Getenv(proxysdk.PluginDataDirEnv)
@@ -94,6 +82,8 @@ func main() {
 	}
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:             "zcode-proxy",
 		ErrorMapper:     zcode.ErrorMapper,
 		InstallSignals:  true,

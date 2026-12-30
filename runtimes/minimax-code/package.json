@@ -1,0 +1,8 @@
+{
+  "name": "gian-runtime-minimax-code",
+  "version": "0.9.4",
+  "private": true,
+  "dependencies": {
+    "@minimax-ai/code": "0.9.4"
+  }
+}

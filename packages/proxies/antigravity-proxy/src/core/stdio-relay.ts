@@ -180,6 +180,7 @@ export async function createGianStdioRelay(
     const handshake = setTimeout(() => socket.destroy(), 3000);
     socket.once('close', () => clearTimeout(handshake));
     let ready = false;
+    let initialized: Promise<string | null> | undefined;
     const fragments: Buffer[] = [];
     let length = 0;
     function line(bytes: Buffer) {
@@ -215,6 +216,9 @@ export async function createGianStdioRelay(
         socket.write(data);
       };
       const forward = async () => {
+        // Independent HTTP connections can overtake the stdio handshake.
+        // Wait for its acknowledgement without serializing subsequent tool calls.
+        if (initialized) await initialized;
         if (policy && input.method === 'tools/call') {
           const tool = aliases.get(input.params?.name);
           const native = input.params?._meta?.['antigravity.google/conversation_id'];
@@ -227,7 +231,11 @@ export async function createGianStdioRelay(
           throw new Error('Unsupported Gian MCP method.');
         return post(destination, bytes, id, httpSignal());
       };
-      void forward()
+      const pending = forward();
+      if (input.method === 'notifications/initialized' && id === undefined) {
+        initialized = pending;
+      }
+      void pending
         .then((reply) => {
           send(listing && reply ? remember(reply, fresh) : reply);
         }, () => {

@@ -51,14 +51,20 @@ export async function stageZcodeCredentialKeyring(checkout, agentDir) {
   }
 }
 
+// The lock identifies the reference builder. Compatible Node 24 builds
+// must use the same native module ABI and target platform.
+export function checkZcodeBuilder(platform, { node, modules }) {
+  if (platform !== source.platform || node.split('.')[0] !== source.nodeVersion.split('.')[0]
+    || modules !== '137') {
+    throw new Error(`ZCode build requires ${source.platform} with Node 24 (ABI 137).`);
+  }
+}
+
 /** Build only on the selected hosted release runner. Installation on a user's
  * machine downloads the resulting archive; it never clones or runs pnpm. */
 export async function stageZcodeRuntime(workDir, releaseBaseUrl) {
   validateZcodeRuntimeSource();
-  if (`${process.platform}-${process.arch}` !== source.platform
-    || process.versions.node !== source.nodeVersion) {
-    throw new Error(`ZCode build requires ${source.platform} with Node ${source.nodeVersion}.`);
-  }
+  checkZcodeBuilder(`${process.platform}-${process.arch}`, process.versions);
   const checkout = join(workDir, 'zcode-source');
   await mkdir(checkout, { recursive: false, mode: 0o700 });
   const env = { ...process.env, ELECTRON_SKIP_BINARY_DOWNLOAD: '1', CI: 'true' };
@@ -118,7 +124,10 @@ export async function stageZcodeRuntime(workDir, releaseBaseUrl) {
   for (const name of ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md']) {
     await cp(join(checkout, name), join(runtimeRoot, 'zcode', name));
   }
-  // Preserve the exact source/toolchain identity inside the downloadable tree.
+  // Keep the pinned source binding unchanged and record the actual builder separately.
+  await writeFile(join(runtimeRoot, 'zcode/gian-builder.json'), JSON.stringify({
+    nodeVersion: process.versions.node, modules: process.versions.modules, pnpmVersion: source.pnpmVersion,
+  }) + '\n');
   await writeFile(join(runtimeRoot, 'zcode/gian-source.json'), `${JSON.stringify(source, null, 2)}\n`);
   await writeFile(join(runtimeRoot, 'zcode/gian-integration.json'), `${JSON.stringify(integration, null, 2)}\n`);
   await writeFile(join(runtimeRoot, 'zcode/GIAN-INTEGRATION.md'),

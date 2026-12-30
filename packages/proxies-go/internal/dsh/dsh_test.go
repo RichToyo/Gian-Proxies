@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -139,6 +140,7 @@ func TestHelperProcess(t *testing.T) {
 					"reasoning": map[string]any{
 						"defaultEffort": "medium",
 						"efforts": []map[string]any{
+							{"id": "off", "label": "Off"},
 							{"id": "low", "label": "Low"},
 							{"id": "medium", "label": "Medium"},
 							{"id": "high", "label": "High"},
@@ -156,6 +158,7 @@ func TestHelperProcess(t *testing.T) {
 				"model":    "deepseek-flash",
 			},
 			"permissionPresets": []map[string]any{
+				{"id": "read-only", "label": "Read only", "approvalPolicy": "ask"},
 				{"id": "workspace-write", "label": "Workspace Write", "approvalPolicy": "ask"},
 				{"id": "full-access", "label": "Full Access", "approvalPolicy": "never"},
 			},
@@ -215,6 +218,7 @@ func TestHelperProcess(t *testing.T) {
 			reply(req.ID, catalogPayload())
 
 		case "session.create":
+			profiletest.Record("create", req.Params)
 			mu.Lock()
 			sid, _ := req.Params["sessionId"].(string)
 			ws, _ := req.Params["workspace"].(map[string]any)
@@ -254,6 +258,7 @@ func TestHelperProcess(t *testing.T) {
 			reply(req.ID, map[string]any{"session": map[string]any{"nativeId": st.nativeID, "cwd": st.cwd}})
 
 		case "turn.start":
+			profiletest.Record("turn", req.Params)
 			sid, _ := req.Params["sessionId"].(string)
 			mu.Lock()
 			st := sessions[sid]
@@ -296,7 +301,7 @@ func TestHelperProcess(t *testing.T) {
 					"sessionId":     sid,
 					"interactionId": st.pendingInter,
 					"kind":          "approval",
-					"title":         "Approve bash",
+					"title":         fakeProfileTitle(turn),
 					"description":   "Run unit tests",
 					"turn":          turn,
 					"inputs":        []any{},
@@ -403,6 +408,7 @@ func TestHelperProcess(t *testing.T) {
 			}
 
 		case "interaction.respond":
+			profiletest.Record("answer", req.Params)
 			sid, _ := req.Params["sessionId"].(string)
 			iid, _ := req.Params["interactionId"].(string)
 			aid, _ := req.Params["actionId"].(string)
@@ -591,8 +597,9 @@ func startTestBridge(t *testing.T, mode string) *BridgeClient {
 		Command: exe,
 		Args:    []string{"-test.run=^TestHelperProcess$", "--"},
 		Env: map[string]string{
-			"GO_WANT_FAKE_DSH": "1",
-			"DSH_FAKE_MODE":    mode,
+			"GO_WANT_FAKE_DSH":    "1",
+			"DSH_FAKE_MODE":       mode,
+			profiletest.RecordEnv: os.Getenv(profiletest.RecordEnv),
 		},
 		RequestTimeout: 5 * time.Second,
 		StartTimeout:   10 * time.Second,

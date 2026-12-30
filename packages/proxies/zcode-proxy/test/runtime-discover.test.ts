@@ -7,7 +7,7 @@
  * mirrored lookup paths and the probe readiness issue that must fail fast
  * instead of the opaque exit-1 loop. */
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +25,7 @@ import {
 import {
   createGianStandaloneRuntimeOptions,
   prepareGianProviderRuntimeEnv,
+  serializeModelCatalog,
   shouldSkipOfficialLogin,
 } from '../src/runtime/model-catalog.js';
 import { planRuntimeInstallation } from '../src/runtime/install.js';
@@ -187,6 +188,66 @@ test('probe accepts OPENAI_API_KEY, ZCODE_PERSONAL_PROVIDER_CONFIG_FILE, and ZCO
       restore();
     }
   });
+});
+
+function providerHome(t: TestContext) {
+  const HOME = mkdtempSync(join(tmpdir(), 'zc-provider-'));
+  t.after(() => rmSync(HOME, { recursive: true, force: true }));
+  const dir = join(HOME, '.zcode', 'v2');
+  mkdirSync(dir, { recursive: true });
+  return { env: { HOME }, path: join(dir, 'provider_config.json'), credentials: join(dir, 'credentials.json') };
+}
+
+test('empty provider rules preserve official login and the signed-in model catalog', async t => {
+  const { env, path, credentials } = providerHome(t);
+  const selection = { providerId: 'bigmodel', modelId: 'GLM-5.3' };
+  writeFileSync(path, JSON.stringify({ config: {
+    providerConfigRules: { providerRules: [] }, defaultModelSelection: selection,
+  } }));
+  writeFileSync(credentials, JSON.stringify({ zcodejwttoken: 'fixture-token' }));
+  assert.equal(shouldSkipOfficialLogin(env), false);
+  const { standalone } = createGianStandaloneRuntimeOptions(env);
+  assert.equal(standalone.credentialStore, undefined);
+
+  // Simulate the CLI's default file store and a registry gated on its token.
+  const store = standalone.credentialStore ?? {
+    load: async (key: string) => JSON.parse(readFileSync(credentials, 'utf8'))[key],
+  };
+  const token = await store.load('zcodejwttoken');
+  const catalog = serializeModelCatalog({ providers: [{
+    providerId: selection.providerId,
+    models: [{ modelId: selection.modelId, config: {
+      enabled: token === 'fixture-token',
+      properties: { contextWindow: 200000, inputFormat: { supportsImage: true, supportsPdf: false, supportsVideo: false } },
+      optionSpecs: { reasoningLevel: { values: [] }, maxOutputTokens: { max: 4096 } },
+    } }],
+  }] });
+  assert.deepEqual(catalog.models.map(model => model.ref), [selection]);
+  const prepared = prepareGianProviderRuntimeEnv({ ...env, OPENAI_API_KEY: 'sk-test' });
+  assert.ok(prepared.ZCODE_PERSONAL_PROVIDER_CONFIG_FILE);
+});
+
+test('one custom provider rule bypasses official login and preserves the config', t => {
+  const { env, path } = providerHome(t);
+  writeFileSync(path, JSON.stringify({ config: {
+    providerConfigRules: { providerRules: [{ providerId: 'custom' }] },
+  } }));
+  assert.equal(shouldSkipOfficialLogin(env), true);
+  const keyed = { ...env, OPENAI_API_KEY: 'sk-test' };
+  assert.equal(prepareGianProviderRuntimeEnv(keyed), keyed);
+});
+
+test('missing provider config allows official login', t => {
+  const { env } = providerHome(t);
+  assert.equal(shouldSkipOfficialLogin(env), false);
+});
+
+test('corrupt provider config retains the official login bypass', t => {
+  const { env, path } = providerHome(t);
+  writeFileSync(path, '{');
+  assert.equal(shouldSkipOfficialLogin(env), true);
+  const keyed = { ...env, OPENAI_API_KEY: 'sk-test' };
+  assert.equal(prepareGianProviderRuntimeEnv(keyed), keyed);
 });
 
 test('standalone provider helpers skip official login and synthesize ephemeral OpenAI config', async () => {

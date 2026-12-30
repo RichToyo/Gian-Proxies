@@ -247,6 +247,49 @@ func mustJSON(v any) []byte {
 	return b
 }
 
+func TestStopFencesAdmittedStartup(t *testing.T) {
+	c := NewClient(ClientOptions{BinaryPath: os.Args[0], Args: []string{"-test.run=^TestHelperProcess$"}, Env: []string{"GO_WANT_FAKE_ACP=1"}})
+	defer c.Stop()
+	// Pause EnsureStarted immediately after it reserves startup and unlocks.
+	c.starting = make(chan struct{})
+	defer close(c.starting)
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.startOnce(t.Context()); err == nil || c.Generation() != 0 {
+		t.Fatalf("startup published after Stop: generation=%d err=%v", c.Generation(), err)
+	}
+}
+
+func TestStderrTailDuringStart(t *testing.T) {
+	c := NewClient(ClientOptions{
+		BinaryPath: os.Args[0], Args: []string{"-test.run=^TestHelperProcess$"},
+		Env: append(os.Environ(), "GO_WANT_FAKE_ACP=1"),
+	})
+	defer c.Stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.StderrTail()
+	}()
+	_, err := c.EnsureStarted(t.Context())
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	pp := c.pipe
+	c.mu.Unlock()
+	if err := c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	for _, pipe := range []*os.File{pp.sp.Stdout.(*os.File), pp.sp.Stderr.(*os.File)} {
+		if _, err := pipe.Stat(); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("parent read descriptor still open after Stop: %v", err)
+		}
+	}
+}
+
 func TestACPClientLifecycleAndCallbacks(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

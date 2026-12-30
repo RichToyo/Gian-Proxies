@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/eventorder"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -203,7 +204,7 @@ func makeKimiModelSwitchLane(t *testing.T, scenario string) (*ACPLane, *acpSessi
 
 	doneCh := make(chan string, 16)
 	seqs := proxysdk.NewStreamSequencer()
-	sink := newOrderedStreamSink(func(method string, params any) {
+	sink := eventorder.NewOrderedStreamSink(func(method string, params any) {
 		if method == proxysdk.NotifyTurnCompleted {
 			raw, _ := json.Marshal(params)
 			doneCh <- string(raw)

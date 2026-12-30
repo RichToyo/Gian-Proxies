@@ -149,6 +149,9 @@ type ServerOptions struct {
 	Output           io.Writer
 	Stderr           io.Writer
 	CreateHandler    func(emit NotificationSink, emitImmediate NotificationSink) (Handler, error)
+
+	// Reject overlong NDJSON requests and resume at the next line boundary.
+	RecoverOversizedLines bool
 }
 
 type heldNotification struct {
@@ -564,8 +567,9 @@ func RunServer(ctx context.Context, opts ServerOptions) int {
 	}
 
 	type readEvent struct {
-		line string
-		err  error
+		line        string
+		err         error
+		recoverable bool
 	}
 	lineCh := make(chan readEvent, 16)
 	readerDone := make(chan struct{})
@@ -573,14 +577,17 @@ func RunServer(ctx context.Context, opts ServerOptions) int {
 		defer close(readerDone)
 		defer close(lineCh)
 		reader := NewFrameReader(in, maxBytes)
+		reader.recoverOversize = opts.RecoverOversizedLines
 		for {
 			line, rerr := reader.ReadLine()
+			wireErr, ok := rerr.(*WireRequestError)
+			recoverable := opts.RecoverOversizedLines && ok && !wireErr.Fatal
 			select {
-			case lineCh <- readEvent{line: line, err: rerr}:
+			case lineCh <- readEvent{line: line, err: rerr, recoverable: recoverable}:
 			case <-runCtx.Done():
 				return
 			}
-			if rerr != nil {
+			if rerr != nil && !recoverable {
 				return
 			}
 		}
@@ -620,6 +627,9 @@ readLoop:
 					break readLoop
 				}
 				_ = writer.WriteError(nil, ev.err)
+				if ev.recoverable {
+					continue
+				}
 				requestStop(1)
 				break readLoop
 			}

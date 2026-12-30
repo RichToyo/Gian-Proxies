@@ -301,7 +301,7 @@ export function isAttentionMessage(value: unknown): value is AttentionMessage {
   if (!isBoundedString(value.session_id, 1, 512)) return false;
   if (typeof value.timestamp !== 'number' || !Number.isFinite(value.timestamp)) return false;
   if (!isBoundedString(value.body, 1, 512)) return false;
-  if (!['turn-completed', 'approval', 'question', 'error'].includes(String(value.kind))) return false;
+  if (typeof value.kind !== 'string' || !['turn-completed', 'approval', 'question', 'error'].includes(value.kind)) return false;
   if (!isProxyPluginId(value.provider)) return false;
   if (!isSchedule(value.schedule)) return false;
   const hasEvent = value.event !== undefined;

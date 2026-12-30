@@ -284,6 +284,8 @@ type ZCodeTransport struct {
 
 	mu              sync.Mutex
 	generation      uint64
+	starting        bool
+	cancelStart     bool
 	proc            *proxysdk.SupervisedProcess
 	ioDone          chan struct{}
 	writeCh         chan *innerWriteReq
@@ -326,11 +328,18 @@ func (t *ZCodeTransport) RegisterReverseHandler(method string, fn ReverseHandler
 // Start spawns the ZCode app-server child process.
 func (t *ZCodeTransport) Start() error {
 	t.mu.Lock()
-	if t.proc != nil && !t.exited {
+	if t.starting || (t.proc != nil && !t.exited) {
 		t.mu.Unlock()
 		return fmt.Errorf("ZCode transport already started")
 	}
+	t.starting = true
+	t.cancelStart = false
 	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		t.starting = false
+		t.mu.Unlock()
+	}()
 
 	var launchArgs []string
 	if t.opts.LaunchMode == "legacy-cwd" {
@@ -395,6 +404,12 @@ func (t *ZCodeTransport) Start() error {
 	wstop := make(chan struct{})
 	ioDone := make(chan struct{})
 	t.mu.Lock()
+	if t.cancelStart {
+		t.mu.Unlock()
+		_ = sp.Stop(defaultTransportStopGrace)
+		sp.CloseOutput()
+		return fmt.Errorf("ZCode transport stopped during startup")
+	}
 	t.generation++
 	t.proc = sp
 	t.ioDone = ioDone
@@ -450,6 +465,7 @@ func (t *ZCodeTransport) Start() error {
 			ioWg.Done()
 		}()
 		t.readStdout(sp, sp.Stdout)
+		_ = sp.Stop(defaultTransportStopGrace)
 	}()
 	go func() {
 		defer func() {
@@ -478,7 +494,7 @@ func (t *ZCodeTransport) Start() error {
 // reverse handlers and callbacks.
 func (t *ZCodeTransport) Restart() error {
 	t.mu.Lock()
-	if t.proc != nil && !t.exited {
+	if t.starting || (t.proc != nil && !t.exited) {
 		t.mu.Unlock()
 		return fmt.Errorf("ZCode transport is still running")
 	}
@@ -549,6 +565,7 @@ func (t *ZCodeTransport) StderrTail() string {
 // parent-owned pipe descriptors are deterministically closed.
 func (t *ZCodeTransport) Stop() error {
 	t.mu.Lock()
+	t.cancelStart = true
 	sp := t.proc
 	ioDone := t.ioDone
 	if t.writerStop != nil {
@@ -678,10 +695,6 @@ func (t *ZCodeTransport) readStdout(sp *proxysdk.SupervisedProcess, r io.Reader)
 		}
 		t.handleEnvelopeWithRaw(record, []byte(trimmed))
 	}
-}
-
-func (t *ZCodeTransport) handleEnvelope(record map[string]any) {
-	t.handleEnvelopeWithRaw(record, nil)
 }
 
 func (t *ZCodeTransport) handleEnvelopeWithRaw(record map[string]any, rawLine []byte) {
@@ -924,7 +937,7 @@ func (t *ZCodeTransport) writeEnvelopeCtx(ctx context.Context, env map[string]an
 	wstop := t.writerStop
 	t.mu.Unlock()
 	if sp == nil || exited || sp.Stdin == nil || wch == nil {
-		return &InnerError{Code: proxysdk.CodeInternalError, Message: "app-server stdin is closed."}
+		return staleRuntime()
 	}
 	frame, err := proxysdk.MarshalCompactJSON(env)
 	if err != nil {
@@ -950,7 +963,7 @@ func (t *ZCodeTransport) writeEnvelopeCtx(ctx context.Context, env map[string]an
 	select {
 	case wch <- req:
 	case <-wstop:
-		return &InnerError{Code: proxysdk.CodeInternalError, Message: "app-server stdin is closed."}
+		return staleRuntime()
 	case <-timer.C:
 		return &InnerError{Code: proxysdk.CodeInternalError, Message: "app-server stdin write timed out."}
 	case <-ctx.Done():
@@ -958,6 +971,9 @@ func (t *ZCodeTransport) writeEnvelopeCtx(ctx context.Context, env map[string]an
 	}
 	select {
 	case werr := <-done:
+		if errors.Is(werr, syscall.EPIPE) || errors.Is(werr, os.ErrClosed) || errors.Is(werr, io.ErrClosedPipe) {
+			return staleRuntime()
+		}
 		if werr != nil {
 			return &InnerError{Code: proxysdk.CodeInternalError, Message: werr.Error()}
 		}
@@ -990,6 +1006,10 @@ func (t *ZCodeTransport) RespondToServer(serverRequestID string, result any, err
 	return t.writeEnvelope(map[string]any{"id": serverRequestID, "result": result})
 }
 
+func staleRuntime() error {
+	return &ServiceError{DomainCode: string(proxysdk.DomainSessionStale), Message: "ZCode app-server has exited. Reconnect the session."}
+}
+
 // Request sends one ZCode Protocol v1 request (omitting "jsonrpc") and awaits its reply.
 func (t *ZCodeTransport) Request(ctx context.Context, method string, params map[string]any, timeout time.Duration) (any, error) {
 	if timeout <= 0 {
@@ -1002,7 +1022,13 @@ func (t *ZCodeTransport) Request(ctx context.Context, method string, params map[
 	t.mu.Lock()
 	if t.exited || t.proc == nil {
 		t.mu.Unlock()
-		return nil, &InnerError{Code: proxysdk.CodeInternalError, Message: "app-server has exited."}
+		return nil, staleRuntime()
+	}
+	select {
+	case <-t.proc.Done():
+		t.mu.Unlock()
+		return nil, staleRuntime()
+	default:
 	}
 	t.nextID++
 	id := fmt.Sprintf("g%d", t.nextID)
@@ -1022,6 +1048,11 @@ func (t *ZCodeTransport) Request(ctx context.Context, method string, params map[
 
 	select {
 	case rep := <-p.ch:
+		// A completed write may already have delivered a prompt. Never
+		// retry an ambiguous send. Settings can safely be reapplied.
+		if rep.err != nil && (method == "session/setMode" || method == "session/setModel") && t.IsProcessDead() {
+			return nil, staleRuntime()
+		}
 		return rep.result, rep.err
 	case <-timer.C:
 		t.mu.Lock()

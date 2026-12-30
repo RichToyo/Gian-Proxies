@@ -43,6 +43,8 @@ func main() {
 	binPath := claude.ResolveBinary(parsedArgs, os.Getenv)
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:            "cc-proxy",
 		InstallSignals: true,
 		BarrierMethods: map[string]bool{

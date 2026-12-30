@@ -48,6 +48,7 @@ func readPrintInit(ctx context.Context, spec proxysdk.ProcessSpec) (string, stri
 	go func() {
 		buf, _ := io.ReadAll(io.LimitReader(sp.Stderr, 8192))
 		diagnosticCh <- strings.ToLower(string(buf))
+		_, _ = io.Copy(io.Discard, sp.Stderr)
 	}()
 	go func() {
 		reader := proxysdk.NewFrameReader(sp.Stdout, 1024*1024)

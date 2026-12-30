@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 import { assertZcodeSourceBinding } from './zcode-runtime-source.mjs';
 import { verifyZcodeRuntimeProtocol } from './verify-zcode-runtime-protocol.mjs';
 import { proxyDefinitions } from './build-proxy-artifacts.mjs';
+import { upstreamRuntimeCandidates } from './build-managed-runtime-candidates.mjs';
+import { proxyReleaseMetadata } from './proxy-release-metadata.mjs';
 
 const execFileAsync = promisify(execFile);
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,10 +78,25 @@ export async function verifyManagedRuntimeCandidates(directory = join(rootDir, '
   try {
     for (const candidate of manifest.candidates) {
       const assetPath = join(candidateDir, candidate.asset.name);
+      if (candidate.provider === 'minimax' && (candidate.version !== '0.9.4' || candidate.format !== 'tar.gz'
+        || candidate.entryRelativePath !== 'bin/mcode' || candidate.asset.name !== 'minimax.tar.gz')) {
+        throw new Error('Unexpected MiniMax Runtime coordinate.');
+      }
       const asset = await readFile(assetPath);
       const info = await stat(assetPath);
       if (digest(asset) !== candidate.asset.sha256 || info.size !== candidate.asset.size) {
         throw new Error(`${candidate.provider} Runtime asset differs from its manifest.`);
+      }
+      if (candidate.provider === 'pi') {
+        const pin = upstreamRuntimeCandidates.pi;
+        const name = `pi-${pin.version}-darwin-arm64.tar.gz`;
+        const url = `https://github.com/RichToyo/Gian-Proxies/releases/download/${proxyReleaseMetadata('pi').tag}/${name}`;
+        if (candidate.format !== pin.format || candidate.asset.publish !== true
+          || candidate.asset.name !== name || candidate.asset.url !== url
+          || candidate.asset.sha256 !== pin.repacked.sha256 || candidate.asset.size !== pin.repacked.size
+          || candidate.version !== pin.version || candidate.entryRelativePath !== pin.entryRelativePath) {
+          throw new Error('Pi Runtime does not match its standalone distribution.');
+        }
       }
       if (candidate.provider === 'codex' || candidate.provider === 'kimi') {
         const pin = devRuntimeCoordinates.find(item => item.pluginId === candidate.provider);
@@ -121,6 +138,25 @@ export async function verifyManagedRuntimeCandidates(directory = join(rootDir, '
       const home = join(tempRoot, `${candidate.provider}-home`);
       await mkdir(home, { recursive: true, mode: 0o700 });
       const proxyProbe = proxyProbeCoordinate(candidate, devRuntimeCoordinates);
+      if (candidate.provider === 'minimax') {
+        const cwd = resolve(dirname(entryPath), '..');
+        const env = { HOME: home, MINIMAX_DATA_DIR: join(home, '.minimax'), PATH: '/usr/bin:/bin' };
+        const options = { cwd, env, timeout: 20_000 };
+        const binding = await readFile(join(cwd, 'node_modules/better-sqlite3/build/Release/better_sqlite3.node'));
+        // This digest is also in the pinned CLI's trusted native prebuild list.
+        if (digest(binding) !== 'c6fac315df023cf5efec45a3511e6515c6b0f7461a4a284b1b7a79c7ef8febe7') {
+          throw new Error('MiniMax Runtime SQLite binding differs.');
+        }
+        await execFileAsync(join(cwd, 'bin/node'), ['-e', `
+          if (process.versions.modules !== '137' || process.arch !== 'arm64') process.exit(1);
+          const db = new (require('better-sqlite3'))(':memory:');
+          if (db.prepare('SELECT 1 AS n').get().n !== 1) process.exit(1);
+          db.close();
+        `], options);
+        const { stdout } = await execFileAsync(entryPath, ['--version'], options);
+        if (stdout.trim() !== candidate.version) throw new Error('MiniMax Runtime version differs.');
+        continue;
+      }
       if (proxyProbe) {
         const { definition } = proxyProbe;
         await verifyProxyRuntimeCandidate({ candidate, definition, entryPath, home });
@@ -135,6 +171,7 @@ export async function verifyManagedRuntimeCandidates(directory = join(rootDir, '
         env: {
           ...process.env,
           HOME: home,
+          ...(candidate.provider === 'pi' ? { PI_CODING_AGENT_DIR: join(home, '.pi', 'agent') } : {}),
           CLAUDE_CONFIG_DIR: home,
           CODEX_HOME: home,
           KIMI_HOME: home,

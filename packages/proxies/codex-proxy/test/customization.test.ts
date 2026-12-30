@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 
 import {
   customizationListResultSchema,
@@ -20,7 +20,15 @@ import type {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Fixture trees and the fake CLI live in src/test (they are not compiled
 // into dist), so resolve them relative to the package root.
-const FIXTURES = join(__dirname, '..', '..', 'test', 'fixtures', 'customization-inventory');
+// Only the isolated test workspace should contain live instruction files.
+const FIXTURES = realpathSync(mkdtempSync(join(tmpdir(), 'gian-codex-inventory-')));
+after(() => rmSync(FIXTURES, { recursive: true, force: true }));
+cpSync(join(__dirname, '..', '..', 'test', 'fixtures', 'customization-inventory'), FIXTURES, { recursive: true });
+for (const path of readdirSync(FIXTURES, { recursive: true, encoding: 'utf8' })) {
+  if (path.endsWith('AGENTS.md.fixture')) {
+    renameSync(join(FIXTURES, path), join(FIXTURES, path.slice(0, -'.fixture'.length)));
+  }
+}
 const ISOLATED_HOME = join(FIXTURES, 'isolated-home');
 const FAKE_MCP_CLI = join(FIXTURES, 'fake-codex-mcp-cli.mjs');
 const WS = join(ISOLATED_HOME, 'ws');

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
@@ -373,11 +374,24 @@ type openActivity struct {
 type activeTurnState struct {
 	gianTurnID            string
 	nativeTurnID          string
+	assistantID           string
 	interruptAccepted     bool
 	foregroundExecutionID string
 	startedEmitted        bool
 	callUsage             TurnUsage
 	summaryUsage          *TurnUsage
+}
+
+// Some stream deltas precede even the first native turn ID. Do not bind a
+// fallback as the native ID: a later start or terminal must still match.
+func (t *activeTurnState) sourceID() string {
+	if t.assistantID != "" {
+		return t.assistantID
+	}
+	if t.nativeTurnID != "" {
+		return t.nativeTurnID
+	}
+	return t.gianTurnID
 }
 
 type queuedEmit struct {
@@ -507,13 +521,6 @@ func (p *SessionProjector) ActiveForegroundExecutionID() string {
 	return p.activeTurn.foregroundExecutionID
 }
 
-// ResolveInteraction removes an answered interaction from pending tracking.
-func (p *SessionProjector) ResolveInteraction(interactionID string) {
-	p.mu.Lock()
-	delete(p.pendingInteractions, interactionID)
-	p.mu.Unlock()
-}
-
 // TryResolveInteraction atomically claims and resolves interactionID ONLY if
 // the expected turn is still active, non-terminal, and interactionID has not
 // already been resolved by terminalization or another responder. If claimed, it
@@ -546,7 +553,7 @@ func (p *SessionProjector) TryResolveInteraction(
 			"streamId":     p.streamID,
 			"sequence":     p.services.NextSequence(),
 			"turnId":       expectedGianTurnID,
-			"sourceTurnId": nativeTurnID,
+			"sourceTurnId": p.activeTurn.sourceID(),
 			"emittedAt":    NowISO(),
 			"data": map[string]any{
 				"interactionId": interactionID,
@@ -741,13 +748,23 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 	var termOutcome *TerminalOutcome
 
 	if kind != "" {
-		out = p.handleStreamPayloadLocked(nativeEventID, kind, payload)
+		if !p.acceptsTurnLocked(envelopeTurnID) {
+			p.mu.Unlock()
+			return
+		}
+		if kind == "text_start" || kind == "text_delta" || kind == "text_end" {
+			if id := strField(payload, "assistantMessageId"); strings.HasPrefix(id, "msg_") {
+				p.activeTurn.assistantID = id
+			}
+		}
+		out = p.ensureTurnStartedLocked(nativeEventID)
+		out = append(out, p.handleStreamPayloadLocked(nativeEventID, kind, payload)...)
 		p.enqueueAndFlushLocked(out, nil)
 		return
 	}
 
 	if eventType == "turn.failed" || (payload["error"] != nil && strField(payload, "turnPhase") != "") {
-		if p.acceptsTerminalLocked(envelopeTurnID) {
+		if p.acceptsTurnLocked(envelopeTurnID) {
 			out = append(out, p.ensureTurnStartedLocked(nativeEventID)...)
 			errObj, _ := payload["error"].(map[string]any)
 			details := map[string]any{"nativeError": errObj}
@@ -763,7 +780,7 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 	}
 
 	if resultType, ok := payload["resultType"].(string); ok {
-		if p.acceptsTerminalLocked(envelopeTurnID) {
+		if p.acceptsTurnLocked(envelopeTurnID) {
 			out = append(out, p.ensureTurnStartedLocked(nativeEventID)...)
 			out = append(out, p.emitTerminalTextIfNeededLocked(payload["response"])...)
 			if summary := UsageFromNative(payload["usage"]); summary != nil && p.activeTurn != nil {
@@ -778,6 +795,11 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 	}
 
 	if _, hasStop := payload["stopReason"].(string); hasStop && payload["usage"] != nil {
+		if !p.acceptsTurnLocked(envelopeTurnID) {
+			p.mu.Unlock()
+			return
+		}
+		out = p.ensureTurnStartedLocked(nativeEventID)
 		out = append(out, p.emitTerminalTextIfNeededLocked(payload["content"])...)
 		out = append(out, p.handleMessageCompletedLocked(nativeEventID, payload)...)
 		p.enqueueAndFlushLocked(out, nil)
@@ -785,7 +807,10 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 	}
 
 	if eventType == "session.updated" {
-		out = p.handleSubagentFactLocked(nativeEventID, payload)
+		if strField(payload, "childSessionId") != "" && p.acceptsTurnLocked(envelopeTurnID) {
+			out = p.ensureTurnStartedLocked(nativeEventID)
+			out = append(out, p.handleSubagentFactLocked(nativeEventID, payload)...)
+		}
 		p.enqueueAndFlushLocked(out, nil)
 		return
 	}
@@ -794,7 +819,10 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 		return
 	}
 	if strings.HasPrefix(eventType, "turn.steer") {
-		out = p.handleSteerEventLocked(eventType, nativeEventID, payload)
+		if p.acceptsTurnLocked(envelopeTurnID) {
+			out = p.ensureTurnStartedLocked(nativeEventID)
+			out = append(out, p.handleSteerEventLocked(eventType, nativeEventID, payload)...)
+		}
 		p.enqueueAndFlushLocked(out, nil)
 		return
 	}
@@ -803,7 +831,12 @@ func (p *SessionProjector) handleSessionEvent(params map[string]any) {
 		return
 	}
 	if _, hasTN := payload["toolName"].(string); hasTN || strField(payload, "tool") != "" {
-		out = p.handleToolLifecycleLocked(nativeEventID, payload)
+		if !p.acceptsTurnLocked(envelopeTurnID) {
+			p.mu.Unlock()
+			return
+		}
+		out = p.ensureTurnStartedLocked(nativeEventID)
+		out = append(out, p.handleToolLifecycleLocked(nativeEventID, payload)...)
 		p.enqueueAndFlushLocked(out, nil)
 		return
 	}
@@ -834,7 +867,7 @@ func (p *SessionProjector) makeTurnEventLocked(method, sourceIdentity string, da
 			"streamId":     p.streamID,
 			"sequence":     p.services.NextSequence(),
 			"turnId":       p.activeTurn.gianTurnID,
-			"sourceTurnId": p.activeTurn.nativeTurnID,
+			"sourceTurnId": p.activeTurn.sourceID(),
 			"emittedAt":    NowISO(),
 			"data":         data,
 		},
@@ -994,7 +1027,7 @@ func (p *SessionProjector) handleToolLifecycleLocked(nativeEventID string, paylo
 		} else if payload["result"] != nil {
 			rawOut = payload["result"]
 		}
-		boundedOut, trunc := boundedValue(rawOut)
+		boundedOut, trunc := boundedValue(proxysdk.RedactToolValue(rawOut))
 		effName := toolName
 		if effName == "" && existing != nil {
 			effName = existing.toolName
@@ -1029,7 +1062,7 @@ func (p *SessionProjector) handleToolLifecycleLocked(nativeEventID string, paylo
 
 	var inputVal any
 	if payload["input"] != nil {
-		inputVal, _ = boundedValue(payload["input"])
+		inputVal, _ = boundedValue(proxysdk.RedactToolValue(payload["input"]))
 	} else if existing != nil {
 		inputVal = existing.input
 	}
@@ -1283,7 +1316,7 @@ func (p *SessionProjector) handleMessageCompletedLocked(nativeEventID string, pa
 	return nil
 }
 
-func (p *SessionProjector) acceptsTerminalLocked(envelopeTurnID string) bool {
+func (p *SessionProjector) acceptsTurnLocked(envelopeTurnID string) bool {
 	if p.activeTurn == nil || p.terminalSent {
 		return false
 	}
@@ -1301,11 +1334,8 @@ func (p *SessionProjector) ensureTurnStartedLocked(nativeEventID string) []Outer
 	if p.activeTurn == nil || p.activeTurn.startedEmitted {
 		return nil
 	}
-	if p.activeTurn.nativeTurnID == "" {
-		p.activeTurn.nativeTurnID = p.activeTurn.gianTurnID
-	}
 	p.activeTurn.startedEmitted = true
-	return []OuterNotification{p.buildTurnStartedLocked(p.activeTurn.gianTurnID, p.activeTurn.nativeTurnID, nativeEventID)}
+	return []OuterNotification{p.buildTurnStartedLocked(p.activeTurn.gianTurnID, p.activeTurn.sourceID(), nativeEventID)}
 }
 
 func (p *SessionProjector) buildTurnStartedLocked(gianTurnID, nativeTurnID, nativeEventID string) OuterNotification {
@@ -1372,6 +1402,9 @@ func (p *SessionProjector) finalizeTurnLocked(resultType string, nativeDetails m
 		return nil, nil
 	}
 	var out []OuterNotification
+	if p.activeTurn.nativeTurnID == "" {
+		p.activeTurn.nativeTurnID = p.activeTurn.gianTurnID
+	}
 	out = append(out, p.ensureTurnStartedLocked("")...)
 	p.terminalSent = true
 
@@ -1404,7 +1437,7 @@ func (p *SessionProjector) finalizeTurnLocked(resultType string, nativeDetails m
 				"streamId":     p.streamID,
 				"sequence":     p.services.NextSequence(),
 				"turnId":       p.activeTurn.gianTurnID,
-				"sourceTurnId": p.activeTurn.nativeTurnID,
+				"sourceTurnId": p.activeTurn.sourceID(),
 				"emittedAt":    NowISO(),
 				"data": map[string]any{
 					"interactionId": iid,
@@ -1492,20 +1525,23 @@ func (p *SessionProjector) finalizeTurnLocked(resultType string, nativeDetails m
 		return &TerminalOutcome{
 			Kind:         kind,
 			GianTurnID:   turn.gianTurnID,
-			NativeTurnID: turn.nativeTurnID,
+			NativeTurnID: turn.sourceID(),
 		}
 	}
 
 	emitCompleted := func(stopReason string) OuterNotification {
+		// Keep the transient execution ID for routing and late-event rejection.
+		// The Host persists the completed bubble's stable assistant entity ID.
+		sourceID := turn.sourceID()
 		return OuterNotification{
 			Method: proxysdk.NotifyTurnCompleted,
 			Params: map[string]any{
-				"eventId":      TerminalEventIDFor(p.services.NativeSessionID, turn.nativeTurnID, proxysdk.NotifyTurnCompleted),
+				"eventId":      TerminalEventIDFor(p.services.NativeSessionID, sourceID, proxysdk.NotifyTurnCompleted),
 				"sessionId":    p.services.GianSessionID,
 				"streamId":     p.streamID,
 				"sequence":     p.services.NextSequence(),
 				"turnId":       turn.gianTurnID,
-				"sourceTurnId": turn.nativeTurnID,
+				"sourceTurnId": sourceID,
 				"emittedAt":    NowISO(),
 				"data":         map[string]any{"stopReason": stopReason},
 			},
@@ -1555,12 +1591,12 @@ func (p *SessionProjector) finalizeTurnLocked(resultType string, nativeDetails m
 	out = append(out, OuterNotification{
 		Method: proxysdk.NotifyTurnFailed,
 		Params: map[string]any{
-			"eventId":      TerminalEventIDFor(p.services.NativeSessionID, turn.nativeTurnID, proxysdk.NotifyTurnFailed),
+			"eventId":      TerminalEventIDFor(p.services.NativeSessionID, turn.sourceID(), proxysdk.NotifyTurnFailed),
 			"sessionId":    p.services.GianSessionID,
 			"streamId":     p.streamID,
 			"sequence":     p.services.NextSequence(),
 			"turnId":       turn.gianTurnID,
-			"sourceTurnId": turn.nativeTurnID,
+			"sourceTurnId": turn.sourceID(),
 			"emittedAt":    NowISO(),
 			"data": map[string]any{
 				"error": map[string]any{
@@ -1674,7 +1710,8 @@ func (p *SessionProjector) handleOperationEvent(params map[string]any) {
 		}
 	case "tool-scheduled", "tool-started":
 		tcid := strField(params, "toolCallId")
-		if tcid != "" && p.openActivities[tcid] == nil {
+		if tcid != "" && p.openActivities[tcid] == nil && p.acceptsTurnLocked(turnID) {
+			out = append(out, p.ensureTurnStartedLocked(nativeEventID)...)
 			tname := strField(params, "toolName")
 			if tname == "" {
 				tname = "tool"
@@ -1705,6 +1742,7 @@ func (p *SessionProjector) handleOperationEvent(params map[string]any) {
 }
 
 func (p *SessionProjector) emitGenericActivityLocked(source, nativeEventID string, payload map[string]any) []OuterNotification {
+	out := p.ensureTurnStartedLocked(nativeEventID)
 	bv, trunc := boundedValue(payload)
 	src := nativeEventID
 	if src == "" {
@@ -1733,9 +1771,9 @@ func (p *SessionProjector) emitGenericActivityLocked(source, nativeEventID strin
 	}
 	if p.activeTurn != nil {
 		params["turnId"] = p.activeTurn.gianTurnID
-		params["sourceTurnId"] = p.activeTurn.nativeTurnID
+		params["sourceTurnId"] = p.activeTurn.sourceID()
 	}
-	return []OuterNotification{{Method: proxysdk.NotifyActivityUpdated, Params: params}}
+	return append(out, OuterNotification{Method: proxysdk.NotifyActivityUpdated, Params: params})
 }
 
 // HandlePermissionRequest translates `interaction/requestPermission` into a
@@ -1746,16 +1784,7 @@ func (p *SessionProjector) emitGenericActivityLocked(source, nativeEventID strin
 func (p *SessionProjector) HandlePermissionRequest(params map[string]any, beforeEmit func(*PendingInteractionEntry)) *PendingInteractionEntry {
 	p.mu.Lock()
 	turn := p.activeTurn
-	if turn == nil {
-		p.mu.Unlock()
-		return nil
-	}
-	if turn.nativeTurnID == "" {
-		if tid := strField(params, "turnId"); tid != "" {
-			turn.nativeTurnID = tid
-		}
-	}
-	if turn.nativeTurnID == "" {
+	if !p.acceptsTurnLocked(strField(params, "turnId")) || turn.nativeTurnID == "" {
 		p.mu.Unlock()
 		return nil
 	}
@@ -1824,8 +1853,19 @@ func (p *SessionProjector) HandlePermissionRequest(params map[string]any, before
 	}
 	ctxObj := map[string]any{"toolName": toolName}
 	if params["input"] != nil {
-		bi, _ := boundedValue(params["input"])
-		ctxObj["input"] = bi
+		safe := proxysdk.RedactSensitiveValue(params["input"])
+		input, _ := safe.(map[string]any)
+		if cmd := strField(input, "command"); cmd != "" {
+			input["command"] = commandPreview(proxysdk.RedactToolText(cmd))
+			ctxObj["command"] = input["command"]
+		}
+		for _, key := range []string{"filePath", "file_path", "path"} {
+			if path := strField(input, key); path != "" && len(path) <= 4096 {
+				ctxObj["filePath"] = path
+				break
+			}
+		}
+		ctxObj["input"], _ = boundedValue(safe)
 	}
 	data := map[string]any{
 		"interactionId": interactionID,
@@ -1847,7 +1887,7 @@ func (p *SessionProjector) HandlePermissionRequest(params map[string]any, before
 			"streamId":     p.streamID,
 			"sequence":     p.services.NextSequence(),
 			"turnId":       turn.gianTurnID,
-			"sourceTurnId": turn.nativeTurnID,
+			"sourceTurnId": turn.sourceID(),
 			"emittedAt":    NowISO(),
 			"data":         data,
 		},
@@ -1892,16 +1932,7 @@ func (p *SessionProjector) HandlePermissionRequest(params map[string]any, before
 func (p *SessionProjector) HandleUserInputRequest(params map[string]any, beforeEmit func(*PendingInteractionEntry)) *PendingInteractionEntry {
 	p.mu.Lock()
 	turn := p.activeTurn
-	if turn == nil {
-		p.mu.Unlock()
-		return nil
-	}
-	if turn.nativeTurnID == "" {
-		if tid := strField(params, "turnId"); tid != "" {
-			turn.nativeTurnID = tid
-		}
-	}
-	if turn.nativeTurnID == "" {
+	if !p.acceptsTurnLocked(strField(params, "turnId")) || turn.nativeTurnID == "" {
 		p.mu.Unlock()
 		return nil
 	}
@@ -2054,7 +2085,7 @@ func (p *SessionProjector) HandleUserInputRequest(params map[string]any, beforeE
 			"streamId":     p.streamID,
 			"sequence":     p.services.NextSequence(),
 			"turnId":       turn.gianTurnID,
-			"sourceTurnId": turn.nativeTurnID,
+			"sourceTurnId": turn.sourceID(),
 			"emittedAt":    NowISO(),
 			"data":         data,
 		},
@@ -2305,6 +2336,30 @@ func readFeedbackValue(values map[string]any) string {
 	return ""
 }
 
+func hiddenReplayEntry(m map[string]any) bool {
+	semantics, _ := m["semantics"].(map[string]any)
+	return m["synthetic"] == true || m["visibility"] == "model-only" || semantics["uiVisibility"] == "hidden"
+}
+
+func visibleReplayMessage(msg map[string]any) map[string]any {
+	info, _ := msg["info"].(map[string]any)
+	if info == nil || hiddenReplayEntry(msg) || hiddenReplayEntry(info) {
+		return nil
+	}
+	parts, _ := msg["parts"].([]any)
+	visible := make([]any, 0, len(parts))
+	for _, raw := range parts {
+		part, _ := raw.(map[string]any)
+		if part != nil && !hiddenReplayEntry(part) {
+			visible = append(visible, part)
+		}
+	}
+	if len(parts) > 0 && len(visible) == 0 {
+		return nil
+	}
+	return map[string]any{"info": info, "parts": visible}
+}
+
 // BuildReplayEvents projects ZCode `session/messages` into canonical replay events.
 func BuildReplayEvents(gianSessionID, replayStreamID, nativeSessionID string, messages []any, usageMode string) []map[string]any {
 	type replayTurn struct {
@@ -2318,6 +2373,7 @@ func BuildReplayEvents(gianSessionID, replayStreamID, nativeSessionID string, me
 	userToTurn := make(map[string]*replayTurn)
 	for _, raw := range messages {
 		msg, _ := raw.(map[string]any)
+		msg = visibleReplayMessage(msg)
 		if msg == nil {
 			continue
 		}
@@ -2379,6 +2435,25 @@ func BuildReplayEvents(gianSessionID, replayStreamID, nativeSessionID string, me
 			}
 		}
 		sourceTurnID := turn.nativeTurnID
+		// Match the last visible assistant text entity chosen at live completion.
+		for _, a := range turn.assistants {
+			info, _ := a["info"].(map[string]any)
+			id := strField(info, "messageId")
+			if id == "" {
+				id = strField(info, "id")
+			}
+			if !strings.HasPrefix(id, "msg_") {
+				continue
+			}
+			parts, _ := a["parts"].([]any)
+			for _, part := range parts {
+				pm, _ := part.(map[string]any)
+				if pm["type"] == "text" {
+					sourceTurnID = id
+					break
+				}
+			}
+		}
 		var allMsgs []map[string]any
 		if turn.user != nil {
 			allMsgs = append(allMsgs, turn.user)
@@ -2509,10 +2584,10 @@ func BuildReplayEvents(gianSessionID, replayStreamID, nativeSessionID string, me
 					case "cancelled":
 						actStatus = "cancelled"
 					}
-					outVal, trunc := boundedValue(stateMap["output"])
+					outVal, trunc := boundedValue(proxysdk.RedactToolValue(stateMap["output"]))
 					presData := map[string]any{"name": toolName, "output": outVal}
 					if stateMap["input"] != nil {
-						inVal, _ := boundedValue(stateMap["input"])
+						inVal, _ := boundedValue(proxysdk.RedactToolValue(stateMap["input"]))
 						presData["input"] = inVal
 					}
 					actData := map[string]any{
@@ -2634,4 +2709,30 @@ func nonNegInt64(v any) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+func unsafeDisplayRune(r rune) bool {
+	return unicode.Is(unicode.Cf, r) || (unicode.IsControl(r) && r != '\n' && r != '\t') || r == 0x2028 || r == 0x2029
+}
+
+// Bound the redacted display, keeping each rune and escape intact. Count
+// omitted bytes in the redacted command, before control characters expand.
+func commandPreview(command string) string {
+	const limit = 4096
+	var b strings.Builder
+	cut, kept := 0, 0
+	for i, r := range command {
+		if b.Len() <= limit-40 {
+			cut, kept = i, b.Len()
+		}
+		if unsafeDisplayRune(r) {
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		} else {
+			b.WriteRune(r)
+		}
+		if b.Len() > limit {
+			return b.String()[:kept] + fmt.Sprintf(" ... [%d bytes omitted]", len(command)-cut)
+		}
+	}
+	return b.String()
 }

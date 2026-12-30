@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/RichToyo/gian-proxies-go/internal/customscan"
+	"github.com/RichToyo/gian-proxies-go/internal/eventorder"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -96,6 +97,8 @@ func hasPendingClaudeInteractionLocked(turn *activeTurn) bool {
 }
 
 type claudeSession struct {
+	toolProfile       proxysdk.ToolProfile
+	reportedTools     *[]string
 	id                string
 	nativeSessionID   string
 	streamID          string
@@ -136,7 +139,7 @@ type claudeForkLedgerEntry struct {
 type Proxy struct {
 	opts        ProxyOptions
 	getenv      func(string) string
-	orderedSink *orderedStreamSink
+	orderedSink *eventorder.OrderedStreamSink
 	notifier    *proxysdk.Notifier
 	seqs        *proxysdk.StreamSequencer
 	sidechat    *proxysdk.OpaqueSidechatResumeStore
@@ -173,7 +176,7 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderedSink := newOrderedStreamSink(opts.Emit)
+	orderedSink := eventorder.NewOrderedStreamSink(opts.Emit)
 	return &Proxy{
 		opts:           opts,
 		getenv:         getenv,
@@ -378,7 +381,7 @@ func (p *Proxy) handleInitialize(raw json.RawMessage) (proxysdk.InitializeResult
 		Protocol:     proxysdk.ProtocolNegotiated{Name: proxysdk.ProtocolName, Version: ver},
 		Plugin:       proxysdk.PluginIdentity{ID: PluginID, Name: PluginName, Version: PluginVersion},
 		Process:      proxysdk.ProcessDescriptor{Scope: proxysdk.ProcessScopeSession},
-		Capabilities: caps,
+		Capabilities: proxysdk.WithToolProfile(caps, proxysdk.Strict),
 	}, nil
 }
 
@@ -693,8 +696,8 @@ func claudeContentFormat(kind string) string {
 
 func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireRequest) (proxysdk.SessionResult, error) {
 	var params proxysdk.SessionCreateParams
-	if err := json.Unmarshal(req.Params, &params); err != nil {
-		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid session.create params."}
+	if err := proxysdk.DecodeSessionCreate(req.Params, &params); err != nil {
+		return proxysdk.SessionResult{}, err
 	}
 	if params.SessionID == "" || params.Workspace.CWD == "" || len(params.Workspace.Roots) == 0 {
 		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "sessionId, workspace.cwd, and workspace.roots are required."}
@@ -704,6 +707,13 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 			return proxysdk.SessionResult{}, proxysdk.ErrConfigValueInvalid("gian.translation must be a boolean.")
 		}
 		return proxysdk.SessionResult{}, proxysdk.ErrConfigValueInvalid("Isolated gian.translation sessions are not supported by cc-proxy.")
+	}
+	if params.ToolProfile == proxysdk.HostOnly {
+		for _, path := range []string{"/Library/Application Support/ClaudeCode/managed-settings.json", "/etc/claude-code/managed-settings.json"} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				return proxysdk.SessionResult{}, proxysdk.ErrCapabilityNotSupported("Cannot guarantee host_only with managed Claude settings.")
+			}
+		}
 	}
 	mcpServers, err := parseHostServices(params.HostServices)
 	if err != nil {
@@ -740,6 +750,9 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 		"hostServices": params.HostServices,
 	})
 	fp := string(fpBytes)
+	if params.ToolProfile == proxysdk.HostOnly {
+		fp = "host_only:" + fp
+	}
 
 	p.mu.Lock()
 	if existing, ok := p.sessions[params.SessionID]; ok {
@@ -762,6 +775,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	sess := &claudeSession{
+		toolProfile:       params.ToolProfile,
 		id:                params.SessionID,
 		nativeSessionID:   nativeID,
 		streamID:          proxysdk.NewUUID(),
@@ -777,7 +791,9 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 	sess.proc = p.newStreamProcessFor(sess)
 	delete(p.closedAttaches, sess.id)
 	p.sessions[sess.id] = sess
-	p.attachNativeReplayLocked(sess, isResume && history == "replay")
+	if sess.toolProfile != proxysdk.HostOnly {
+		p.attachNativeReplayLocked(sess, isResume && history == "replay")
+	}
 	snap := p.serializeSessionLocked(sess)
 	p.mu.Unlock()
 	return proxysdk.SessionResult{Session: snap}, nil
@@ -1252,6 +1268,7 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 	if strings.TrimSpace(promptText) == "/clear" {
 		oldProc := s.proc
 		s.nativeSessionID = proxysdk.NewUUID()
+		s.reportedTools = nil
 		s.createdOnDisk = false
 		s.detectedModel = ""
 		s.finishedTurns = nil
@@ -1819,6 +1836,9 @@ func (p *Proxy) handleSessionFork(ctx context.Context, raw json.RawMessage) (pro
 		return proxysdk.SessionForkResult{}, err
 	}
 
+	if src.toolProfile == proxysdk.HostOnly {
+		return proxysdk.SessionForkResult{}, proxysdk.ErrCapabilityNotSupported("Cannot fork host_only sessions.")
+	}
 	forkFPBytes, _ := proxysdk.MarshalCompactJSON(map[string]any{
 		"sourceSessionId": params.SourceSessionID,
 		"sourceStreamId":  params.SourceStreamID,
@@ -1933,6 +1953,9 @@ func (p *Proxy) handleSidechatCreate(_ context.Context, raw json.RawMessage) (pr
 		return proxysdk.SidechatResult{}, err
 	}
 
+	if parent.toolProfile == proxysdk.HostOnly {
+		return proxysdk.SidechatResult{}, proxysdk.ErrCapabilityNotSupported("Cannot branch host_only sessions.")
+	}
 	p.mu.Lock()
 	if existing, ok := p.sessions[params.SidechatID]; ok {
 		if existing.isSidechat && existing.parentSessionID == params.ParentSessionID {
@@ -2039,6 +2062,10 @@ func (p *Proxy) handleSidechatResume(_ context.Context, raw json.RawMessage) (pr
 	var parentMCP []MCPServer
 	roots := []string{cwd}
 	if parent, ok := p.sessions[params.ParentSessionID]; ok && !parent.isSidechat {
+		if parent.toolProfile == proxysdk.HostOnly {
+			p.mu.Unlock()
+			return proxysdk.SidechatResult{}, proxysdk.ErrCapabilityNotSupported("Cannot branch host_only sessions.")
+		}
 		if parent.cwd != "" {
 			cwd = parent.cwd
 		}
@@ -2204,6 +2231,11 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 		OnUsage: func(usage proxysdk.UsageUpdatedData) {
 			p.onUsage(s, usage)
 		},
+		OnToolReport: func(tools *[]string) {
+			p.mu.Lock()
+			s.reportedTools = tools
+			p.mu.Unlock()
+		},
 		OnDetectedModel: func(modelID string) {
 			p.onDetectedModel(s, modelID)
 		},
@@ -2219,6 +2251,8 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 			}
 		},
 	})
+	sp.hostOnly = s.toolProfile == proxysdk.HostOnly
+	sp.hostServers = s.mcpServers
 	if len(p.opts.CustomArgs) > 0 {
 		sp.SetCustomArgs(p.opts.CustomArgs)
 	}
@@ -2395,16 +2429,16 @@ func claudeSegmentCID(baseID string, seg int) string {
 	if seg < 0 {
 		seg = 0
 	}
-	return fmt.Sprintf("cc:v2:%s|%d", encodeInjectiveIDPart(baseID), seg+1)
+	return fmt.Sprintf("cc:v2:%s|%d", eventorder.EncodeInjectiveIDPart(baseID), seg+1)
 }
 
 func (p *Proxy) onContentDelta(s *claudeSession, itemID, kind, delta string) {
 	if delta == "" {
 		return
 	}
-	chunks := splitContentForFrameBudget(delta, maxContentFrameJSONBytes)
+	chunks := eventorder.SplitContentForFrameBudget(delta, eventorder.MaxContentFrameJSONBytes)
 	for _, chunk := range chunks {
-		chunkJSON := jsonEncodedStringLen(chunk)
+		chunkJSON := eventorder.JsonEncodedStringLen(chunk)
 		var (
 			closeCID  string
 			closeText string
@@ -2427,7 +2461,7 @@ func (p *Proxy) onContentDelta(s *claudeSession, itemID, kind, delta string) {
 		cid := claudeSegmentCID(itemID, seg)
 		curJSON := turn.contentJSONLen[cid]
 		// P1-5: Rotate content block before accumulated content.completed would exceed frame budget.
-		if curJSON > 0 && curJSON+chunkJSON > maxContentFrameJSONBytes {
+		if curJSON > 0 && curJSON+chunkJSON > eventorder.MaxContentFrameJSONBytes {
 			closeCID = cid
 			closeText = turn.contentText[cid]
 			delete(turn.contentOpen, cid)
@@ -2471,11 +2505,12 @@ func (p *Proxy) onToolUse(s *claudeSession, callID, toolName string, input map[s
 		return
 	}
 	// R13-P1-3: Always encode tool call IDs into disjoint tagged namespaces.
-	wireCallID := encodeDisjointWireID("cc-tc", callID)
-	safeTool := boundWireStringJSON(toolName, maxWireLabelBytes)
+	wireCallID := eventorder.EncodeDisjointWireID("cc-tc", callID)
+	safeTool := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(toolName), eventorder.MaxWireLabelBytes)
 	if strings.TrimSpace(safeTool) == "" {
 		safeTool = "Tool"
 	}
+	safeInput := proxysdk.RedactToolValue(input)
 	p.mu.Lock()
 	turn := s.activeTurn
 	if turn == nil || turn.finished {
@@ -2493,13 +2528,13 @@ func (p *Proxy) onToolUse(s *claudeSession, callID, toolName string, input map[s
 		Status:     "running",
 		Presentation: proxysdk.ActivityPresentation{
 			Type: "tool",
-			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": safeTool, "input": input}, proxysdk.MaxActivityJSONBytes),
+			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": safeTool, "input": safeInput}, proxysdk.MaxActivityJSONBytes),
 		},
 	})
 }
 
 func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isError bool) {
-	wireCallID := encodeDisjointWireID("cc-tc", callID)
+	wireCallID := eventorder.EncodeDisjointWireID("cc-tc", callID)
 	p.mu.Lock()
 	turn := s.activeTurn
 	if turn == nil || turn.finished {
@@ -2517,6 +2552,7 @@ func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isErro
 	if isError {
 		status = "failed"
 	}
+	safeOutput := proxysdk.RedactToolValue(output)
 	p.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
 		ActivityID: wireCallID,
 		Kind:       "tool",
@@ -2524,14 +2560,14 @@ func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isErro
 		Status:     status,
 		Presentation: proxysdk.ActivityPresentation{
 			Type: "tool",
-			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": toolName, "output": output}, proxysdk.MaxActivityJSONBytes),
+			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": toolName, "output": safeOutput}, proxysdk.MaxActivityJSONBytes),
 		},
 	})
 }
 
 func (p *Proxy) onPermissionRequest(s *claudeSession, reqID, toolName, description string, input map[string]any) {
 	// R13-P1-2 & R13-P1-3: Use disjoint tagged wire ID for interactionId.
-	interactionID := encodeDisjointWireID("cc-int", reqID)
+	interactionID := eventorder.EncodeDisjointWireID("cc-int", reqID)
 
 	inputs, inputKeyMap, choiceValMap := buildQuestionInputs(input)
 	if inputs == nil {
@@ -2556,21 +2592,21 @@ func (p *Proxy) onPermissionRequest(s *claudeSession, reqID, toolName, descripti
 		}
 	}
 
-	safeTool := boundWireStringJSON(toolName, maxWireLabelBytes)
+	safeTool := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(toolName), eventorder.MaxWireLabelBytes)
 	title := "Review request"
-	if strings.TrimSpace(toolName) != "" {
-		title = fmt.Sprintf("%s requires approval", toolName)
+	if strings.TrimSpace(safeTool) != "" {
+		title = fmt.Sprintf("%s requires approval", safeTool)
 	}
 	inputPreview := ""
 	if input != nil {
-		if raw, err := proxysdk.MarshalCompactJSON(input); err == nil {
+		if raw, err := proxysdk.MarshalCompactJSON(proxysdk.RedactToolValue(input)); err == nil {
 			inputPreview = string(raw)
 		}
 	}
-	reqData, fitOK := boundInteractionRequest(proxysdk.InteractionRequestedData{
+	reqData, fitOK := eventorder.BoundInteractionRequest(proxysdk.InteractionRequestedData{
 		InteractionID: interactionID,
 		Title:         title,
-		Description:   description,
+		Description:   proxysdk.RedactToolText(description),
 		Presentation:  proxysdk.InteractionPresentation{Kind: presKind, Tone: presTone},
 		Inputs:        inputs,
 		Actions:       actions,
@@ -2580,7 +2616,7 @@ func (p *Proxy) onPermissionRequest(s *claudeSession, reqID, toolName, descripti
 				"inputPreview": inputPreview,
 			},
 		},
-	}, maxInteractionPayloadJSONBytes)
+	}, eventorder.MaxInteractionPayloadJSONBytes)
 	if !fitOK {
 		// R14-P1-3: Fail closed cleanly without advertising a truncated interaction or
 		// submitting partial native answers. Schedule/emit turn.failed BEFORE denying
@@ -2707,7 +2743,7 @@ func (p *Proxy) releaseClaudePublishFence(s *claudeSession, turn *activeTurn) {
 }
 
 func (p *Proxy) onPermissionCancelled(s *claudeSession, reqID string) {
-	interactionID := encodeDisjointWireID("cc-int", reqID)
+	interactionID := eventorder.EncodeDisjointWireID("cc-int", reqID)
 	p.mu.Lock()
 	turn := s.activeTurn
 	if turn == nil {
@@ -2857,7 +2893,7 @@ func (p *Proxy) onTurnCompleted(s *claudeSession, finalText string) {
 	}
 
 	if finalText != "" && len(openContent) == 0 {
-		for idx, segText := range splitContentForFrameBudget(finalText, maxContentFrameJSONBytes) {
+		for idx, segText := range eventorder.SplitContentForFrameBudget(finalText, eventorder.MaxContentFrameJSONBytes) {
 			cid := claudeSegmentCID("reply-"+turn.turnID, idx)
 			p.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
 				ContentID: cid,
@@ -3182,6 +3218,8 @@ func (p *Proxy) availableActionsLocked(s *claudeSession) map[string]proxysdk.Ava
 
 func (p *Proxy) serializeSessionLocked(s *claudeSession) proxysdk.Session {
 	return proxysdk.Session{
+		ToolProfile:      s.toolProfile,
+		ReportedTools:    s.reportedTools,
 		ID:               s.id,
 		NativeSession:    &proxysdk.NativeSessionID{ID: s.nativeSessionID},
 		StreamID:         s.streamID,
@@ -3230,7 +3268,7 @@ func buildQuestionInputs(payload map[string]any) ([]proxysdk.InteractionInput, m
 		}
 		desc := ""
 		if h, ok := q["header"].(string); ok && h != nativeLabel {
-			desc = boundWireStringJSON(h, maxWireDescBytes)
+			desc = eventorder.BoundWireStringJSON(h, eventorder.MaxWireDescBytes)
 		}
 		wireInputID := fmt.Sprintf("q-%d", len(inputs)+1)
 		keyMap[wireInputID] = nativeLabel
@@ -3252,7 +3290,7 @@ func buildQuestionInputs(payload map[string]any) ([]proxysdk.InteractionInput, m
 				continue
 			}
 			wireVal := nativeVal
-			if len(wireVal) > 64 || jsonEncodedStringLen(wireVal) > 64 || usedChoiceVals[wireVal] {
+			if len(wireVal) > 64 || eventorder.JsonEncodedStringLen(wireVal) > 64 || usedChoiceVals[wireVal] {
 				wireVal = fmt.Sprintf("opt-%d", len(choices)+1)
 				for usedChoiceVals[wireVal] {
 					wireVal += "_"
@@ -3262,7 +3300,7 @@ func buildQuestionInputs(payload map[string]any) ([]proxysdk.InteractionInput, m
 			valMap[wireVal] = nativeVal
 			choices = append(choices, proxysdk.InteractionChoice{
 				Value:       wireVal,
-				DisplayName: boundWireStringJSON(nativeVal, maxWireLabelBytes),
+				DisplayName: eventorder.BoundWireStringJSON(nativeVal, eventorder.MaxWireLabelBytes),
 			})
 		}
 		if len(valMap) > 0 {
@@ -3283,7 +3321,7 @@ func buildQuestionInputs(payload map[string]any) ([]proxysdk.InteractionInput, m
 		inputs = append(inputs, proxysdk.InteractionInput{
 			ID:          wireInputID,
 			Type:        itype,
-			Label:       boundWireStringJSON(nativeLabel, maxWireLabelBytes),
+			Label:       eventorder.BoundWireStringJSON(nativeLabel, eventorder.MaxWireLabelBytes),
 			Required:    false,
 			Description: desc,
 			Choices:     choices,

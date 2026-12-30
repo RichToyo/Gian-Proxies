@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
@@ -209,6 +210,10 @@ func (q *CLIQuotaReader) Read(ctx context.Context) proxysdk.QuotaReadResult {
 		q.mu.Lock()
 		flight.waiters--
 		shouldCancel := flight.waiters == 0
+		// Do not let a retry join a canceled helper while its pipes drain.
+		if shouldCancel && q.inflight == flight {
+			q.inflight = nil
+		}
 		q.mu.Unlock()
 		if shouldCancel {
 			flight.cancel()
@@ -501,6 +506,9 @@ func NormalizeCLIQuota(stdout string) ([]proxysdk.QuotaWindow, error) {
 				UsedRatio:             usedRatio,
 				ResetAt:               resetAt,
 				WindowDurationMinutes: durMins,
+			}
+			if utf8.RuneCountInString(w.Label) > 256 {
+				return nil, errors.New("invalid_response")
 			}
 			enc, _ := proxysdk.MarshalCompactJSON(w)
 			if prev, dup := seen[idHex]; dup {

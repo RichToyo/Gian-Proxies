@@ -81,6 +81,8 @@ func main() {
 	}()
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:              "dsh-proxy",
 		ErrorMapper:      dsh.ErrorMapper,
 		InstallSignals:   true,

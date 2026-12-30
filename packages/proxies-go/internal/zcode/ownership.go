@@ -62,6 +62,7 @@ func (c ConfirmedNativeSettings) Clone() ConfirmedNativeSettings {
 
 // SessionRecord tracks one Gian-to-ZCode session binding.
 type SessionRecord struct {
+	ToolProfile             proxysdk.ToolProfile
 	SessionID               string
 	StreamID                string
 	NativeSessionID         string
@@ -75,6 +76,7 @@ type SessionRecord struct {
 	ActiveNativeTurnID      string
 	HostMCPServers          []map[string]any
 	TerminalFinalizing      bool
+	ReplayHistory           bool // Applies only to the current attachment.
 }
 
 // Clone deep-copies a SessionRecord so callers never race on registry state.
@@ -1012,7 +1014,8 @@ func (r *SessionRegistry) persistUnderGuardLocked() error {
 	}
 	entries := make([]persistedSessionEntry, 0, len(r.order))
 	for _, sid := range r.order {
-		if rec := r.sessions[sid]; rec != nil {
+		// Never restore an isolated attachment into a normal workspace runtime.
+		if rec := r.sessions[sid]; rec != nil && rec.ToolProfile != proxysdk.HostOnly {
 			upd := rec.UpdatedAt
 			if !isValidISO8601Timestamp(upd) {
 				upd = NowISO()
@@ -1198,6 +1201,10 @@ func (r *SessionRegistry) Records() []*SessionRecord {
 
 // BeginAttach claims an exclusive attach slot for nativeSessionID.
 func (r *SessionRegistry) BeginAttach(sessionID, nativeSessionID, runtimeKey string) (*SessionRecord, error) {
+	return r.beginAttach(sessionID, nativeSessionID, runtimeKey, "")
+}
+
+func (r *SessionRegistry) beginAttach(sessionID, nativeSessionID, runtimeKey string, profile proxysdk.ToolProfile) (*SessionRecord, error) {
 	r.mu.Lock()
 	if !r.loadSucceeded {
 		if err := r.ensureLoadedLocked(); err != nil {
@@ -1220,7 +1227,7 @@ func (r *SessionRegistry) BeginAttach(sessionID, nativeSessionID, runtimeKey str
 		}
 	}
 	existing := r.sessions[sessionID]
-	if existing != nil && existing.NativeSessionID != nativeSessionID {
+	if existing != nil && (existing.NativeSessionID != nativeSessionID || existing.ToolProfile != profile) {
 		r.mu.Unlock()
 		return nil, &ServiceError{
 			DomainCode: string(proxysdk.DomainConflict),
@@ -1235,6 +1242,7 @@ func (r *SessionRegistry) BeginAttach(sessionID, nativeSessionID, runtimeKey str
 	if rec == nil {
 		created = true
 		rec = &SessionRecord{
+			ToolProfile:     profile,
 			SessionID:       sessionID,
 			StreamID:        "stream-" + RandomID(),
 			NativeSessionID: nativeSessionID,
@@ -1316,6 +1324,7 @@ func (r *SessionRegistry) MarkOwned(rec *SessionRecord) {
 		r.mu.Unlock()
 		return
 	}
+	cur.ReplayHistory = rec.ReplayHistory
 	if cur.ActiveTurnID != "" {
 		cur.State = StateRunningOwned
 	} else {

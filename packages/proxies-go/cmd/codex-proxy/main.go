@@ -45,6 +45,8 @@ func main() {
 	binPath := codex.ResolveCodexBinary(parsedArgs, os.Getenv)
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:            "codex-proxy",
 		InstallSignals: true,
 		BarrierMethods: map[string]bool{

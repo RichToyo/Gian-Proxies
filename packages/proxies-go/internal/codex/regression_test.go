@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/hex"
@@ -18,6 +19,42 @@ import (
 
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
+
+func TestAppServerLineBounds(t *testing.T) {
+	const limit = 31
+	payload := strings.Repeat("a", limit)
+	for _, ending := range []string{"\n", "\r\n", ""} {
+		for _, extra := range []string{"", "b"} {
+			r := bufio.NewReaderSize(strings.NewReader(payload+extra+ending), 16)
+			line, over, err := readAppServerLine(r, limit)
+			if err != nil || over != (extra != "") || (!over && line != payload) {
+				t.Errorf("extra=%q ending=%q: line=%q over=%v err=%v", extra, ending, line, over, err)
+			}
+		}
+	}
+	input := strings.NewReader(strings.Repeat("x", 4096))
+	_, over, err := readAppServerLine(bufio.NewReaderSize(input, 16), limit)
+	if !over || err != nil || input.Len() == 0 {
+		t.Error("read past a fatal unterminated frame instead of stopping at the limit")
+	}
+	preview := `{"method":"thread/started","thread":"` + strings.Repeat("x", 4096) + "\"}\n"
+	r := bufio.NewReaderSize(strings.NewReader(preview+"next\n"), 16)
+	line, over, err := readAppServerLine(r, 64)
+	if !over || err != nil || !isThreadStartedPreview(line) {
+		t.Fatal("lost oversized thread preview")
+	}
+	if line, _, err := readAppServerLine(r, 64); line != "next" || err != nil {
+		t.Fatal("preview was not fully drained")
+	}
+}
+
+func TestStderrContinuesAfterOversizeLine(t *testing.T) {
+	c := NewAppServerClient(AppServerOptions{})
+	c.readStderr(0, io.NopCloser(strings.NewReader(strings.Repeat("x", 128*1024)+"suffix\nnext\n")))
+	if got := strings.Join(c.stderrLines, "\n"); got != "next" {
+		t.Fatalf("wrong stderr tail: %q", got)
+	}
+}
 
 type codexTestHarness struct {
 	t         *testing.T
@@ -205,8 +242,8 @@ func (h *codexTestHarness) init() map[string]any {
 }
 
 func TestCodexVersion046(t *testing.T) {
-	if PluginVersion != "0.8.1" {
-		t.Fatalf("expected codex PluginVersion 0.8.1, got %q", PluginVersion)
+	if PluginVersion != "0.8.2" {
+		t.Fatalf("expected codex PluginVersion 0.8.2, got %q", PluginVersion)
 	}
 }
 

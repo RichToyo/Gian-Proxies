@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"os"
+	"regexp"
 	"time"
 
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
@@ -30,28 +32,37 @@ func ReadOfficialQuota(
 		return quotaState("excluded", nil, nil)
 	}
 
-	reqJSON := func(path string) (map[string]any, error) {
-		raw, err := web.Request(ctx, http.MethodGet, path, nil, nil, 8*time.Second)
+	reqJSON := func(path string) (map[string]any, string) {
+		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		raw, err := web.Request(reqCtx, http.MethodGet, path, nil, nil, 8*time.Second)
 		if err != nil {
-			return nil, err
+			var domain *proxysdk.DomainError
+			if errors.As(err, &domain) && domain.Details["httpStatus"] == http.StatusTooManyRequests {
+				return nil, "rate_limited"
+			}
+			if errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
+				return nil, "timeout"
+			}
+			return nil, "unavailable"
 		}
 		var m map[string]any
 		if json.Unmarshal(raw, &m) != nil || m == nil {
-			return map[string]any{}, nil
+			return nil, "invalid_response"
 		}
-		return m, nil
+		return m, ""
 	}
 
-	authObj, err := reqJSON("/api/v1/auth")
-	if err != nil {
-		return quotaFailure("unavailable", nil)
+	authObj, code := reqJSON("/api/v1/auth")
+	if code != "" {
+		return quotaFailure(code, nil)
 	}
 	managed, _ := authObj["managed_provider"].(map[string]any)
 	authenticated := managed != nil && managed["name"] == "managed:kimi-code" && managed["status"] == "authenticated"
 
-	cfgObj, err := reqJSON("/api/v1/config")
-	if err != nil {
-		return quotaFailure("unavailable", nil)
+	cfgObj, code := reqJSON("/api/v1/config")
+	if code != "" {
+		return quotaFailure(code, nil)
 	}
 	modelName := ""
 	if params.Model != nil && *params.Model != "" {
@@ -67,9 +78,9 @@ func ReadOfficialQuota(
 		}
 	}
 	if provider == "" {
-		modelsObj, merr := reqJSON("/api/v1/models")
-		if merr != nil {
-			return quotaFailure("unavailable", nil)
+		modelsObj, code := reqJSON("/api/v1/models")
+		if code != "" {
+			return quotaFailure(code, nil)
 		}
 		items, _ := modelsObj["items"].([]any)
 		foundProviders := make(map[string]bool)
@@ -104,9 +115,9 @@ func ReadOfficialQuota(
 		return quotaState("auth_required", nil, nil)
 	}
 
-	userInfoObj, err := reqJSON("/api/v1/oauth/userinfo?provider=managed:kimi-code")
-	if err != nil {
-		return quotaFailure("unavailable", nil)
+	userInfoObj, code := reqJSON("/api/v1/oauth/userinfo?provider=managed:kimi-code")
+	if code != "" {
+		return quotaFailure(code, nil)
 	}
 	if userInfoObj["kind"] != "ok" {
 		return quotaFailure("unavailable", nil)
@@ -135,9 +146,9 @@ func ReadOfficialQuota(
 		return quotaFailure("invalid_response", nil)
 	}
 
-	usageObj, err := reqJSON("/api/v1/oauth/usage?provider=managed:kimi-code")
-	if err != nil {
-		return quotaFailure("unavailable", &rev)
+	usageObj, code := reqJSON("/api/v1/oauth/usage?provider=managed:kimi-code")
+	if code != "" {
+		return quotaFailure(code, &rev)
 	}
 	windows, balances, errCode := NormalizeKimiOfficialQuota(usageObj)
 	if errCode != "" {
@@ -154,6 +165,8 @@ func ReadOfficialQuota(
 		Balances:     balances,
 	}
 }
+
+var quotaCurrencyRE = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // NormalizeKimiOfficialQuota parses Kimi's `/api/v1/oauth/usage` payload into
 // canonical windows and wallet balances.
@@ -199,7 +212,7 @@ func NormalizeKimiOfficialQuota(raw map[string]any) ([]proxysdk.QuotaWindow, []p
 			return nil, nil, "invalid_response"
 		}
 		ratio, ok := wm["usedRatio"].(float64)
-		if !ok || ratio < 0 || ratio > 1 {
+		if !ok || math.IsNaN(ratio) || ratio < 0 || ratio > 1 {
 			return nil, nil, "invalid_response"
 		}
 		var resetAt *int64
@@ -213,6 +226,9 @@ func NormalizeKimiOfficialQuota(raw map[string]any) ([]proxysdk.QuotaWindow, []p
 				return nil, nil, "invalid_response"
 			}
 			ms := t.UnixMilli()
+			if ms < 0 {
+				return nil, nil, "invalid_response"
+			}
 			resetAt = &ms
 		}
 		r := ratio
@@ -233,7 +249,7 @@ func NormalizeKimiOfficialQuota(raw map[string]any) ([]proxysdk.QuotaWindow, []p
 		}
 		cur, okCur := wallet["currency"].(string)
 		centsFloat, okCents := wallet["balanceCents"].(float64)
-		if !okCur || cur == "" || !okCents || centsFloat != float64(int64(centsFloat)) {
+		if !okCur || !quotaCurrencyRE.MatchString(cur) || !okCents || centsFloat != float64(int64(centsFloat)) {
 			return nil, nil, "invalid_response"
 		}
 		cents := big.NewInt(int64(centsFloat))

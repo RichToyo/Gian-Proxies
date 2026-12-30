@@ -429,13 +429,6 @@ func NewACPClient(opts ACPClientOptions) *ACPClient {
 	}
 }
 
-// Negotiated returns the current generation's initialize response, if running.
-func (c *ACPClient) Negotiated() *ACPInitializeResponse {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.initResp
-}
-
 // Generation returns the current runtime generation counter (0 if never started).
 func (c *ACPClient) Generation() int64 {
 	c.mu.Lock()
@@ -555,9 +548,15 @@ func (c *ACPClient) startOnce(ctx context.Context) (*ACPInitializeResponse, erro
 		prepared.Cleanup()
 		return nil, proxysdk.ErrRuntimeUnavailable(fmt.Sprintf("failed to spawn Antigravity ACP: %v", err), true)
 	}
-	aw := startACPWriter(sp.Stdin)
-
 	c.mu.Lock()
+	if c.expectedStop {
+		c.mu.Unlock()
+		_ = sp.Stop(c.opts.GracefulStop)
+		sp.CloseOutput()
+		prepared.Cleanup()
+		return nil, proxysdk.ErrCancelled("Antigravity ACP stopped during startup.")
+	}
+	aw := startACPWriter(sp.Stdin)
 	c.generation++
 	gen := c.generation
 	aw.setOnBroken(func(werr error) {
@@ -621,15 +620,6 @@ func (c *ACPClient) startOnce(ctx context.Context) (*ACPInitializeResponse, erro
 	}
 	c.mu.Unlock()
 	return &resp, nil
-}
-
-// Notify sends a JSON-RPC 2.0 notification (NO id, NO response expected).
-// Required by ACP v1 for `session/cancel` (P1-2).
-func (c *ACPClient) Notify(ctx context.Context, method string, params any) error {
-	if _, err := c.EnsureStarted(ctx); err != nil {
-		return err
-	}
-	return c.notifyOnGeneration(ctx, 0, method, params)
 }
 
 func (c *ACPClient) notifyOnGeneration(ctx context.Context, gen int64, method string, params any) error {
@@ -717,29 +707,6 @@ func (c *ACPClient) Call(ctx context.Context, method string, params any, timeout
 		return nil, err
 	}
 	return raw, nil
-}
-
-// Prompt sends `session/prompt` without the ordinary 60s RPC timeout.
-func (c *ACPClient) Prompt(ctx context.Context, params map[string]any) (json.RawMessage, error) {
-	if _, err := c.EnsureStarted(ctx); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	sp := c.proc
-	aw := c.writer
-	gen := c.generation
-	c.mu.Unlock()
-	if sp == nil || aw == nil {
-		return nil, proxysdk.ErrRuntimeUnavailable("Antigravity ACP is not running.", true)
-	}
-	return c.callOnProc(ctx, sp, aw, gen, "session/prompt", params, 0)
-}
-
-// PromptOnGeneration sends `session/prompt` strictly bound to expectedGen so a
-// prompt is NEVER sent to a different ACP generation that never opened/resumed
-// the native session (R6-P1-6).
-func (c *ACPClient) PromptOnGeneration(ctx context.Context, expectedGen int64, params map[string]any) (json.RawMessage, error) {
-	return c.promptOnGeneration(ctx, expectedGen, params, nil)
 }
 
 func (c *ACPClient) promptOnGeneration(ctx context.Context, expectedGen int64, params map[string]any, sent chan struct{}) (json.RawMessage, error) {
@@ -936,13 +903,17 @@ func (c *ACPClient) writeJSONTracked(ctx context.Context, aw *acpWriter, v any, 
 }
 
 func (c *ACPClient) readLoop(gen int64, sp *proxysdk.SupervisedProcess, aw *acpWriter) {
+	go sp.ReapOnExit(c.opts.GracefulStop)
 	defer func() { _ = sp.Stdout.Close() }()
 	fr := proxysdk.NewFrameReader(sp.Stdout, proxysdk.MaxNDJSONLineBytes)
 	for {
 		line, err := fr.ReadLine()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				waitErr := sp.Wait()
+				waitErr := sp.Stop(c.opts.GracefulStop)
+				if waitErr == nil {
+					waitErr = sp.Wait()
+				}
 				msg := "Antigravity ACP exited."
 				if waitErr != nil {
 					msg = fmt.Sprintf("Antigravity ACP exited: %v", waitErr)

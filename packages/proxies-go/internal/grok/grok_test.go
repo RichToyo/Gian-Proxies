@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestHelperProcess(t *testing.T) {
 		subArgs = args[idx+1:]
 	}
 	if len(subArgs) > 0 && subArgs[0] == "--version" {
-		fmt.Println("grok 1.0.116")
+		fmt.Println("grok 1.0.122")
 		os.Exit(0)
 	}
 	if len(subArgs) > 0 && subArgs[0] == "--help" {
@@ -66,6 +67,7 @@ func runFakeGrokACP(args []string) {
 	revSeq := 0
 	nextSess := 0
 	interjectSeen := ""
+	refuse := false
 	yoloSeen := false
 
 	sendReverse := func(method string, params any) json.RawMessage {
@@ -131,7 +133,7 @@ func runFakeGrokACP(args []string) {
 				"id":      id,
 				"result": map[string]any{
 					"protocolVersion": 1,
-					"agentInfo":       map[string]any{"name": "grok", "version": "1.0.116"},
+					"agentInfo":       map[string]any{"name": "grok", "version": "1.0.122"},
 					"agentCapabilities": map[string]any{
 						"loadSession": true,
 						"mcpCapabilities": map[string]any{
@@ -571,7 +573,24 @@ func runFakeGrokACP(args []string) {
 				}
 			}
 
+		case "test/say": // for ordertest.CheckEarly
+			lines, _ := params["lines"].([]any)
+			for times, _ := params["times"].(float64); times > 0; times-- {
+				for _, line := range lines {
+					send(line)
+				}
+			}
+			refuse = params["refuse"] == true
+			send(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}})
+			if params["exit"] == true {
+				os.Exit(1)
+			}
+
 		case "session/prompt":
+			if refuse {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": "refused"}})
+				continue
+			}
 			sid, _ := params["sessionId"].(string)
 			promptText := ""
 			if parts, ok := params["prompt"].([]any); ok {
@@ -1047,7 +1066,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(initRaw, &initRes); err != nil {
 		t.Fatalf("unmarshal init: %v", err)
 	}
-	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.1" {
+	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.2" {
 		t.Fatalf("unexpected plugin identity: %+v", initRes.Plugin)
 	}
 	if initRes.Capabilities[proxysdk.CapTurnSteer] != 1 {
@@ -1076,7 +1095,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	}
 	var probeRes proxysdk.RuntimeProbeResult
 	_ = json.Unmarshal(probeRaw, &probeRes)
-	if probeRes.RuntimeID != "grok" || probeRes.Version != "1.0.116" {
+	if probeRes.RuntimeID != "grok" || probeRes.Version != "1.0.122" {
 		t.Fatalf("unexpected probe: %+v", probeRes)
 	}
 
@@ -1468,6 +1487,10 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	if scRes.Sidechat.ResumeRef.ID == "" {
 		t.Fatalf("expected non-empty sidechat resumeRef: %+v", scRes)
 	}
+	proxy.mu.Lock()
+	original := proxy.sessions["sc-1"].client
+	proxy.mu.Unlock()
+	defer original.Stop()
 	if _, err := dispatchGrok(t, proxy, proxysdk.MethodSidechatResume, map[string]any{
 		"sidechatId":      "sc-1",
 		"parentSessionId": "sess-1",
@@ -1481,6 +1504,9 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 		"resumeRef":  scRes.Sidechat.ResumeRef,
 	}, nil); err != nil {
 		t.Fatalf("sidechat.close: %v", err)
+	}
+	if original.Running() {
+		t.Error("sidechat resume leaked the original ACP process after close")
 	}
 	if _, err := dispatchGrok(t, proxy, proxysdk.MethodSidechatResume, map[string]any{
 		"sidechatId":      "sc-1",
@@ -1538,7 +1564,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	planRes, err := PlanInstall(context.Background(), proxysdk.RuntimeInstallPlanParams{
 		InstallerVersion: 1,
 		RuntimeID:        "grok",
-		Version:          "1.0.116",
+		Version:          "1.0.122",
 		ArtifactSHA256:   strings.Repeat("0", 64),
 		Platform:         "darwin-arm64",
 		Distribution:     proxysdk.RuntimeDistribution{Kind: "managed", Format: "raw", EntryRelativePath: "bin/grok"},
@@ -1906,7 +1932,7 @@ func TestGrokSelfTestManifest(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, string(out))
 	}
-	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.1" || m["ok"] != true {
+	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.2" || m["ok"] != true {
 		t.Fatalf("unexpected manifest v4: %s", string(out))
 	}
 }
@@ -3283,75 +3309,6 @@ func TestR10_OversizedContentSegmentsWithinFrameLimit(t *testing.T) {
 	}
 }
 
-// TestR10_OrderedSinkHardening verifies Round 10 P2-2 on Grok's orderedStreamSink.
-func TestR10_OrderedSinkHardening(t *testing.T) {
-	t.Run("rejects_late_duplicate", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			got = append(got, params.(proxysdk.SessionNotificationParams).Sequence)
-		})
-		for _, sq := range []int{1, 2, 1, 2, 3} {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-dup", Sequence: sq})
-		}
-		if !slices.Equal(got, []int{1, 2, 3}) {
-			t.Fatalf("P2-2 violation: expected [1 2 3], got %v", got)
-		}
-	})
-	t.Run("bounds_missing_seq_gap", func(t *testing.T) {
-		sink := newOrderedStreamSink(func(string, any) {})
-		for sq := 2; sq <= 5001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-gap", Sequence: sq})
-		}
-		sink.mu.Lock()
-		pendLen := len(sink.pending["st-gap"])
-		isBroken := sink.broken["st-gap"]
-		sink.mu.Unlock()
-		if !isBroken || pendLen != 0 {
-			t.Fatalf("P2-2 violation: expected broken=true and pending=0 behind missing seq 1, got broken=%v pending=%d", isBroken, pendLen)
-		}
-	})
-	t.Run("recovers_after_dest_panic", func(t *testing.T) {
-		var gotPanic []int
-		var gotHealthy []int
-		panicked := false
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			p := params.(proxysdk.SessionNotificationParams)
-			if p.StreamID == "st-panic" {
-				if p.Sequence == 1 && !panicked {
-					panicked = true
-					panic("simulated dest panic")
-				}
-				gotPanic = append(gotPanic, p.Sequence)
-				return
-			}
-			gotHealthy = append(gotHealthy, p.Sequence)
-		})
-		func() {
-			defer func() { _ = recover() }()
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: 1})
-		}()
-		for sq := 2; sq <= 1001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: sq})
-		}
-		sink.mu.Lock()
-		isBroken := sink.broken["st-panic"]
-		isFlushing := sink.flushing["st-panic"]
-		pendLen := len(sink.pending["st-panic"])
-		delSeq := sink.deliveredSeq["st-panic"]
-		sink.mu.Unlock()
-		if !isBroken || isFlushing || pendLen != 0 || delSeq != 0 || len(gotPanic) != 0 {
-			t.Fatalf("R12-P2-1 violation: Grok panicked stream state invalid: broken=%v flushing=%v pending=%d delivered=%d gotPanic=%v",
-				isBroken, isFlushing, pendLen, delSeq, gotPanic)
-		}
-		for sq := 1; sq <= 10; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-healthy", Sequence: sq})
-		}
-		if len(gotHealthy) != 10 || gotHealthy[0] != 1 || gotHealthy[9] != 10 {
-			t.Fatalf("P2-2 violation: Grok sibling stream wedged after panic: got=%v", gotHealthy)
-		}
-	})
-}
-
 // TestR11_P1_2_ActiveSidechatClosePreservesMonotonicSequence reproduces Round 11 P1-2:
 // Creating a Grok sidechat, starting a slow-ok turn, and issuing sidechat.close while
 // the turn is active MUST emit strictly monotonic sequences (1, 2, 3, 4) through
@@ -3608,169 +3565,6 @@ func TestR11_P1_3_CallbackReleaseWaitsForInteractionResolvedDelivery(t *testing.
 	}
 }
 
-// TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock reproduces Round 11 P2-1 on Grok.
-func TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock(t *testing.T) {
-	var sink *orderedStreamSink
-	var got []int
-	sink = newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		got = append(got, sq)
-		if sq == 1 {
-			sink.Delete("st-reentrant")
-		}
-	})
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-reentrant", Sequence: 1})
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R11-P2-1 violation: Grok reentrant orderedStreamSink.Delete deadlocked")
-	}
-	if !slices.Equal(got, []int{1}) {
-		t.Fatalf("R11-P2-1 violation: expected [1], got %v", got)
-	}
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	if len(sink.nextSeq) != 0 || len(sink.deliveredSeq) != 0 || len(sink.maxAcceptedSeq) != 0 ||
-		len(sink.pending) != 0 || len(sink.flushing) != 0 || len(sink.broken) != 0 || len(sink.deletePending) != 0 {
-		t.Fatalf("R11-P2-1 violation: Grok leaked sink maps after reentrant Delete: nextSeq=%d delivered=%d maxAcc=%d pending=%d flushing=%d broken=%d delPend=%d",
-			len(sink.nextSeq), len(sink.deliveredSeq), len(sink.maxAcceptedSeq), len(sink.pending), len(sink.flushing), len(sink.broken), len(sink.deletePending))
-	}
-}
-
-// TestR12_P1_1_OrderedSinkFrameLimitIncludesNewlineAndAllTypes reproduces Round 12 P1-1 on Grok.
-func TestR12_P1_1_OrderedSinkFrameLimitIncludesNewlineAndAllTypes(t *testing.T) {
-	makeActivityParams := func(streamID string, seq int, titleLen int) proxysdk.TurnNotificationParams {
-		return proxysdk.TurnNotificationParams{
-			SessionID: "s-1", StreamID: streamID, TurnID: "t-1", SourceTurnID: "t-1",
-			EventID: "e-1", Sequence: seq, EmittedAt: "2026-12-13T00:00:00Z",
-			Data: proxysdk.ActivityUpdatedData{
-				ActivityID: "a-1", Kind: "tool", Title: strings.Repeat("x", titleLen), Status: "running",
-				Presentation: proxysdk.ActivityPresentation{Type: "tool", Data: map[string]any{}},
-			},
-		}
-	}
-	baseRaw, err := proxysdk.MarshalCompactJSON(struct {
-		JSONRPC string `json:"jsonrpc"`
-		Method  string `json:"method"`
-		Params  any    `json:"params"`
-	}{JSONRPC: proxysdk.JSONRPCVersion, Method: proxysdk.NotifyActivityUpdated, Params: makeActivityParams("st-exact", 1, 0)})
-	if err != nil {
-		t.Fatalf("MarshalCompactJSON: %v", err)
-	}
-	exactTitleLen := proxysdk.MaxNDJSONLineBytes - 1 - len(baseRaw)
-
-	t.Run("exact_16777216_passes", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			got = append(got, params.(proxysdk.TurnNotificationParams).Sequence)
-		})
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-exact", 1, exactTitleLen))
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-exact", 2, 1))
-		if !slices.Equal(got, []int{1, 2}) {
-			t.Fatalf("R12-P1-1: Grok exact 16777216-byte frame failed: got=%v", got)
-		}
-	})
-
-	t.Run("over_16777217_fails_closed_no_gap", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			switch p := params.(type) {
-			case proxysdk.TurnNotificationParams:
-				got = append(got, p.Sequence)
-			case proxysdk.SessionNotificationParams:
-				got = append(got, p.Sequence)
-			}
-		})
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-over1", 1, exactTitleLen+1))
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over1", Sequence: 2})
-		if len(got) != 0 {
-			t.Fatalf("R12-P1-1 violation: Grok 16777217-byte frame emitted or skipped to seq 2: got=%v", got)
-		}
-		sink.mu.Lock()
-		broken := sink.broken["st-over1"]
-		nextSeq := sink.nextSeq["st-over1"]
-		sink.mu.Unlock()
-		if !broken || nextSeq != 1 {
-			t.Fatalf("R12-P1-1 violation: Grok expected broken=true nextSeq=1, got broken=%v nextSeq=%d", broken, nextSeq)
-		}
-	})
-}
-
-// TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished reproduces Round 12 P2-1 on Grok.
-func TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished(t *testing.T) {
-	entered1 := make(chan struct{})
-	release1 := make(chan struct{})
-	var mu sync.Mutex
-	var saw []int
-
-	sink := newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		if sq == 1 {
-			close(entered1)
-			<-release1
-			panic("simulated dest panic on seq 1")
-		}
-		mu.Lock()
-		saw = append(saw, sq)
-		mu.Unlock()
-	})
-
-	emit1Done := make(chan struct{})
-	go func() {
-		defer close(emit1Done)
-		defer func() { _ = recover() }()
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 1})
-	}()
-	<-entered1
-	sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 2})
-
-	waitPubDone := make(chan struct{})
-	go func() {
-		defer close(waitPubDone)
-		sink.WaitPublished("st-p21")
-	}()
-	waitDrainDone := make(chan struct{})
-	go func() {
-		defer close(waitDrainDone)
-		sink.WaitDrained("st-p21")
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	close(release1)
-	<-emit1Done
-
-	select {
-	case <-waitPubDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Grok WaitPublished stranded after recovered destination panic")
-	}
-	select {
-	case <-waitDrainDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Grok WaitDrained stranded after recovered destination panic")
-	}
-
-	sink.mu.Lock()
-	delSeq := sink.deliveredSeq["st-p21"]
-	broken := sink.broken["st-p21"]
-	flushing := sink.flushing["st-p21"]
-	pendLen := len(sink.pending["st-p21"])
-	sink.mu.Unlock()
-	mu.Lock()
-	gotSaw := append([]int(nil), saw...)
-	mu.Unlock()
-	if delSeq != 0 || !broken || flushing || pendLen != 0 || len(gotSaw) != 0 {
-		t.Fatalf("R12-P2-1 violation: Grok expected deliveredSeq=0 broken=true flushing=false pending=0 saw=[], got del=%d broken=%v flushing=%v pending=%d saw=%v",
-			delSeq, broken, flushing, pendLen, gotSaw)
-	}
-}
-
 // TestR12_P1_4_EarlyElicitDuringTurnStartedNeverOverwrittenByRunning reproduces Round 12 P1-4:
 // Delivering a real fake-ACP x.ai/elicit (or permission) while TurnStarted publication is blocked
 // MUST emit waiting_interaction strictly AFTER startup with NO trailing session.updated:running
@@ -3933,7 +3727,7 @@ func TestR12_P1_4_EarlyElicitDuringTurnStartedNeverOverwrittenByRunning(t *testi
 			deadline := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline) {
 				p.mu.Lock()
-				deferred := sObj.activeTurn != nil && len(sObj.activeTurn.deferredInts) == 1
+				deferred := sObj.activeTurn != nil && len(sObj.activeTurn.early) == 1
 				p.mu.Unlock()
 				if deferred {
 					break
@@ -4421,6 +4215,48 @@ func TestR14_P1_3_ACPInteractionCompactsLosslesslyAndFailsClosed(t *testing.T) {
 	})
 }
 
+func TestConcurrentAuxClientOwnership(t *testing.T) {
+	home := t.TempDir()
+	var first atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	p, err := NewProxy(ProxyOptions{
+		BinaryPath: makeFakeGrokWrapper(t, ""), DataDir: t.TempDir(),
+		Getenv: func(key string) string {
+			if key != "GIAN_AGENT_HOME" {
+				return ""
+			}
+			if first.CompareAndSwap(false, true) {
+				close(entered)
+				<-release
+			}
+			return home
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	done := make(chan struct{})
+	var a *acp.Client
+	var aErr error
+	go func() {
+		defer close(done)
+		a, aErr = p.ensureAuxClient(t.Context())
+	}()
+	<-entered
+	b, bErr := p.ensureAuxClient(t.Context())
+	close(release)
+	<-done
+	if aErr != nil || bErr != nil {
+		t.Fatalf("startup: %v, %v", aErr, bErr)
+	}
+	defer a.Stop()
+	defer b.Stop()
+	if a != b {
+		t.Fatal("concurrent auxiliary clients escaped single ownership")
+	}
+}
+
 func TestGrokCustomizationSingularPathDuplicateIDsAndFlatMCP(t *testing.T) {
 	t.Setenv("FAKE_GROK_REAL_SHAPES", "1")
 	workDir := t.TempDir()
@@ -4442,7 +4278,7 @@ func TestGrokCustomizationSingularPathDuplicateIDsAndFlatMCP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewProxy: %v", err)
 	}
-	defer func() { _, _ = dispatchGrok(t, proxy, proxysdk.MethodShutdown, map[string]any{}, nil) }()
+	defer proxy.Close()
 
 	if _, err := dispatchGrok(t, proxy, proxysdk.MethodInitialize, map[string]any{
 		"protocol": map[string]any{"name": proxysdk.ProtocolName, "versions": []string{proxysdk.ProtocolV23}},

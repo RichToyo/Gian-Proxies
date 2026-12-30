@@ -1,4 +1,4 @@
-package claude
+package eventorder
 
 import (
 	"crypto/sha256"
@@ -16,17 +16,17 @@ const (
 	// missing sequence so a lost producer cannot grow memory unboundedly.
 	maxOrderedPendingGap = 1024
 
-	// maxContentFrameJSONBytes bounds each content block's JSON-encoded payload
+	// MaxContentFrameJSONBytes bounds each content block's JSON-encoded payload
 	// well below proxysdk.MaxNDJSONLineBytes (16 MiB) so no content.delta or
 	// content.completed frame can exceed the wire limit and create a seq gap.
-	maxContentFrameJSONBytes = 12 * 1024 * 1024
+	MaxContentFrameJSONBytes = 12 * 1024 * 1024
 
 	maxWireIDBytes                 = 512
-	maxWireLabelBytes              = 4096
-	maxWireDescBytes               = 16384
-	maxWireDiffBytes               = 2 * 1024 * 1024
-	maxPlanPayloadJSONBytes        = 512 * 1024
-	maxInteractionPayloadJSONBytes = 1024 * 1024
+	MaxWireLabelBytes              = 4096
+	MaxWireDescBytes               = 16384
+	MaxWireDiffBytes               = 2 * 1024 * 1024
+	MaxPlanPayloadJSONBytes        = 512 * 1024
+	MaxInteractionPayloadJSONBytes = 1024 * 1024
 )
 
 type queuedNotification struct {
@@ -34,13 +34,13 @@ type queuedNotification struct {
 	params any
 }
 
-// orderedStreamSink serializes per-stream notification publication strictly by
+// OrderedStreamSink serializes per-stream notification publication strictly by
 // allocated Sequence number (1, 2, 3, ...), rejects late/duplicate sequences,
 // bounds pending gaps, fails closed on oversized frames without skipping a
 // sequence, recovers flushing state cleanly on destination panics, supports
 // WaitPublished / WaitDrained barriers, and handles reentrant Delete without
 // deadlocking.
-type orderedStreamSink struct {
+type OrderedStreamSink struct {
 	dest           proxysdk.NotificationSink
 	mu             sync.Mutex
 	cond           *sync.Cond
@@ -53,8 +53,8 @@ type orderedStreamSink struct {
 	deletePending  map[string]bool
 }
 
-func newOrderedStreamSink(dest proxysdk.NotificationSink) *orderedStreamSink {
-	o := &orderedStreamSink{
+func NewOrderedStreamSink(dest proxysdk.NotificationSink) *OrderedStreamSink {
+	o := &OrderedStreamSink{
 		dest:           dest,
 		nextSeq:        make(map[string]int),
 		deliveredSeq:   make(map[string]int),
@@ -68,7 +68,7 @@ func newOrderedStreamSink(dest proxysdk.NotificationSink) *orderedStreamSink {
 	return o
 }
 
-func (o *orderedStreamSink) Emit(method string, params any) {
+func (o *OrderedStreamSink) Emit(method string, params any) {
 	if o == nil || o.dest == nil {
 		return
 	}
@@ -134,7 +134,7 @@ func (o *orderedStreamSink) Emit(method string, params any) {
 	o.drainLocked(streamID)
 }
 
-func (o *orderedStreamSink) cleanupStreamLocked(streamID string) {
+func (o *OrderedStreamSink) cleanupStreamLocked(streamID string) {
 	delete(o.nextSeq, streamID)
 	delete(o.deliveredSeq, streamID)
 	delete(o.maxAcceptedSeq, streamID)
@@ -160,7 +160,7 @@ func notificationExceedsFrameLimit(method string, params any) bool {
 	return err != nil || len(raw)+1 > proxysdk.MaxNDJSONLineBytes
 }
 
-func (o *orderedStreamSink) drainLocked(streamID string) {
+func (o *OrderedStreamSink) drainLocked(streamID string) {
 	inDest := false
 	inFlightSeq := 0
 	defer func() {
@@ -237,7 +237,7 @@ func (o *orderedStreamSink) drainLocked(streamID string) {
 // this call has actually completed delivery to the destination callback (or the
 // stream becomes broken/deleted). Callers MUST NOT hold session mutexes when
 // calling WaitPublished.
-func (o *orderedStreamSink) WaitPublished(streamID string) {
+func (o *OrderedStreamSink) WaitPublished(streamID string) {
 	if o == nil || streamID == "" {
 		return
 	}
@@ -257,7 +257,7 @@ func (o *orderedStreamSink) WaitPublished(streamID string) {
 
 // WaitDrained blocks until any active drain on streamID completes. Callers MUST
 // NOT call WaitDrained reentrantly from inside the destination callback.
-func (o *orderedStreamSink) WaitDrained(streamID string) {
+func (o *OrderedStreamSink) WaitDrained(streamID string) {
 	if o == nil || streamID == "" {
 		return
 	}
@@ -272,7 +272,7 @@ func (o *orderedStreamSink) WaitDrained(streamID string) {
 // while streamID is actively flushing inside dest, Delete marks deferred cleanup
 // and returns immediately without deadlocking; drainLocked cleans up all maps
 // as soon as dest returns.
-func (o *orderedStreamSink) Delete(streamID string) {
+func (o *OrderedStreamSink) Delete(streamID string) {
 	if o == nil || streamID == "" {
 		return
 	}
@@ -306,8 +306,8 @@ func jsonEncodedRuneLen(r rune, w int) int {
 	return w
 }
 
-// jsonEncodedStringLen returns the exact JSON-encoded byte length of s (including quotes).
-func jsonEncodedStringLen(s string) int {
+// JsonEncodedStringLen returns the exact JSON-encoded byte length of s (including quotes).
+func JsonEncodedStringLen(s string) int {
 	total := 2
 	for i := 0; i < len(s); {
 		b := s[i]
@@ -323,13 +323,13 @@ func jsonEncodedStringLen(s string) int {
 	return total
 }
 
-// splitContentForFrameBudget splits s on UTF-8 rune boundaries so every segment's
+// SplitContentForFrameBudget splits s on UTF-8 rune boundaries so every segment's
 // JSON-encoded size (including quotes) fits within maxJSONBytes.
-func splitContentForFrameBudget(s string, maxJSONBytes int) []string {
+func SplitContentForFrameBudget(s string, maxJSONBytes int) []string {
 	if s == "" || maxJSONBytes < 16 {
 		return []string{s}
 	}
-	if jsonEncodedStringLen(s) <= maxJSONBytes {
+	if JsonEncodedStringLen(s) <= maxJSONBytes {
 		return []string{s}
 	}
 	var out []string
@@ -359,16 +359,16 @@ func splitContentForFrameBudget(s string, maxJSONBytes int) []string {
 	return out
 }
 
-// boundWireString truncates s to at most maxBytes on a valid UTF-8 rune boundary.
-func boundWireString(s string, maxBytes int) string {
-	return boundWireStringJSON(s, maxBytes)
+// BoundWireString truncates s to at most maxBytes on a valid UTF-8 rune boundary.
+func BoundWireString(s string, maxBytes int) string {
+	return BoundWireStringJSON(s, maxBytes)
 }
 
-// boundWireStringJSON truncates s on a valid UTF-8 rune boundary so its JSON-encoded
+// BoundWireStringJSON truncates s on a valid UTF-8 rune boundary so its JSON-encoded
 // string representation (including escape expansion like \u2028 = 6 bytes) fits within
 // maxJSONBytes (R13-P1-1 / R13-P1-2).
-func boundWireStringJSON(s string, maxJSONBytes int) string {
-	if maxJSONBytes <= 0 || jsonEncodedStringLen(s) <= maxJSONBytes {
+func BoundWireStringJSON(s string, maxJSONBytes int) string {
+	if maxJSONBytes <= 0 || JsonEncodedStringLen(s) <= maxJSONBytes {
 		return s
 	}
 	const suffix = "...[truncated]"
@@ -406,21 +406,21 @@ func boundWireStringJSON(s string, maxJSONBytes int) string {
 	return s[:cut]
 }
 
-// encodeInjectiveIDPart returns an unambiguous, length-prefixed (or tagged SHA-256
+// EncodeInjectiveIDPart returns an unambiguous, length-prefixed (or tagged SHA-256
 // for oversized/high-expansion IDs) encoding so tuple concatenations can never collide (R12-P1-2).
-func encodeInjectiveIDPart(s string) string {
-	if len(s) > maxWireIDBytes || jsonEncodedStringLen(s) > maxWireIDBytes*2 {
+func EncodeInjectiveIDPart(s string) string {
+	if len(s) > maxWireIDBytes || JsonEncodedStringLen(s) > maxWireIDBytes*2 {
 		sum := sha256.Sum256([]byte(s))
 		return "h:" + hex.EncodeToString(sum[:])
 	}
 	return fmt.Sprintf("r:%d:%s", len(s), s)
 }
 
-// encodeDisjointWireID encodes EVERY nativeID (both short and long) into strictly
+// EncodeDisjointWireID encodes EVERY nativeID (both short and long) into strictly
 // disjoint tagged namespaces ("<prefix>:r:<len>:<raw>" vs "<prefix>:h:<sha256>")
 // so no short literal can ever collide with a hashed long ID (R13-P1-3).
-func encodeDisjointWireID(prefix, nativeID string) string {
-	return prefix + ":" + encodeInjectiveIDPart(nativeID)
+func EncodeDisjointWireID(prefix, nativeID string) string {
+	return prefix + ":" + EncodeInjectiveIDPart(nativeID)
 }
 
 func boundWireContext(m map[string]any) map[string]any {
@@ -434,18 +434,18 @@ func boundWireContext(m map[string]any) map[string]any {
 	return map[string]any{"truncated": true}
 }
 
-// boundPlanSteps bounds each step text and enforces an aggregate serialized JSON
+// BoundPlanSteps bounds each step text and enforces an aggregate serialized JSON
 // byte budget across the entire step list so JSON escape expansion (e.g. \u2028)
 // can never overflow the 16 MiB wire frame limit (R13-P1-1).
-func boundPlanSteps(steps []proxysdk.PlanStep, maxJSONBytes int) []proxysdk.PlanStep {
+func BoundPlanSteps(steps []proxysdk.PlanStep, maxJSONBytes int) []proxysdk.PlanStep {
 	if len(steps) == 0 {
 		return steps
 	}
 	out := make([]proxysdk.PlanStep, 0, len(steps))
 	used := 2 // "[]"
 	for _, st := range steps {
-		st.ID = boundWireStringJSON(st.ID, maxWireIDBytes)
-		st.Text = boundWireStringJSON(st.Text, 8192)
+		st.ID = BoundWireStringJSON(st.ID, maxWireIDBytes)
+		st.Text = BoundWireStringJSON(st.Text, 8192)
 		raw, err := proxysdk.MarshalCompactJSON(st)
 		if err != nil {
 			continue
@@ -463,14 +463,14 @@ func boundPlanSteps(steps []proxysdk.PlanStep, maxJSONBytes int) []proxysdk.Plan
 	return out
 }
 
-// boundInteractionRequest enforces per-field JSON bounds and an aggregate serialized
+// BoundInteractionRequest enforces per-field JSON bounds and an aggregate serialized
 // JSON byte budget on the complete InteractionRequestedData envelope WITHOUT EVER
 // silently dropping decisions, actions, inputs, or choices (R13-P1-2 & R14-P1-3).
 // Stage 1 progressively compacts descriptive/presentational metadata (context,
 // descriptions, verbose labels) down to minimal non-empty strings while preserving
 // 100% of actions, inputs, and choices. Stage 2 returns ok=false (strict fail-closed)
 // if the complete set of decisions still cannot fit within maxJSONBytes.
-func boundInteractionRequest(data proxysdk.InteractionRequestedData, maxJSONBytes int) (proxysdk.InteractionRequestedData, bool) {
+func BoundInteractionRequest(data proxysdk.InteractionRequestedData, maxJSONBytes int) (proxysdk.InteractionRequestedData, bool) {
 	if len(data.Actions) == 0 {
 		return proxysdk.InteractionRequestedData{}, false
 	}
@@ -483,16 +483,16 @@ func boundInteractionRequest(data proxysdk.InteractionRequestedData, maxJSONByte
 		}
 		return "Option"
 	}
-	data.Title = nonEmpty(boundWireStringJSON(data.Title, maxWireLabelBytes), "Input required")
-	data.Description = boundWireStringJSON(data.Description, maxWireDescBytes)
+	data.Title = nonEmpty(BoundWireStringJSON(data.Title, MaxWireLabelBytes), "Input required")
+	data.Description = BoundWireStringJSON(data.Description, MaxWireDescBytes)
 	for i := range data.Actions {
-		data.Actions[i].Label = nonEmpty(boundWireStringJSON(data.Actions[i].Label, maxWireLabelBytes), data.Actions[i].ID)
+		data.Actions[i].Label = nonEmpty(BoundWireStringJSON(data.Actions[i].Label, MaxWireLabelBytes), data.Actions[i].ID)
 	}
 	for i := range data.Inputs {
-		data.Inputs[i].Label = nonEmpty(boundWireStringJSON(data.Inputs[i].Label, maxWireLabelBytes), data.Inputs[i].ID)
-		data.Inputs[i].Description = boundWireStringJSON(data.Inputs[i].Description, maxWireDescBytes)
+		data.Inputs[i].Label = nonEmpty(BoundWireStringJSON(data.Inputs[i].Label, MaxWireLabelBytes), data.Inputs[i].ID)
+		data.Inputs[i].Description = BoundWireStringJSON(data.Inputs[i].Description, MaxWireDescBytes)
 		for j := range data.Inputs[i].Choices {
-			data.Inputs[i].Choices[j].DisplayName = nonEmpty(boundWireStringJSON(data.Inputs[i].Choices[j].DisplayName, maxWireLabelBytes), data.Inputs[i].Choices[j].Value)
+			data.Inputs[i].Choices[j].DisplayName = nonEmpty(BoundWireStringJSON(data.Inputs[i].Choices[j].DisplayName, MaxWireLabelBytes), data.Inputs[i].Choices[j].Value)
 		}
 	}
 	if data.Context != nil {
@@ -523,13 +523,13 @@ func boundInteractionRequest(data proxysdk.InteractionRequestedData, maxJSONByte
 		if descBudget == 0 {
 			data.Description = ""
 		} else {
-			data.Description = boundWireStringJSON(data.Description, descBudget)
+			data.Description = BoundWireStringJSON(data.Description, descBudget)
 		}
 		for i := range data.Inputs {
 			if descBudget == 0 {
 				data.Inputs[i].Description = ""
 			} else {
-				data.Inputs[i].Description = boundWireStringJSON(data.Inputs[i].Description, descBudget)
+				data.Inputs[i].Description = BoundWireStringJSON(data.Inputs[i].Description, descBudget)
 			}
 		}
 		if sizeOf(data) <= maxJSONBytes {
@@ -539,14 +539,14 @@ func boundInteractionRequest(data proxysdk.InteractionRequestedData, maxJSONByte
 	// Stage 1b: Progressively compact presentational labels while preserving 100% of
 	// decision options, questions, and choices.
 	for _, labelBudget := range []int{512, 256, 128, 64, 32, 16, 8} {
-		data.Title = nonEmpty(boundWireStringJSON(data.Title, labelBudget), "Input")
+		data.Title = nonEmpty(BoundWireStringJSON(data.Title, labelBudget), "Input")
 		for i := range data.Actions {
-			data.Actions[i].Label = nonEmpty(boundWireStringJSON(data.Actions[i].Label, labelBudget), data.Actions[i].ID)
+			data.Actions[i].Label = nonEmpty(BoundWireStringJSON(data.Actions[i].Label, labelBudget), data.Actions[i].ID)
 		}
 		for i := range data.Inputs {
-			data.Inputs[i].Label = nonEmpty(boundWireStringJSON(data.Inputs[i].Label, labelBudget), data.Inputs[i].ID)
+			data.Inputs[i].Label = nonEmpty(BoundWireStringJSON(data.Inputs[i].Label, labelBudget), data.Inputs[i].ID)
 			for j := range data.Inputs[i].Choices {
-				data.Inputs[i].Choices[j].DisplayName = nonEmpty(boundWireStringJSON(data.Inputs[i].Choices[j].DisplayName, labelBudget), data.Inputs[i].Choices[j].Value)
+				data.Inputs[i].Choices[j].DisplayName = nonEmpty(BoundWireStringJSON(data.Inputs[i].Choices[j].DisplayName, labelBudget), data.Inputs[i].Choices[j].Value)
 			}
 		}
 		if sizeOf(data) <= maxJSONBytes {

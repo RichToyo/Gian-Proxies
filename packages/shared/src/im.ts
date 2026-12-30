@@ -62,7 +62,6 @@ export const DEFAULT_ALLOW_EXTERNAL_CHANNELS = false as const;
 export const botExternalChannelSettingSchema = z.strictObject({
   allowExternalChannels: z.boolean().default(DEFAULT_ALLOW_EXTERNAL_CHANNELS),
 });
-export type BotExternalChannelSetting = z.infer<typeof botExternalChannelSettingSchema>;
 
 export const channelLocalPathNoticeSchema = z.strictObject({
   displayPath: z.string().min(1).max(1024),
@@ -77,7 +76,6 @@ export const channelRelayedAttachmentSchema = z.strictObject({
   sizeBytes: positive.max(20 * 1024 * 1024),
   kind: z.enum(['image', 'paste']),
 });
-export type ChannelRelayedAttachment = z.infer<typeof channelRelayedAttachmentSchema>;
 
 export const channelContextMessageSchema = z.strictObject({
   id,

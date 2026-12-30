@@ -108,6 +108,8 @@ func main() {
 	}
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
+		RecoverOversizedLines: true,
+
 		Tag:            "antigravity-proxy",
 		InstallSignals: true,
 		BarrierMethods: map[string]bool{

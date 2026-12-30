@@ -60,7 +60,7 @@ function readBlobs(root, items) {
  * selected revision and does not infer that from working-tree files. */
 export function publicEntriesFromGit(root, revision = 'HEAD', curated = false) {
   const commit = git(root, ['rev-parse', '--verify', '--end-of-options', `${revision}^{commit}`]).toString().trim();
-  const listed = git(root, ['ls-tree', '-r', '-l', '-z', '--end-of-options', commit]).toString('utf8');
+  const listed = git(root, ['ls-tree', '--full-tree', '-r', '-l', '-z', '--end-of-options', commit]).toString('utf8');
   const metas = [];
   for (const line of listed.split('\0').filter(Boolean)) {
     const entry = parseTreeEntry(line);

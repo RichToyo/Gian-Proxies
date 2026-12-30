@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 
@@ -80,25 +81,13 @@ func queryQuotaWithControl(
 		Env:    env,
 		Stdin:  true,
 		Stdout: true,
-		Stderr: true,
 	})
 	if err != nil {
 		return quotaFailure("unavailable", nil)
 	}
-	var stderrDone chan struct{}
-	if sp.Stderr != nil {
-		stderrDone = make(chan struct{})
-		go func() {
-			defer close(stderrDone)
-			_, _ = io.Copy(io.Discard, sp.Stderr)
-		}()
-	}
 	defer func() {
 		_ = sp.Stop(500 * time.Millisecond)
-		if stderrDone != nil {
-			<-stderrDone
-			_ = sp.Stderr.Close()
-		}
+		sp.CloseOutput()
 	}()
 
 	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -258,13 +247,13 @@ func NormalizeClaudeOfficialQuota(raw any) ([]proxysdk.QuotaWindow, error) {
 	var windows []proxysdk.QuotaWindow
 	appendWindow := func(id, label string, input any, duration *int) error {
 		w, ok := input.(map[string]any)
-		if !ok {
+		if !ok || !quotaLabelRE.MatchString(label) {
 			return errors.New("invalid_response")
 		}
 		var usedRatio *float64
 		if rawUtil := w["utilization"]; rawUtil != nil {
 			f, ok := rawUtil.(float64)
-			if !ok || f < 0 || f > 100 {
+			if !ok || math.IsNaN(f) || f < 0 || f > 100 {
 				return errors.New("invalid_response")
 			}
 			r := f / 100.0
@@ -355,6 +344,8 @@ func NormalizeClaudeOfficialQuota(raw any) ([]proxysdk.QuotaWindow, error) {
 	}
 	return windows, nil
 }
+
+var quotaLabelRE = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,256}$`)
 
 func quotaState(status string, rev *string, errMsg *string) proxysdk.QuotaReadResult {
 	return proxysdk.QuotaReadResult{

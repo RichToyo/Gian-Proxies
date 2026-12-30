@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "grok",
   "displayName": "Grok Build",
-  "pluginVersion": "0.8.1",
+  "pluginVersion": "0.8.2",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",
@@ -16,7 +16,7 @@
     "id": "grok",
     "displayName": "Grok CLI",
     "verifiedVersions": [
-      "1.0.116"
+      "1.0.122"
     ]
   },
   "branding": {

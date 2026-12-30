@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // SidechatResumeRecord is the plaintext sealed inside an opaque resumeRef.id.
@@ -30,8 +32,10 @@ type SidechatResumeRecord struct {
 
 type sidechatClosedEntry struct {
 	SidechatID          string `json:"sidechatId"`
-	ProviderDataDeleted bool   `json:"providerDataDeleted"`
+	ProviderDataDeleted *bool  `json:"providerDataDeleted"`
 }
+
+var sidechatDigestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type sidechatClosedFile struct {
 	SchemaVersion int                            `json:"schemaVersion"`
@@ -57,84 +61,118 @@ func NewOpaqueSidechatResumeStore(dataDir string) (*OpaqueSidechatResumeStore, e
 		dataDir: dataDir,
 		closed:  make(map[string]sidechatClosedEntry),
 	}
-	if err := s.initKey(); err != nil {
+	if dataDir != "" {
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			return nil, fmt.Errorf("create sidechat data dir: %w", err)
+		}
+	}
+	unlock, err := s.lockAndLoad()
+	if err != nil {
 		return nil, err
 	}
-	if err := s.loadClosed(); err != nil {
+	defer unlock()
+	if err := s.initKey(); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *OpaqueSidechatResumeStore) initKey() error {
-	if s.dataDir != "" {
-		keyPath := filepath.Join(s.dataDir, "sidechat-resume.key")
-		raw, err := os.ReadFile(keyPath)
-		if err == nil {
-			decoded, derr := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(string(raw)))
-			if derr != nil || len(decoded) != 32 {
-				return fmt.Errorf("corrupt sidechat resume key file")
+// Lock a stable sibling, not the ledger inode replaced by each rename.
+// Callers also hold mu once the store has been published.
+func (s *OpaqueSidechatResumeStore) lockAndLoad() (func(), error) {
+	if s.dataDir == "" {
+		return func() {}, nil
+	}
+	path := filepath.Join(s.dataDir, "sidechat-resume.lock")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		unlock, err := trySidechatLock(path)
+		if err != nil {
+			return nil, fmt.Errorf("lock sidechat resume store: %w", err)
+		}
+		if unlock != nil {
+			if err := s.loadClosed(); err != nil {
+				unlock()
+				return nil, err
 			}
-			s.key = decoded
-			return nil
+			return unlock, nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("read sidechat resume key: %w", err)
+		if time.Now().After(deadline) {
+			return nil, errors.New("timed out locking sidechat resume store")
 		}
-		if err := os.MkdirAll(s.dataDir, 0o700); err != nil {
-			return fmt.Errorf("create sidechat data dir: %w", err)
-		}
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (s *OpaqueSidechatResumeStore) initKey() error {
+	keyPath := filepath.Join(s.dataDir, "sidechat-resume.key")
+	if s.dataDir != "" {
+		if err := s.readKey(keyPath); !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		encoded := base64.RawURLEncoding.EncodeToString(key) + "\n"
-		tmp := fmt.Sprintf("%s.%d.tmp", keyPath, os.Getpid())
-		if err := os.WriteFile(tmp, []byte(encoded), 0o600); err != nil {
-			return fmt.Errorf("write sidechat resume key: %w", err)
-		}
-		if err := os.Rename(tmp, keyPath); err != nil {
-			_ = os.Remove(tmp)
-			return fmt.Errorf("persist sidechat resume key: %w", err)
-		}
-		s.key = key
-		return nil
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return err
 	}
+	if s.dataDir != "" {
+		f, err := os.OpenFile(keyPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			return s.readKey(keyPath)
+		}
+		if err != nil {
+			return fmt.Errorf("create sidechat resume key: %w", err)
+		}
+		_, writeErr := f.WriteString(base64.RawURLEncoding.EncodeToString(key) + "\n")
+		if err := errors.Join(writeErr, f.Close()); err != nil {
+			_ = os.Remove(keyPath)
+			return fmt.Errorf("write sidechat resume key: %w", err)
+		}
+	}
 	s.key = key
 	return nil
 }
 
+func (s *OpaqueSidechatResumeStore) readKey(path string) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read sidechat resume key: %w", err)
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimSpace(string(raw)))
+	if err != nil || len(decoded) != 32 {
+		return errors.New("corrupt sidechat resume key file")
+	}
+	s.key = decoded
+	return nil
+}
+
 func (s *OpaqueSidechatResumeStore) loadClosed() error {
-	if s.dataDir == "" {
+	raw, err := os.ReadFile(filepath.Join(s.dataDir, "sidechat-closed.json"))
+	if errors.Is(err, os.ErrNotExist) && len(s.closed) == 0 {
 		return nil
 	}
-	raw, err := os.ReadFile(filepath.Join(s.dataDir, "sidechat-closed.json"))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
 		return fmt.Errorf("read sidechat tombstones: %w", err)
 	}
 	var doc sidechatClosedFile
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("parse sidechat tombstones: %w", err)
 	}
-	if doc.Closed != nil {
-		s.closed = doc.Closed
+	if doc.SchemaVersion != 1 || doc.Closed == nil {
+		return errors.New("invalid sidechat tombstone ledger")
 	}
+	for digest, entry := range doc.Closed {
+		if !sidechatDigestPattern.MatchString(digest) || entry.SidechatID == "" || entry.ProviderDataDeleted == nil {
+			return errors.New("invalid sidechat tombstone entry")
+		}
+	}
+	s.closed = doc.Closed
 	return nil
 }
 
 func (s *OpaqueSidechatResumeStore) persistClosedLocked() error {
 	if s.dataDir == "" {
 		return nil
-	}
-	if err := os.MkdirAll(s.dataDir, 0o700); err != nil {
-		return fmt.Errorf("create sidechat data dir: %w", err)
 	}
 	raw, err := MarshalCompactJSON(sidechatClosedFile{
 		SchemaVersion: 1,
@@ -143,13 +181,16 @@ func (s *OpaqueSidechatResumeStore) persistClosedLocked() error {
 	if err != nil {
 		return err
 	}
-	target := filepath.Join(s.dataDir, "sidechat-closed.json")
-	tmp := fmt.Sprintf("%s.%d.tmp", target, os.Getpid())
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+	tmp, err := os.CreateTemp(s.dataDir, "sidechat-closed.*.tmp")
+	if err != nil {
+		return fmt.Errorf("create sidechat tombstones: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(append(raw, '\n'))
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return fmt.Errorf("write sidechat tombstones: %w", err)
 	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
+	if err := os.Rename(tmp.Name(), filepath.Join(s.dataDir, "sidechat-closed.json")); err != nil {
 		return fmt.Errorf("persist sidechat tombstones: %w", err)
 	}
 	return nil
@@ -221,6 +262,11 @@ func (s *OpaqueSidechatResumeStore) Unseal(token string) (SidechatResumeRecord, 
 	if err != nil {
 		return SidechatResumeRecord{}, false, err
 	}
+	unlock, err := s.lockAndLoad()
+	if err != nil {
+		return SidechatResumeRecord{}, false, err
+	}
+	unlock()
 	if _, isClosed := s.closed[digest]; isClosed {
 		return SidechatResumeRecord{}, true, ErrSessionClosed("Side Chat has already been closed.")
 	}
@@ -252,10 +298,24 @@ func (s *OpaqueSidechatResumeStore) MarkClosed(token, sidechatID string, provide
 	if err != nil {
 		return err
 	}
+	if sidechatID == "" {
+		return errors.New("missing sidechat ID")
+	}
+	unlock, err := s.lockAndLoad()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	prev, hadPrev := s.closed[digest]
+	if hadPrev && prev.SidechatID != sidechatID {
+		return ErrSidechatUnavailable("Side Chat resume reference belongs to another Side Chat.")
+	}
+	if hadPrev && *prev.ProviderDataDeleted {
+		return nil
+	}
 	s.closed[digest] = sidechatClosedEntry{
 		SidechatID:          sidechatID,
-		ProviderDataDeleted: providerDataDeleted,
+		ProviderDataDeleted: &providerDataDeleted,
 	}
 	if err := s.persistClosedLocked(); err != nil {
 		if hadPrev {
@@ -276,6 +336,11 @@ func (s *OpaqueSidechatResumeStore) IsClosed(token string) (bool, bool, string) 
 	if err != nil {
 		return false, false, ""
 	}
+	// This lookup has no error channel. Keep known tombstones on read failure;
+	// Unseal and MarkClosed independently require a fresh, valid ledger.
+	if unlock, err := s.lockAndLoad(); err == nil {
+		unlock()
+	}
 	entry, ok := s.closed[digest]
-	return ok, entry.ProviderDataDeleted, entry.SidechatID
+	return ok, ok && *entry.ProviderDataDeleted, entry.SidechatID
 }

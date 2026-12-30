@@ -8,11 +8,14 @@ all: vet test-race build
 build:
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/codex-proxy ./cmd/codex-proxy
+	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/pi-proxy ./cmd/pi-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/antigravity-proxy ./cmd/antigravity-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/cc-proxy ./cmd/cc-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/kimi-proxy ./cmd/kimi-proxy
+	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/minimax-proxy ./cmd/minimax-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/grok-proxy ./cmd/grok-proxy
 	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/dsh-proxy ./cmd/dsh-proxy
+	CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/zcode-proxy ./cmd/zcode-proxy
 
 test:
 	go test -count=1 ./...

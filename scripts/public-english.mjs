@@ -25,7 +25,7 @@ export function isPublicPath(path) {
 }
 
 const HAN = /\p{Script=Han}/u;
-const ESCAPE = /\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})|&#([xX])([0-9A-Fa-f]+);|&#([0-9]{1,7});/g;
+const ESCAPE = /\\u\{([0-9A-Fa-f]+)\}|\\u([0-9A-Fa-f]{4})|&#([xX])([0-9A-Fa-f]+);|&#([0-9]+);/g;
 
 export function mediaReviewPath() {
   return fileURLToPath(new URL('./media-review.json', import.meta.url));
@@ -171,7 +171,6 @@ function isHanScalar(codePoint) {
 function escapeCode(match) {
   const hex = match[1] ?? match[2] ?? match[4];
   if (hex !== undefined) {
-    if (hex.length > 6) return null;
     return Number.parseInt(hex, 16);
   }
   return match[5] === undefined ? null : Number(match[5]);

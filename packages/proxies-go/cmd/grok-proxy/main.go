@@ -48,8 +48,9 @@ func main() {
 	}
 
 	exitCode := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
-		Tag:            "grok-proxy",
-		InstallSignals: true,
+		Tag:                   "grok-proxy",
+		InstallSignals:        true,
+		RecoverOversizedLines: true,
 		BarrierMethods: map[string]bool{
 			proxysdk.MethodInitialize: true,
 		},

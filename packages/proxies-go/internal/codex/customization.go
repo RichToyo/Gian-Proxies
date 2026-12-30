@@ -525,19 +525,6 @@ type fallbackRuleSelection struct {
 
 const maxCodexConfigFileBytes = 64 * 1024
 
-func ruleNativeType(fname string) string {
-	switch strings.ToLower(fname) {
-	case "agents.override.md":
-		return "agents.override.md"
-	case "agents.md":
-		return "agents.md"
-	case "claude.md":
-		return "claude.md"
-	default:
-		return "other-discovered"
-	}
-}
-
 // loadFallbackRuleSelection distinguishes unset, declared-empty, unreadable,
 // and declared fallback lists without silently defaulting empty or unreadable
 // config.toml to effective CLAUDE.md (R2-P2-3).

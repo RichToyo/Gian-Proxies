@@ -224,6 +224,9 @@ func NormalizeGrokOfficialQuota(raw json.RawMessage) ([]proxysdk.QuotaWindow, []
 				}
 			}
 			ms := t.UnixMilli()
+			if ms < 0 {
+				return nil, nil, errors.New("invalid reset timestamp")
+			}
 			resetAt = &ms
 		}
 		label := "Current period"

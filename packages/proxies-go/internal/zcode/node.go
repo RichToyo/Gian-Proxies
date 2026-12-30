@@ -17,7 +17,7 @@ const (
 	// PluginName is the human-readable display name.
 	PluginName = "ZCode"
 	// PluginVersion matches Manifest v4 pluginVersion for zcode-proxy.
-	PluginVersion = "0.8.0"
+	PluginVersion = "0.8.2"
 	// RuntimeID matches Manifest v4 runtime.id.
 	RuntimeID = "zcode"
 	// RuntimeDisplayName matches Manifest v4 runtime.displayName.
@@ -59,7 +59,7 @@ var CertifiedSource = PinnedSource{
 	Repository:               "https://github.com/zai-org/ZCode.git",
 	Commit:                   "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
 	CLIVersion:               "0.18.4",
-	NodeVersion:              "24.14.0",
+	NodeVersion:              "24.24.0",
 	PnpmVersion:              "10.33.2",
 	LockfileSHA256:           "8b5308e01bbc9f73a3cac898dbab573592e7042f48968422e51262e7ac4b8977",
 	Platform:                 "darwin-arm64",

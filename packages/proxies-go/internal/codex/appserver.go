@@ -565,9 +565,14 @@ func (c *AppServerClient) startOnce(ctx context.Context) error {
 	if err != nil {
 		return proxysdk.ErrRuntimeUnavailable(fmt.Sprintf("failed to spawn Codex CLI: %v", err), true)
 	}
-	pw := startProcWriterWithOptions(sp.Stdin, c.opts.AutoReplyTimeout, nil)
-
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		_ = sp.Stop(c.opts.TerminateGrace)
+		sp.CloseOutput()
+		return proxysdk.ErrCancelled("Codex runtime stopped during startup.")
+	}
+	pw := startProcWriterWithOptions(sp.Stdin, c.opts.AutoReplyTimeout, nil)
 	c.generation++
 	gen := c.generation
 	pw.setOnBroken(func(werr error) {
@@ -915,16 +920,6 @@ func buildServerReplyPayload(id json.RawMessage, result any, rpcErr *AppServerEr
 	return append(raw, '\n'), nil
 }
 
-// ReplyServerRequest sends a JSON-RPC response back to a server-initiated request
-// on the current generation. Prefer ReplyServerRequestForGenerationContext when
-// the originating generation and caller context are known (R10-P1-1, R11-P1-3).
-func (c *AppServerClient) ReplyServerRequest(id json.RawMessage, result any, rpcErr *AppServerError) error {
-	c.mu.Lock()
-	gen := c.generation
-	c.mu.Unlock()
-	return c.ReplyServerRequestForGenerationContext(context.Background(), gen, id, result, rpcErr)
-}
-
 // ReplyServerRequestForGeneration atomically verifies that gen still matches the
 // active runtime generation before writing a reply (R10-P1-1, R11-P1-3).
 func (c *AppServerClient) ReplyServerRequestForGeneration(gen int64, id json.RawMessage, result any, rpcErr *AppServerError) error {
@@ -999,6 +994,7 @@ func (c *AppServerClient) sendRawOnProc(ctx context.Context, pw *procWriter, pay
 }
 
 func (c *AppServerClient) readStdout(gen int64, sp *proxysdk.SupervisedProcess) {
+	go sp.ReapOnExit(c.opts.TerminateGrace)
 	defer func() { _ = sp.Stdout.Close() }()
 	reader := bufio.NewReaderSize(sp.Stdout, 64*1024)
 	for {
@@ -1012,7 +1008,10 @@ func (c *AppServerClient) readStdout(gen int64, sp *proxysdk.SupervisedProcess) 
 		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				waitErr := sp.Wait()
+				waitErr := sp.Stop(c.opts.TerminateGrace)
+				if waitErr == nil {
+					waitErr = sp.Wait()
+				}
 				msg := "Codex app-server exited unexpectedly."
 				if waitErr != nil {
 					msg = fmt.Sprintf("Codex app-server exited: %v", waitErr)
@@ -1034,54 +1033,42 @@ func (c *AppServerClient) readStdout(gen int64, sp *proxysdk.SupervisedProcess) 
 	}
 }
 
-func readAppServerLine(r *bufio.Reader, maxBytes int) (string, bool, error) {
+// readCodexLine stops at the first fragment beyond the payload budget. Keep
+// the newline flag: rollout replay tolerates an incomplete final record only.
+func readCodexLine(r *bufio.Reader, maxBytes int) ([]byte, bool, error) {
 	var buf []byte
-	oversized := false
 	for {
 		frag, err := r.ReadSlice('\n')
-		if len(frag) > 0 {
-			if !oversized {
-				if len(buf)+len(frag) > maxBytes+1 {
-					if len(buf) < 16*1024 {
-						need := 16*1024 - len(buf)
-						if need > len(frag) {
-							need = len(frag)
-						}
-						buf = append(buf, frag[:need]...)
-					}
-					oversized = true
-				} else {
-					buf = append(buf, frag...)
-				}
-			}
-		}
 		if err == nil {
-			if oversized {
-				return string(buf), true, nil
-			}
-			line := buf[:len(buf)-1]
-			if len(line) > 0 && line[len(line)-1] == '\r' {
-				line = line[:len(line)-1]
-			}
-			if len(line) > maxBytes {
-				return string(line[:min(len(line), 16*1024)]), true, nil
-			}
-			return string(line), false, nil
+			frag = frag[:len(frag)-1]
+		} else if err != bufio.ErrBufferFull && (err != io.EOF || len(buf)+len(frag) == 0) {
+			return nil, false, err
 		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
+		buf = append(buf, frag...)
+		line := bytes.TrimSuffix(buf, []byte{'\r'})
+		if err != bufio.ErrBufferFull || len(line) > maxBytes {
+			return line, err == nil, nil
 		}
-		if errors.Is(err, io.EOF) {
-			if len(buf) == 0 {
-				return "", false, io.EOF
-			}
-			if oversized {
-				return string(buf), true, nil
-			}
-			return string(buf), false, nil
-		}
-		return "", false, err
 	}
+}
+
+func discardLineRemainder(r *bufio.Reader) {
+	for {
+		if _, err := r.ReadSlice('\n'); err != bufio.ErrBufferFull {
+			return
+		}
+	}
+}
+
+func readAppServerLine(r *bufio.Reader, maxBytes int) (string, bool, error) {
+	line, terminated, err := readCodexLine(r, maxBytes)
+	oversized := len(line) > maxBytes
+	text := string(line)
+	// Only a skippable preview needs draining. Other oversized frames are fatal.
+	if oversized && !terminated && isThreadStartedPreview(text) {
+		discardLineRemainder(r)
+	}
+	return text, oversized, err
 }
 
 // isThreadStartedPreview performs whitespace-tolerant detection of oversized
@@ -1187,10 +1174,19 @@ func normalizeJSONID(raw json.RawMessage) (string, bool) {
 
 func (c *AppServerClient) readStderr(gen int64, r io.ReadCloser) {
 	defer func() { _ = r.Close() }()
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 4096), 64*1024)
-	for scanner.Scan() {
-		line := proxysdk.RedactSensitiveText(scanner.Text())
+	reader := bufio.NewReaderSize(r, 4096)
+	for {
+		raw, terminated, err := readCodexLine(reader, 64*1024)
+		if err != nil {
+			return
+		}
+		if len(raw) > 64*1024 {
+			if !terminated {
+				discardLineRemainder(reader)
+			}
+			continue
+		}
+		line := proxysdk.RedactSensitiveText(string(raw))
 		c.mu.Lock()
 		if c.generation == gen {
 			c.stderrLines = append(c.stderrLines, line)

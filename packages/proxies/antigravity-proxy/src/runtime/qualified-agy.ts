@@ -39,6 +39,7 @@ export const AGY_1528_DIGEST = 'c3d7830aea80434d3be632b5a8a11e47bb3f765856c2aa01
 export const AGY_1529_DIGEST = '73515a20ad4c9902aabf1bb2198099eaf1d9b5d96b700c96d16dbc166a1093a4';
 export const AGY_1530_DIGEST = '7cd27f5a70f4ac8987f71f63bd46cea9be4eb02eb7782495dce665c7b37adc11';
 export const AGY_161_DIGEST = 'dac8e7543ff4327494157505beac2f0ceb9f4f36c8a2040a7508da451c3c202f';
+export const AGY_166_DIGEST = 'af5cb9c6a6a336a42dbaa3333a123dafc7f2bfc2403c030a88a95295007057fc';
 
 /** Qualified `agy` builds that support `--process-per-session` with isolated config/app-data dirs. */
 export const AGY_ISOLATED_WORKER_DIGESTS: ReadonlySet<string> = new Set([
@@ -47,6 +48,7 @@ export const AGY_ISOLATED_WORKER_DIGESTS: ReadonlySet<string> = new Set([
   AGY_1529_DIGEST,
   AGY_1530_DIGEST,
   AGY_161_DIGEST,
+  AGY_166_DIGEST,
 ]);
 
 // Worker isolation does not prove subscription-only billing behavior.

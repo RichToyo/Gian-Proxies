@@ -104,14 +104,17 @@ type WebRuntime struct {
 	onDown         func()
 	httpCli        *http.Client
 
-	mu       sync.Mutex
-	proc     *proxysdk.SupervisedProcess
-	endpoint *WebEndpoint
-	ws       *wsClient
-	subs     map[string]bool
-	subWait  map[string]chan int
-	reqSeq   atomic.Int64
-	stopped  bool
+	mu           sync.Mutex
+	proc         *proxysdk.SupervisedProcess
+	endpoint     *WebEndpoint
+	ws           *wsClient
+	subs         map[string]bool
+	subWait      map[string]chan int
+	reqSeq       atomic.Int64
+	stopped      bool
+	starting     chan struct{}
+	cancelStart  context.CancelFunc
+	reconnecting chan struct{}
 }
 
 // NewWebRuntime creates a lazily started Kimi web supervisor.
@@ -132,6 +135,10 @@ func NewWebRuntime(
 		onDown:         onDown,
 		httpCli: &http.Client{
 			Transport: &http.Transport{DisableKeepAlives: true},
+			// Only the original loopback server may receive authenticated requests.
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 		subs:    make(map[string]bool),
 		subWait: make(map[string]chan int),
@@ -141,17 +148,43 @@ func NewWebRuntime(
 // EnsureStarted verifies kimi version, spawns `kimi web --json`, checks healthz,
 // and opens the `/api/v1/ws` conversation feed.
 func (r *WebRuntime) EnsureStarted(ctx context.Context) error {
-	r.mu.Lock()
-	if r.stopped {
+	for {
+		r.mu.Lock()
+		if r.stopped {
+			r.mu.Unlock()
+			return proxysdk.ErrSessionClosed("The proxy service is shutting down.")
+		}
+		if r.endpoint != nil && r.ws != nil && r.reconnecting == nil {
+			r.mu.Unlock()
+			return nil
+		}
+		wait := r.starting
+		if wait == nil {
+			wait = r.reconnecting
+		}
+		if wait == nil {
+			startCtx, cancel := context.WithCancel(ctx)
+			r.starting = make(chan struct{})
+			r.cancelStart = cancel
+			r.mu.Unlock()
+			err := r.startOnce(startCtx)
+			cancel()
+			r.mu.Lock()
+			close(r.starting)
+			r.starting, r.cancelStart = nil, nil
+			r.mu.Unlock()
+			return err
+		}
 		r.mu.Unlock()
-		return proxysdk.ErrSessionClosed("The proxy service is shutting down.")
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if r.endpoint != nil && r.ws != nil {
-		r.mu.Unlock()
-		return nil
-	}
-	r.mu.Unlock()
+}
 
+func (r *WebRuntime) startOnce(ctx context.Context) error {
 	// Verify binary version before spawning `kimi web`.
 	vRes, err := proxysdk.RunBoundedCommand(ctx, r.kimiBin, []string{"--version"}, "", ChildEnv(r.env, r.getenv), 8*time.Second, 64*1024)
 	if err != nil {
@@ -177,12 +210,17 @@ func (r *WebRuntime) EnsureStarted(ctx context.Context) error {
 		Env:    ChildEnv(r.env, r.getenv),
 		Stdin:  false,
 		Stdout: true,
-		Stderr: true,
 	})
 	if err != nil {
 		return proxysdk.ErrRuntimeUnavailable(fmt.Sprintf("failed to spawn kimi web: %v", err), true)
 	}
-	go io.Copy(io.Discard, sp.Stderr)
+	published := false
+	defer func() {
+		if !published {
+			_ = sp.Stop(2 * time.Second)
+			sp.CloseOutput()
+		}
+	}()
 
 	readyCh := make(chan string, 1)
 	errCh := make(chan error, 1)
@@ -194,6 +232,7 @@ func (r *WebRuntime) EnsureStarted(ctx context.Context) error {
 			return
 		}
 		readyCh <- line
+		_, _ = io.Copy(io.Discard, sp.Stdout)
 	}()
 
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -203,32 +242,33 @@ func (r *WebRuntime) EnsureStarted(ctx context.Context) error {
 	select {
 	case readyLine = <-readyCh:
 	case rerr := <-errCh:
-		_ = sp.Stop(2 * time.Second)
 		return proxysdk.ErrRuntimeUnavailable(fmt.Sprintf("kimi web exited during startup: %v", rerr), true)
 	case <-startCtx.Done():
-		_ = sp.Stop(2 * time.Second)
 		return proxysdk.ErrRuntimeUnavailable("kimi web did not report ready within timeout.", true)
 	}
 
 	ep, err := ParseReadyLine(readyLine)
 	if err != nil {
-		_ = sp.Stop(2 * time.Second)
 		return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
 	}
 
 	if !r.checkHealthz(ctx, ep) {
-		_ = sp.Stop(2 * time.Second)
 		return proxysdk.ErrRuntimeUnavailable("Kimi server is not healthy after ready line.", true)
 	}
 
 	wsURL := strings.Replace(ep.BaseURL, "http://", "ws://", 1) + "/api/v1/ws"
-	ws, err := dialWS(wsURL, map[string]string{"Authorization": "Bearer " + ep.Token}, 15*time.Second)
+	ws, err := dialWSContext(ctx, wsURL, map[string]string{"Authorization": "Bearer " + ep.Token}, 15*time.Second)
 	if err != nil {
-		_ = sp.Stop(2 * time.Second)
 		return proxysdk.ErrRuntimeUnavailable(fmt.Sprintf("failed to connect Kimi WebSocket: %v", err), true)
 	}
 
 	r.mu.Lock()
+	if r.stopped || ctx.Err() != nil {
+		r.mu.Unlock()
+		_ = ws.conn.Close()
+		return proxysdk.ErrCancelled("Kimi web startup cancelled.")
+	}
+	published = true
 	r.proc = sp
 	r.endpoint = &ep
 	r.ws = ws
@@ -242,16 +282,23 @@ func (r *WebRuntime) wsReadLoop(ws *wsClient, sp *proxysdk.SupervisedProcess) {
 	for {
 		text, err := ws.ReadText()
 		if err != nil {
+			_ = ws.conn.Close()
 			r.mu.Lock()
-			wasCurrent := r.ws == ws
-			stopped := r.stopped
+			if r.ws != ws || r.stopped {
+				r.mu.Unlock()
+				return
+			}
+			r.ws = nil
+			// Only one reader owns retries, even if a replacement socket
+			// fails while its subscriptions are still being restored.
+			owner := r.reconnecting == nil
+			if owner {
+				r.reconnecting = make(chan struct{})
+			}
 			ep := r.endpoint
 			var trackedSubs []string
 			for sid := range r.subs {
 				trackedSubs = append(trackedSubs, sid)
-			}
-			if wasCurrent {
-				r.ws = nil
 			}
 			waiters := r.subWait
 			r.subWait = make(map[string]chan int)
@@ -259,7 +306,7 @@ func (r *WebRuntime) wsReadLoop(ws *wsClient, sp *proxysdk.SupervisedProcess) {
 			for _, ch := range waiters {
 				ch <- -1
 			}
-			if !wasCurrent || stopped {
+			if !owner {
 				return
 			}
 			if r.onDisconnected != nil {
@@ -276,14 +323,18 @@ func (r *WebRuntime) wsReadLoop(ws *wsClient, sp *proxysdk.SupervisedProcess) {
 			}
 
 			r.mu.Lock()
-			if r.proc == sp {
+			notify := r.proc == sp && !r.stopped
+			if notify {
 				r.endpoint = nil
 				r.proc = nil
 				r.ws = nil
 			}
+			close(r.reconnecting)
+			r.reconnecting = nil
 			r.mu.Unlock()
 			_ = sp.Stop(2 * time.Second)
-			if r.onDown != nil {
+			sp.CloseOutput()
+			if notify && r.onDown != nil {
 				r.onDown()
 			}
 			return
@@ -360,9 +411,17 @@ func (r *WebRuntime) reconnectAndResubscribe(sp *proxysdk.SupervisedProcess, ep 
 				break
 			}
 		}
-		if resubOK {
+		r.mu.Lock()
+		if resubOK && r.ws == newWS {
+			close(r.reconnecting)
+			r.reconnecting = nil
+			r.mu.Unlock()
 			return true
 		}
+		if r.ws == newWS {
+			r.ws = nil
+		}
+		r.mu.Unlock()
 		_ = newWS.Close()
 	}
 	return false
@@ -393,6 +452,10 @@ func (r *WebRuntime) sendSubscribe(ctx context.Context, ws *wsClient, nativeSess
 	ch := make(chan int, 1)
 
 	r.mu.Lock()
+	if r.ws != ws || r.stopped {
+		r.mu.Unlock()
+		return proxysdk.ErrRuntimeUnavailable("Kimi WebSocket is not connected.", true)
+	}
 	r.subWait[reqID] = ch
 	r.mu.Unlock()
 
@@ -517,9 +580,18 @@ func (r *WebRuntime) requestWithEndpoint(
 	}
 	defer resp.Body.Close()
 
-	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 32*1024*1024))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, proxysdk.NewDomainError(proxysdk.DomainRuntimeError, "Kimi server rate limited the request.", true,
+			map[string]any{"httpStatus": resp.StatusCode})
+	}
+
+	const maxResponse = 32 * 1024 * 1024
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return nil, proxysdk.ErrRuntimeError(err.Error(), true)
+	}
+	if len(rawResp) > maxResponse {
+		return nil, proxysdk.ErrRuntimeError("Kimi server response exceeds 32 MiB.", false)
 	}
 	var env struct {
 		Code *int            `json:"code"`
@@ -537,6 +609,9 @@ func (r *WebRuntime) requestWithEndpoint(
 	// kap-server 2.1.1 reports successful :dismiss with code 40909 + {dismissed: true}
 	dismissed := resp.StatusCode >= 200 && resp.StatusCode < 300 && method == http.MethodPost &&
 		dismissPathRe.MatchString(path) && *env.Code == 40909
+	if (resp.StatusCode < 200 || resp.StatusCode >= 300) && *env.Code == 0 {
+		return nil, proxysdk.ErrRuntimeError(fmt.Sprintf("Kimi server returned HTTP %d.", resp.StatusCode), resp.StatusCode >= 500)
+	}
 	if *env.Code != 0 && !dismissed {
 		return nil, (&APIError{
 			Code:       *env.Code,
@@ -551,6 +626,9 @@ func (r *WebRuntime) requestWithEndpoint(
 func (r *WebRuntime) Stop() error {
 	r.mu.Lock()
 	r.stopped = true
+	starting, cancel := r.starting, r.cancelStart
+	waiters := r.subWait
+	r.subWait = make(map[string]chan int)
 	ep := r.endpoint
 	ws := r.ws
 	sp := r.proc
@@ -559,6 +637,13 @@ func (r *WebRuntime) Stop() error {
 	r.proc = nil
 	r.mu.Unlock()
 
+	if cancel != nil {
+		cancel()
+		<-starting
+	}
+	for _, ch := range waiters {
+		ch <- -1
+	}
 	if ws != nil {
 		_ = ws.Close()
 	}
@@ -566,6 +651,7 @@ func (r *WebRuntime) Stop() error {
 		_, _ = r.requestWithEndpoint(context.Background(), *ep, http.MethodPost, "/api/v1/shutdown", nil, map[string]any{}, 3*time.Second)
 	}
 	if sp != nil {
+		defer sp.CloseOutput()
 		return sp.Stop(3 * time.Second)
 	}
 	return nil

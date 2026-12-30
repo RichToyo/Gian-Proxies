@@ -416,6 +416,7 @@ func (hc *historyCollector) finish() []proxysdk.ReplayEvent {
 }
 
 type agySession struct {
+	toolProfile                   proxysdk.ToolProfile
 	id                            string
 	streamID                      string
 	nativeSessionID               string
@@ -643,6 +644,10 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 
 func (p *Proxy) newLaneClient(profile AgyLaunchProfile) *ACPClient {
 	laneKey := profile.Key()
+	args := append([]string(nil), p.extraArgs...)
+	if profile.HostOnly {
+		args = nil
+	}
 	return NewACPClient(ACPClientOptions{
 		BinaryPath:           p.opts.BinaryPath,
 		CWD:                  p.agyCWD,
@@ -651,7 +656,7 @@ func (p *Proxy) newLaneClient(profile AgyLaunchProfile) *ACPClient {
 		LaunchConfirmTimeout: p.opts.LaunchConfirmTimeout,
 		Qualification:        p.opts.Qualification,
 		Env:                  p.opts.Env,
-		ExtraArgs:            append([]string(nil), p.extraArgs...),
+		ExtraArgs:            args,
 		OnSessionUpdate: func(n ACPSessionNotification) {
 			p.onSessionUpdate(laneKey, n)
 		},
@@ -914,7 +919,7 @@ func (p *Proxy) handleInitialize(ctx context.Context, raw json.RawMessage) (prox
 		Protocol:     proxysdk.ProtocolNegotiated{Name: proxysdk.ProtocolName, Version: ver},
 		Plugin:       proxysdk.PluginIdentity{ID: PluginID, Name: PluginName, Version: PluginVersion},
 		Process:      proxysdk.ProcessDescriptor{Scope: proxysdk.ProcessScopeShared},
-		Capabilities: caps,
+		Capabilities: proxysdk.WithToolProfile(caps, proxysdk.BestEffort, "resourcesAndTasks"),
 	}, nil
 }
 
@@ -1475,7 +1480,10 @@ func (p *Proxy) applyNativeConfig(
 
 func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (proxysdk.SessionResult, error) {
 	var params proxysdk.SessionCreateParams
-	if err := json.Unmarshal(raw, &params); err != nil || params.SessionID == "" || params.Workspace.CWD == "" {
+	if err := proxysdk.DecodeSessionCreate(raw, &params); err != nil {
+		return proxysdk.SessionResult{}, err
+	}
+	if params.SessionID == "" || params.Workspace.CWD == "" {
 		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid session.create params."}
 	}
 	if params.Config == nil {
@@ -1525,6 +1533,10 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 		return proxysdk.SessionResult{}, proxysdk.ErrSessionNotFound("")
 	}
 
+	if existing != nil && !existing.hostClosed && existing.toolProfile != params.ToolProfile {
+		p.mu.Unlock()
+		return proxysdk.SessionResult{}, proxysdk.ErrConflict("Cannot change the session toolProfile.")
+	}
 	sameLiveNative := existing != nil && !existing.hostClosed &&
 		params.NativeSession != nil && params.NativeSession.ID != "" &&
 		params.NativeSession.ID == existing.nativeSessionID &&
@@ -1560,6 +1572,23 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 	}
 
 	profile := BuildLaunchProfile(params.Config, len(params.HostServices) > 0)
+	if params.ToolProfile == proxysdk.HostOnly {
+		profile = BuildLaunchProfile(proxysdk.ConfigMap{"agy_terminal_sandbox": "on", "agy_tool_permission": "request-review", "agy_outside_files": "ask"}, false)
+		profile.HostOnly = true
+	} else if len(params.HostServices) > 0 {
+		var extNames []string
+		seenExt := make(map[string]bool)
+		for _, svc := range params.HostServices {
+			if svc.ID != "" && svc.ID != "gian" && !seenExt[svc.ID] {
+				seenExt[svc.ID] = true
+				extNames = append(extNames, svc.ID)
+			}
+		}
+		if len(extNames) > 0 {
+			sort.Strings(extNames)
+			profile.ExternalMCPNames = extNames
+		}
+	}
 	laneKey := profile.Key()
 	client := p.getOrCreateLaneClient(profile)
 	createSucceeded := false
@@ -1601,7 +1630,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 	}()
 
 	// P0-1: Prepare MCP servers (NEVER forward Host bearer directly to bound agy).
-	mcpServers, relay, err := p.prepareMCPServers(params.SessionID, params.HostServices)
+	mcpServers, relay, err := p.prepareMCPServers(params.SessionID, params.HostServices, params.ToolProfile == proxysdk.HostOnly)
 	if err != nil {
 		return proxysdk.SessionResult{}, err
 	}
@@ -1683,6 +1712,9 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 			}
 		}
 
+		if profile.HostOnly {
+			rpcParams["disableBuiltInTools"] = true
+		}
 		onLate := func(lateGen int64, lateRaw json.RawMessage, lateErr error) {
 			if lateErr != nil || len(lateRaw) == 0 {
 				var (
@@ -2028,6 +2060,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	sess := &agySession{
+		toolProfile:                   params.ToolProfile,
 		id:                            params.SessionID,
 		streamID:                      proxysdk.NewUUID(),
 		nativeSessionID:               nativeID,
@@ -2804,13 +2837,6 @@ func (p *Proxy) closeLateNativeAndReconcile(
 	p.mu.Unlock()
 }
 
-func deadlineOrDefault(ctx context.Context, fallback time.Duration) time.Time {
-	if dl, ok := ctx.Deadline(); ok {
-		return dl
-	}
-	return time.Now().Add(fallback)
-}
-
 // scopedRelayPolicy implements R2-P0-1 matching TS a6d3a11:v2-adapter.ts:297-306:
 // requires exact live session, exact current relay instance, exact non-empty
 // native conversation ID, active turn, and explicit user approval for Side Chats.
@@ -2916,7 +2942,32 @@ func (p *Proxy) approveSidechatRelayCall(ctx context.Context, sess *agySession, 
 	}
 }
 
-func (p *Proxy) prepareMCPServers(sessionID string, services []proxysdk.HostServiceDescriptor) ([]map[string]any, *StdioMCPRelay, error) {
+func encodeACPHTTPMCPServer(svc proxysdk.HostServiceDescriptor) (map[string]any, error) {
+	u, err := url.Parse(svc.Transport.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, proxysdk.ErrConfigValueInvalid(fmt.Sprintf("External MCP service %q requires an absolute http(s) URL.", svc.ID))
+	}
+	keys := make([]string, 0, len(svc.Transport.Headers))
+	for k, v := range svc.Transport.Headers {
+		if strings.Contains(v, "gian_mcp_v1.") {
+			return nil, proxysdk.ErrConfigValueInvalid("External MCP service cannot carry internal Gian MCP credentials.")
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	hdrs := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		hdrs = append(hdrs, map[string]any{"name": k, "value": svc.Transport.Headers[k]})
+	}
+	return map[string]any{
+		"type":    "http",
+		"name":    svc.ID,
+		"url":     svc.Transport.URL,
+		"headers": hdrs,
+	}, nil
+}
+
+func (p *Proxy) prepareMCPServers(sessionID string, services []proxysdk.HostServiceDescriptor, hostOnly bool) ([]map[string]any, *StdioMCPRelay, error) {
 	if len(services) == 0 {
 		return []map[string]any{}, nil, nil
 	}
@@ -2934,14 +2985,25 @@ func (p *Proxy) prepareMCPServers(sessionID string, services []proxysdk.HostServ
 	p.mu.Lock()
 	nativeHTTP := p.nativeHttpAllowedLocked()
 	canRelay := p.canRelayLocked()
+	acpHTTPCapable := p.negotiated != nil && p.negotiated.AgentCapabilities != nil &&
+		p.negotiated.AgentCapabilities.MCPCapabilities != nil &&
+		p.negotiated.AgentCapabilities.MCPCapabilities.HTTP
 	p.mu.Unlock()
 
 	if nativeHTTP {
 		servers := make([]map[string]any, 0, len(services))
 		for _, svc := range services {
-			var hdrs []map[string]any
-			for k, v := range svc.Transport.Headers {
-				hdrs = append(hdrs, map[string]any{"name": k, "value": v})
+			if hostOnly && svc.ID != "gian" {
+				continue
+			}
+			keys := make([]string, 0, len(svc.Transport.Headers))
+			for k := range svc.Transport.Headers {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			hdrs := make([]map[string]any, 0, len(keys))
+			for _, k := range keys {
+				hdrs = append(hdrs, map[string]any{"name": k, "value": svc.Transport.Headers[k]})
 			}
 			servers = append(servers, map[string]any{
 				"type":    "http",
@@ -2953,36 +3015,71 @@ func (p *Proxy) prepareMCPServers(sessionID string, services []proxysdk.HostServ
 		return servers, nil, nil
 	}
 
-	// P0-1 & R2-P0-1 & AGY-P1-6: Bound agy CLI MUST pass exact SHA-256 + version
-	// relay qualification and use the Unix-socket stdio relay (NEVER forwarding
-	// Host bearer directly). Only enforce _meta conversation_id scoped policy on
-	// isolated 1.5.27+ builds (mcpCapabilities.http: true); older 1.5.20/1.5.24
-	// builds do not send _meta conversation_id.
-	if !canRelay {
-		return nil, nil, proxysdk.ErrCapabilityNotSupported("This Antigravity runtime build is not qualified for Gian MCP tools.")
-	}
-	p.mu.Lock()
-	scoped := p.usesScopedRelayLocked()
-	srvName := "gian"
-	if !scoped {
-		p.relaySeq++
-		if p.relaySeq > 1 {
-			srvName = fmt.Sprintf("gian_%d", p.relaySeq)
+	var gianServices []proxysdk.HostServiceDescriptor
+	var externalServices []proxysdk.HostServiceDescriptor
+	for _, svc := range services {
+		if svc.ID == "gian" {
+			gianServices = append(gianServices, svc)
+		} else if !hostOnly {
+			externalServices = append(externalServices, svc)
 		}
 	}
-	p.mu.Unlock()
 
+	servers := make([]map[string]any, 0, len(gianServices)+len(externalServices))
 	var relay *StdioMCPRelay
-	var policy RelayToolPolicy
-	if scoped {
-		policy = p.scopedRelayPolicy(sessionID, false, func() *StdioMCPRelay { return relay })
+
+	// P0-1 & R2-P0-1 & AGY-P1-6: Bound agy CLI MUST pass exact SHA-256 + version
+	// relay qualification and use the Unix-socket stdio relay for the internal
+	// "gian" service (NEVER forwarding Host bearer directly). Only enforce _meta
+	// conversation_id scoped policy on isolated 1.5.27+ builds (mcpCapabilities.http: true);
+	// older 1.5.20/1.5.24 builds do not send _meta conversation_id.
+	if len(gianServices) > 0 {
+		if !canRelay {
+			return nil, nil, proxysdk.ErrCapabilityNotSupported("This Antigravity runtime build is not qualified for Gian MCP tools.")
+		}
+		p.mu.Lock()
+		scoped := p.usesScopedRelayLocked()
+		srvName := "gian"
+		if !scoped {
+			p.relaySeq++
+			if p.relaySeq > 1 {
+				srvName = fmt.Sprintf("gian_%d", p.relaySeq)
+			}
+		}
+		p.mu.Unlock()
+
+		var policy RelayToolPolicy
+		if scoped {
+			policy = p.scopedRelayPolicy(sessionID, false, func() *StdioMCPRelay { return relay })
+		}
+		var err error
+		relay, err = NewStdioMCPRelay(srvName, gianServices, policy)
+		if err != nil {
+			return nil, nil, err
+		}
+		servers = append(servers, relay.ACPServerDescriptor(p.opts.SelfExecutable))
 	}
-	var err error
-	relay, err = NewStdioMCPRelay(srvName, services, policy)
-	if err != nil {
-		return nil, nil, err
+
+	if len(externalServices) > 0 {
+		if !acpHTTPCapable {
+			if relay != nil {
+				_ = relay.Close()
+			}
+			return nil, nil, proxysdk.ErrCapabilityNotSupported("This Antigravity runtime build does not support external HTTP MCP servers.")
+		}
+		for _, svc := range externalServices {
+			entry, err := encodeACPHTTPMCPServer(svc)
+			if err != nil {
+				if relay != nil {
+					_ = relay.Close()
+				}
+				return nil, nil, err
+			}
+			servers = append(servers, entry)
+		}
 	}
-	return []map[string]any{relay.ACPServerDescriptor(p.opts.SelfExecutable)}, relay, nil
+
+	return servers, relay, nil
 }
 
 // interruptActiveTurnForClose cancels any pending interaction cards on sess's
@@ -3544,11 +3641,11 @@ func (p *Proxy) ensureAttachedOnRunningGeneration(ctx context.Context, sess *agy
 	wakeCtx, cancel := context.WithTimeout(ctx, p.createTimeout)
 	defer cancel()
 
-	resRaw, latePending, gen, err := client.CallBoundedWithLateCleanup(wakeCtx, "session/resume", map[string]any{
-		"sessionId":  nativeID,
-		"cwd":        cwd,
-		"mcpServers": mcpServers,
-	}, func(lateGen int64, lateRaw json.RawMessage, lateErr error) {
+	resume := map[string]any{"sessionId": nativeID, "cwd": cwd, "mcpServers": mcpServers}
+	if sess.toolProfile == proxysdk.HostOnly {
+		resume["disableBuiltInTools"] = true
+	}
+	resRaw, latePending, gen, err := client.CallBoundedWithLateCleanup(wakeCtx, "session/resume", resume, func(lateGen int64, lateRaw json.RawMessage, lateErr error) {
 		if lateErr != nil || len(lateRaw) == 0 {
 			p.mu.Lock()
 			delete(p.slots, slot.id)
@@ -3914,7 +4011,7 @@ func (p *Proxy) handleSessionFork(ctx context.Context, raw json.RawMessage) (pro
 		p.mu.Unlock()
 		return proxysdk.SessionForkResult{}, proxysdk.ErrSessionNotFound("")
 	}
-	if src.gianTools {
+	if src.gianTools || src.toolProfile == proxysdk.HostOnly {
 		p.mu.Unlock()
 		return proxysdk.SessionForkResult{}, proxysdk.ErrCapabilityNotSupported("Cannot fork an Antigravity session with Gian MCP tools attached.")
 	}
@@ -4116,6 +4213,10 @@ func (p *Proxy) handleSidechatCreate(ctx context.Context, raw json.RawMessage) (
 		return proxysdk.SidechatResult{}, proxysdk.ErrConflict("Side Chat id was reused with different creation parameters.")
 	}
 	parent := p.sessions[params.ParentSessionID]
+	if parent != nil && parent.toolProfile == proxysdk.HostOnly {
+		p.mu.Unlock()
+		return proxysdk.SidechatResult{}, proxysdk.ErrCapabilityNotSupported("Cannot branch host_only sessions.")
+	}
 	if parent == nil || parent.hostClosed || parent.isSidechat || parent.streamID != params.ParentStreamID {
 		p.mu.Unlock()
 		return proxysdk.SidechatResult{}, proxysdk.ErrSessionNotFound("")
@@ -4354,6 +4455,10 @@ func (p *Proxy) handleSidechatResume(ctx context.Context, raw json.RawMessage) (
 		return proxysdk.SidechatResult{}, proxysdk.ErrConflict("Side Chat id is already attached with a different resume reference.")
 	}
 	parent := p.sessions[params.ParentSessionID]
+	if parent != nil && parent.toolProfile == proxysdk.HostOnly {
+		p.mu.Unlock()
+		return proxysdk.SidechatResult{}, proxysdk.ErrCapabilityNotSupported("Cannot branch host_only sessions.")
+	}
 	var (
 		client      *ACPClient
 		laneKey     string
@@ -5242,6 +5347,10 @@ func (p *Proxy) onPermissionRequest(laneKey string, req ACPPermissionRequest) AC
 		}
 	}
 
+	if sess.toolProfile == proxysdk.HostOnly {
+		p.mu.Unlock()
+		return ACPPermissionResponse{Outcome: map[string]any{"outcome": "cancelled"}}
+	}
 	seq := p.permSeq.Add(1)
 	interID := fmt.Sprintf("perm:%s:%s:%d", sess.id, at.turnID, seq)
 	actions := make([]proxysdk.InteractionAction, 0, len(req.Options))
@@ -6070,6 +6179,7 @@ func (p *Proxy) snapshotLocked(s *agySession) proxysdk.Session {
 		cfg = proxysdk.ConfigMap{}
 	}
 	snap := proxysdk.Session{
+		ToolProfile:      s.toolProfile,
 		ID:               s.id,
 		NativeSession:    &proxysdk.NativeSessionID{ID: s.nativeSessionID},
 		StreamID:         s.streamID,

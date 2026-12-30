@@ -1079,12 +1079,14 @@ test('a slow query inside an injected deadline uses a private cwd and leaves HOM
   const document = modelsDocument([
     { id: 'gemini-slow', label: 'Gemini Slow' },
   ]);
+  // It covers the start of the helper too, which takes seconds on a busy computer.
+  const deadlineMs = 20_000;
   const catalog = new AntigravityCliModels(isolatedOptions(paths, {
     GEMINI_HOME: gemini,
     GIAN_AGENT_HOME: gemini,
     FAKE_AGY_CLI_DELAY_MS: '200',
     FAKE_AGY_CLI_STDOUT: document,
-  }, { timeoutMs: 1_000, stopMs: 1_000 }));
+  }, { timeoutMs: deadlineMs, stopMs: 1_000 }));
   const started = Date.now();
   try {
     const first = await catalog.list();
@@ -1112,7 +1114,7 @@ test('a slow query inside an injected deadline uses a private cwd and leaves HOM
     assert.equal(secondReport.gianAgentHome, gemini);
     await assertAbsent(secondReport.cwd);
     assert.equal((await stat(gemini)).isDirectory(), true);
-    assert.ok(Date.now() - started < 5_000);
+    assert.ok(Date.now() - started < deadlineMs, 'neither query waits for its deadline');
   } finally {
     await catalog.stop().catch(() => undefined);
     await rm(paths.root, { recursive: true, force: true });

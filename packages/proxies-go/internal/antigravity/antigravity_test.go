@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -236,6 +237,7 @@ func TestHelperProcess(t *testing.T) {
 				})
 			}
 		case "session/new":
+			profiletest.Record("new", map[string]any{"params": msg.Params, "args": cliArgs})
 			slowNewFlag := os.Getenv("FAKE_AGY_SLOW_NEW_FLAG_FILE")
 			shouldSlowNew := slowNewFlag == ""
 			if slowNewFlag != "" {
@@ -248,7 +250,7 @@ func TestHelperProcess(t *testing.T) {
 				_, _ = fmt.Sscanf(os.Getenv("FAKE_AGY_SLOW_NEW_MS"), "%d", &ms)
 				if ms > 0 {
 					go func(reqID any, params map[string]any, delay int) {
-						time.Sleep(time.Duration(delay) * time.Millisecond)
+						delayFakeReply(delay)
 						mu.Lock()
 						sessSeq++
 						sid := fmt.Sprintf("agy-sess-%d", sessSeq)
@@ -441,7 +443,7 @@ func TestHelperProcess(t *testing.T) {
 				var ms int
 				_, _ = fmt.Sscanf(slowStr, "%d", &ms)
 				go func(reqID any, targetSID string, delay int) {
-					time.Sleep(time.Duration(delay) * time.Millisecond)
+					delayFakeReply(delay)
 					mu.Lock()
 					liveSessions[targetSID] = true
 					if len(liveSessions) > maxLiveSeen {
@@ -526,7 +528,7 @@ func TestHelperProcess(t *testing.T) {
 			}
 			respondFork := func(reqID any) {
 				if slowForkMS > 0 {
-					time.Sleep(time.Duration(slowForkMS) * time.Millisecond)
+					delayFakeReply(slowForkMS)
 				}
 				mu.Lock()
 				sessSeq++
@@ -1018,6 +1020,7 @@ func TestHelperProcess(t *testing.T) {
 					},
 				})
 				permReply := <-permCh
+				profiletest.Record("edit", permReply)
 
 				writeJSON(map[string]any{
 					"jsonrpc": "2.0",
@@ -1069,6 +1072,22 @@ func TestHelperProcess(t *testing.T) {
 			}(parsedID)
 		}
 	}
+}
+
+// The late-reply tests release the fake only after the caller has timed out.
+func delayFakeReply(ms int) {
+	gate := os.Getenv("FAKE_AGY_LATE_REPLY_GATE")
+	if gate == "" {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+		return
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if _, err := os.Stat(gate); err == nil {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	os.Exit(2)
 }
 
 func makeFakeAgyScript(t *testing.T) string {

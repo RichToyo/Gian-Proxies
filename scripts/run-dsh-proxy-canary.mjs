@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -7,17 +7,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 
-import { listProcessGroup, resolveDshBinary } from './run-dsh-bridge-canary.mjs';
+import { installedDshVersion, isolatedDshEnvironment, listProcessGroup, resolveDshBinary } from './run-dsh-bridge-canary.mjs';
 
-const execFileAsync = promisify(execFile);
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bridgePackageDir = join(rootDir, 'packages/proxies/dsh-bridge');
 const defaultProxyPath = join(rootDir, 'packages/proxies/dsh-proxy/dist/src/cli/spawn.js');
 const defaultTimeoutMs = 120_000;
 const shutdownTimeoutMs = 15_000;
-const credentialName = /(?:^|_)(?:API_KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)(?:_|$)/i;
 const ansiSequence = /\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001B\\))/;
 
 function sleep(ms) {
@@ -38,32 +35,6 @@ function waitForExit(child, timeoutMs) {
       resolveWait({ code, signal });
     });
   });
-}
-
-function isolatedEnvironment(home) {
-  const environment = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (!credentialName.test(key) && value !== undefined) environment[key] = value;
-  }
-  return {
-    ...environment,
-    DSH_HOME: home,
-    DSH_PERMISSION_MODE: 'read-only',
-    DSH_TELEMETRY_DISABLED: '1',
-    FORCE_COLOR: '0',
-    NO_COLOR: '1',
-  };
-}
-
-async function installedDshVersion(binaryPath) {
-  const result = await execFileAsync(binaryPath, ['--version'], {
-    timeout: 10_000,
-    maxBuffer: 64 * 1024,
-  });
-  assert.equal(String(result.stderr ?? ''), '', 'dsh --version wrote to stderr.');
-  const version = String(result.stdout ?? '').trim();
-  assert.match(version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'dsh --version was not a version string.');
-  return version;
 }
 
 async function resolveMockServerModule(options) {
@@ -269,7 +240,6 @@ export async function runDshProxyCanary(options = {}) {
   const binaryPath = await resolveDshBinary(
     options.binaryPath ?? process.env.DSH_PROXY_CANARY_BIN ?? process.env.DSH_BRIDGE_CANARY_BIN,
   );
-  const dshVersion = await installedDshVersion(binaryPath);
   const mockModule = zeroModel ? null : await resolveMockServerModule(options);
   const mockServer = mockModule === null ? null : await mockModule.startMockLlmServer({
     host: '127.0.0.1',
@@ -289,8 +259,10 @@ export async function runDshProxyCanary(options = {}) {
 
   try {
     await mkdir(workspace, { recursive: true });
+    await mkdir(home, { recursive: true });
+    const dshVersion = await installedDshVersion(binaryPath, home);
     const environment = {
-      ...isolatedEnvironment(home),
+      ...isolatedDshEnvironment(home),
       GIAN_DATA_DIR: join(canaryRoot, 'gian-data'),
       GIAN_DSH_BRIDGE_PACKAGE_DIR: options.bridgePackageDir ?? bridgePackageDir,
       ...(mockServer === null ? {
@@ -444,7 +416,7 @@ export async function runDshProxyCanary(options = {}) {
     if (mockServer !== null) {
       assert.ok(mockServer.requests.length >= 1, 'mock LLM server received no model request.');
       const mockRequest = mockServer.requests[0];
-      const messagesProtocol = ['0.2.1-rc.2', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-rc.4'].includes(dshVersion);
+      const messagesProtocol = ['0.2.1-rc.2', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'].includes(dshVersion);
       const expectedPath = messagesProtocol ? '/v1/messages' : '/chat/completions';
       assert.ok(mockRequest.path.endsWith(expectedPath), `unexpected mock request path ${mockRequest.path} for ${dshVersion}; expected ${expectedPath}`);
       assert.ok(

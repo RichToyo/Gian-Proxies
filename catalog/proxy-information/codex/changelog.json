@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "codex",
-  "currentVersion": "0.8.0",
+  "currentVersion": "0.8.1",
   "entries": [
+    {
+      "version": "0.8.1",
+      "firstPublishedAt": "2026-12-24T07:34:08Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-codex-v0.8.1",
+          "publishedAt": "2026-12-24T07:34:08Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.1/gian-proxy-codex-0.8.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "79d05c1bb03d5bfb7bc074a50f29446c96e24de6582103d6bb923b74fd4c803f",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.1/gian-proxy-codex-0.8.1-darwin-arm64.tar.gz",
+            "sha256": "0910ece7c2703543f68c4b52e8fce446f1e244ed79909ff957780a87cc08a846",
+            "size": 1606924
+          },
+          "runtimeDeclaration": {
+            "id": "codex",
+            "versions": [
+              "0.180.0"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Proxy 0.8.1 ships Codex 0.180.0 as a strict POSIX USTAR archive. Real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-codex-v0.8.1",
+            "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.1/gian-proxy-codex-0.8.1-darwin-arm64.tar.gz.manifest.json"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.8.0",
       "firstPublishedAt": "2026-12-19T09:39:01Z",

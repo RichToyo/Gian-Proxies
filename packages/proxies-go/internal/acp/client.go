@@ -311,7 +311,10 @@ func (c *Client) Generation() int64 {
 
 // StderrTail returns the bounded, redacted stderr tail of the active or last child.
 func (c *Client) StderrTail() string {
-	return c.tail.Read()
+	c.mu.Lock()
+	tail := c.tail
+	c.mu.Unlock()
+	return tail.Read()
 }
 
 // EnsureStarted spawns the ACP child if not running and completes the ACP v1
@@ -377,6 +380,12 @@ func (c *Client) startOnce(ctx context.Context) (*InitializeResponse, error) {
 	}
 
 	c.mu.Lock()
+	if c.expectedStop {
+		c.mu.Unlock()
+		_ = sp.Stop(c.opts.GracefulStop)
+		sp.CloseOutput()
+		return nil, proxysdk.ErrCancelled("ACP runtime stopped during startup.")
+	}
 	c.generation++
 	gen := c.generation
 	c.pipe = pp
@@ -420,7 +429,7 @@ func (c *Client) startOnce(ctx context.Context) (*InitializeResponse, error) {
 		}
 	}()
 	go c.writeLoop(gen, pp)
-	go c.readLoop(gen, pp)
+	go c.readLoop(gen, pp, tail)
 
 	initCtx, cancel := context.WithTimeout(ctx, c.opts.StartupTimeout)
 	defer cancel()
@@ -612,29 +621,6 @@ func (c *Client) NotifyOnGeneration(gen int64, method string, params any) error 
 	return c.enqueueJSON(context.Background(), pp, msg)
 }
 
-// DispatchLong registers and queues a long-running ACP JSON-RPC request (such as
-// `session/prompt`) before returning its outcome channel. This guarantees that
-// any subsequent `Notify("session/cancel", ...)` is strictly ordered AFTER the
-// prompt frame on stdin.
-func (c *Client) DispatchLong(ctx context.Context, method string, params any) (<-chan CallOutcome, error) {
-	if _, err := c.EnsureStarted(ctx); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	pp := c.pipe
-	gen := c.generation
-	c.mu.Unlock()
-	if pp == nil {
-		return nil, proxysdk.ErrRuntimeUnavailable("ACP runtime is not running.", true)
-	}
-	p, idKey, err := c.dispatchOnProc(ctx, pp, gen, method, params)
-	if err != nil {
-		return nil, err
-	}
-	_ = idKey
-	return p.ch, nil
-}
-
 // CallLong sends a long-running ACP JSON-RPC request (such as `session/prompt`)
 // without imposing RequestTimeout; cancellation still flows from ctx.
 func (c *Client) CallLong(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -750,7 +736,7 @@ func (c *Client) enqueueJSON(ctx context.Context, pp *procPipe, v any) error {
 	return pp.enqueue(ctx, append(raw, '\n'))
 }
 
-func (c *Client) readLoop(gen int64, pp *procPipe) {
+func (c *Client) readLoop(gen int64, pp *procPipe, tail *stderrTail) {
 	fr := proxysdk.NewFrameReader(pp.sp.Stdout, proxysdk.MaxNDJSONLineBytes)
 	for {
 		line, err := fr.ReadLine()
@@ -788,8 +774,8 @@ func (c *Client) readLoop(gen int64, pp *procPipe) {
 				if waitErr != nil {
 					msg = fmt.Sprintf("ACP runtime exited: %v", waitErr)
 				}
-				if tail := c.tail.Read(); tail != "" {
-					msg += " Reported: " + tail
+				if report := tail.Read(); report != "" {
+					msg += " Reported: " + report
 				}
 				c.retireGeneration(gen, proxysdk.ErrRuntimeUnavailable(msg, true), true)
 				pp.stderrWg.Wait()
@@ -987,6 +973,7 @@ func (c *Client) retireGeneration(gen int64, cause error, notify bool) {
 		}
 	}
 	_ = pp.sp.Stop(c.opts.GracefulStop)
+	pp.sp.CloseOutput()
 }
 
 // Stop retires the active generation and reaps its entire process group.
@@ -1005,6 +992,7 @@ func (c *Client) Stop() error {
 	}
 	if pp != nil {
 		pp.closeWriter()
+		defer pp.sp.CloseOutput()
 		return pp.sp.Stop(c.opts.GracefulStop)
 	}
 	return nil

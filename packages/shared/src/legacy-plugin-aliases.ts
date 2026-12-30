@@ -7,7 +7,6 @@ import { isProxyPluginId, parseProxyPluginId, type ProxyPluginId } from './plugi
 
 export const LEGACY_EXECUTOR_IDS = ['claude', 'codex', 'kimi', 'grok', 'dsh', 'zcode'] as const;
 export type LegacyExecutorId = (typeof LEGACY_EXECUTOR_IDS)[number];
-export type ExecutorId = LegacyExecutorId;
 
 export const LEGACY_PRODUCT_EXECUTOR_IDS = ['claude', 'codex', 'kimi', 'dsh', 'zcode'] as const;
 export type LegacyProductExecutorId = (typeof LEGACY_PRODUCT_EXECUTOR_IDS)[number];

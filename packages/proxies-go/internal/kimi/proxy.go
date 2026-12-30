@@ -22,6 +22,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/RichToyo/gian-proxies-go/internal/customscan"
+	"github.com/RichToyo/gian-proxies-go/internal/eventorder"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -173,7 +174,7 @@ type forkLedgerEntry struct {
 type Proxy struct {
 	opts        ProxyOptions
 	getenv      func(string) string
-	orderedSink *orderedStreamSink
+	orderedSink *eventorder.OrderedStreamSink
 	notifier    *proxysdk.Notifier
 	seqs        *proxysdk.StreamSequencer
 	sidechat    *proxysdk.OpaqueSidechatResumeStore
@@ -208,7 +209,7 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	orderedSink := newOrderedStreamSink(opts.Emit)
+	orderedSink := eventorder.NewOrderedStreamSink(opts.Emit)
 	notifier := proxysdk.NewNotifier(orderedSink.Emit, seqs)
 	rebindWait := opts.RebindIdleWait
 	if rebindWait <= 0 {
@@ -412,7 +413,7 @@ func (p *Proxy) handleInitialize(raw json.RawMessage) (proxysdk.InitializeResult
 		Protocol:     proxysdk.ProtocolNegotiated{Name: proxysdk.ProtocolName, Version: ver},
 		Plugin:       proxysdk.PluginIdentity{ID: PluginID, Name: PluginName, Version: PluginVersion},
 		Process:      proxysdk.ProcessDescriptor{Scope: proxysdk.ProcessScopeShared},
-		Capabilities: caps,
+		Capabilities: proxysdk.WithToolProfile(caps, proxysdk.BestEffort),
 	}, nil
 }
 
@@ -631,8 +632,8 @@ func isKimiTranslationRequested(cfg proxysdk.ConfigMap, rawExt json.RawMessage) 
 
 func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireRequest) (proxysdk.SessionResult, error) {
 	var params proxysdk.SessionCreateParams
-	if err := json.Unmarshal(req.Params, &params); err != nil {
-		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid session.create params."}
+	if err := proxysdk.DecodeSessionCreate(req.Params, &params); err != nil {
+		return proxysdk.SessionResult{}, err
 	}
 	if params.SessionID == "" || params.Workspace.CWD == "" || len(params.Workspace.Roots) == 0 {
 		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "sessionId, workspace.cwd, and workspace.roots are required."}
@@ -672,7 +673,10 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 	})
 	createFP := string(createFPBytes)
 
-	if len(admitted) > 0 {
+	if params.ToolProfile == proxysdk.HostOnly {
+		createFP = "host_only:" + createFP
+	}
+	if len(admitted) > 0 || params.ToolProfile == proxysdk.HostOnly {
 		p.mu.Lock()
 		_, onWeb := p.sessions[params.SessionID]
 		p.mu.Unlock()
@@ -686,7 +690,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 		if params.NativeSession != nil {
 			nativeID = params.NativeSession.ID
 		}
-		snap, aerr := p.acp.CreateSession(ctx, params.SessionID, params.Workspace.CWD, nativeID, admitted, createFP)
+		snap, aerr := p.acp.CreateSession(ctx, params.SessionID, params.Workspace.CWD, nativeID, admitted, createFP, params.ToolProfile)
 		if aerr != nil {
 			return proxysdk.SessionResult{}, aerr
 		}
@@ -2369,9 +2373,9 @@ func (p *Proxy) processWebFrame(frame map[string]any) {
 			steps = append(steps, proxysdk.PlanStep{ID: fmt.Sprintf("step-%d", i), Text: text, Status: st})
 		}
 		// R13-P1-1: Budget complete JSON-serialized plan steps strictly under frame limit.
-		steps = boundPlanSteps(steps, maxPlanPayloadJSONBytes)
+		steps = eventorder.BoundPlanSteps(steps, eventorder.MaxPlanPayloadJSONBytes)
 		p.mu.Unlock()
-		p.notifier.PlanUpdated(scope, proxysdk.PlanUpdatedData{PlanID: "kimi:todos:" + encodeInjectiveIDPart(nativeID), Title: "Plan", Steps: steps})
+		p.notifier.PlanUpdated(scope, proxysdk.PlanUpdatedData{PlanID: "kimi:todos:" + eventorder.EncodeInjectiveIDPart(nativeID), Title: "Plan", Steps: steps})
 		return
 
 	case "turns.failed":
@@ -2551,7 +2555,7 @@ func (p *Proxy) deliverOwnedInteraction(s *kimiSession, turn *kimiActiveTurn, sc
 	}
 	// R13-P1-2 & R13-P1-3: Map native interaction_id into a compact, collision-free
 	// disjoint wire ID so oversized native IDs (e.g. 16 MiB) never break the stream.
-	wireIntID := encodeDisjointWireID("kimi-int", nativeIntID)
+	wireIntID := eventorder.EncodeDisjointWireID("kimi-int", nativeIntID)
 
 	if intStatus == "ended" {
 		p.mu.Lock()
@@ -2642,14 +2646,16 @@ func (p *Proxy) deliverOwnedInteraction(s *kimiSession, turn *kimiActiveTurn, sc
 	if strings.TrimSpace(title) == "" {
 		title = "Kimi requires input"
 	}
-	reqData, fitOK := boundInteractionRequest(proxysdk.InteractionRequestedData{
+	title = proxysdk.RedactToolText(title)
+	safeFrame, _ := proxysdk.RedactToolValue(frame).(map[string]any)
+	reqData, fitOK := eventorder.BoundInteractionRequest(proxysdk.InteractionRequestedData{
 		InteractionID: wireIntID,
 		Title:         title,
 		Presentation:  proxysdk.InteractionPresentation{Kind: intKind},
 		Inputs:        []proxysdk.InteractionInput{},
 		Actions:       actions,
-		Context:       frame,
-	}, maxInteractionPayloadJSONBytes)
+		Context:       safeFrame,
+	}, eventorder.MaxInteractionPayloadJSONBytes)
 	if !fitOK {
 		// R14-P1-3: Fail closed cleanly without advertising a truncated interaction.
 		p.finishWebTurn(s, turn, "", proxysdk.ErrRuntimeError("Interaction request exceeds protocol frame budget and cannot be represented without dropping decisions.", false))
@@ -3635,28 +3641,28 @@ func kimiWebSegmentCID(promptID, itemID string, seg int) string {
 	if seg < 0 {
 		seg = 0
 	}
-	return fmt.Sprintf("kimi:v2:%s|%s|%d", encodeInjectiveIDPart(promptID), encodeInjectiveIDPart(itemID), seg+1)
+	return fmt.Sprintf("kimi:v2:%s|%s|%d", eventorder.EncodeInjectiveIDPart(promptID), eventorder.EncodeInjectiveIDPart(itemID), seg+1)
 }
 
 func kimiWebActivityID(prefix, promptID, itemID string) string {
-	return fmt.Sprintf("%s:v2:%s|%s", prefix, encodeInjectiveIDPart(promptID), encodeInjectiveIDPart(itemID))
+	return fmt.Sprintf("%s:v2:%s|%s", prefix, eventorder.EncodeInjectiveIDPart(promptID), eventorder.EncodeInjectiveIDPart(itemID))
 }
 
 // kimiWebToolWireID returns the single canonical disjoint wire activityId used
 // consistently across tool open, updates, explicit end, replay, and terminal cleanup (R14-P1-1).
 func kimiWebToolWireID(promptID, itemID string) string {
-	return encodeDisjointWireID("kimi-act", kimiWebActivityID("kimi", promptID, itemID))
+	return eventorder.EncodeDisjointWireID("kimi-act", kimiWebActivityID("kimi", promptID, itemID))
 }
 
 // appendWebContentDelta splits rawDelta and rotates segment content IDs under
-// maxContentFrameJSONBytes so no Kimi Web item.started, item.delta, running
+// eventorder.MaxContentFrameJSONBytes so no Kimi Web item.started, item.delta, running
 // snapshot hydration, or content.completed frame can ever exceed 16 MiB.
 func (p *Proxy) appendWebContentDelta(s *kimiSession, turn *kimiActiveTurn, scope proxysdk.TurnScope, itemID, cKind, rawDelta string) {
 	if rawDelta == "" {
 		return
 	}
-	for _, chunk := range splitContentForFrameBudget(rawDelta, maxContentFrameJSONBytes) {
-		chunkJSON := jsonEncodedStringLen(chunk)
+	for _, chunk := range eventorder.SplitContentForFrameBudget(rawDelta, eventorder.MaxContentFrameJSONBytes) {
+		chunkJSON := eventorder.JsonEncodedStringLen(chunk)
 		var (
 			closeCID  string
 			closeText string
@@ -3688,7 +3694,7 @@ func (p *Proxy) appendWebContentDelta(s *kimiSession, turn *kimiActiveTurn, scop
 		seg := turn.contentSeg[itemID]
 		cid := kimiWebSegmentCID(turn.promptID, itemID, seg)
 		curJSON := turn.contentJSONLen[cid]
-		if curJSON > 0 && curJSON+chunkJSON-2 > maxContentFrameJSONBytes {
+		if curJSON > 0 && curJSON+chunkJSON-2 > eventorder.MaxContentFrameJSONBytes {
 			closeCID = cid
 			closeText = turn.contentText[cid]
 			delete(turn.contentOpen, cid)
@@ -3741,7 +3747,7 @@ func projectKimiToolItem(wireActID string, item map[string]any) (proxysdk.Activi
 	}
 	// R12-P1-1 & R14-P1-1: Bound upstream tool metadata well below the 16 MiB wire
 	// frame limit and preserve the exact caller-tracked wireActID without re-encoding.
-	safeName := boundWireString(name, maxWireLabelBytes)
+	safeName := eventorder.BoundWireString(name, eventorder.MaxWireLabelBytes)
 	if strings.TrimSpace(safeName) == "" {
 		safeName = "Tool"
 	}
@@ -3761,15 +3767,15 @@ func projectKimiToolItem(wireActID string, item map[string]any) (proxysdk.Activi
 	}
 	presData := map[string]any{"name": safeName}
 	if in, ok := item["input"]; ok && in != nil {
-		presData["input"] = in
+		presData["input"] = proxysdk.RedactToolValue(in)
 	} else if inText, ok := item["input_text"].(string); ok && inText != "" {
-		presData["input"] = inText
+		presData["input"] = proxysdk.RedactToolText(inText)
 	}
 	if out, ok := item["output"]; ok && out != nil {
-		presData["output"] = out
+		presData["output"] = proxysdk.RedactToolValue(out)
 	}
 	if errStr, ok := item["error"].(string); ok && errStr != "" {
-		presData["error"] = errStr
+		presData["error"] = proxysdk.RedactToolText(errStr)
 	}
 	return proxysdk.ActivityUpdatedData{
 		ActivityID: safeActID,
@@ -3791,7 +3797,7 @@ func projectKimiNoticeItem(promptID string, item map[string]any) (proxysdk.Activ
 	switch item["type"] {
 	case "system":
 		kind, _ := item["kind"].(string)
-		safeKind := boundWireString(kind, maxWireLabelBytes)
+		safeKind := eventorder.BoundWireString(kind, eventorder.MaxWireLabelBytes)
 		title := "Conversation fork"
 		msg := "Kimi recorded a conversation fork boundary."
 		if kind == "compaction" {
@@ -3818,7 +3824,7 @@ func projectKimiNoticeItem(promptID string, item map[string]any) (proxysdk.Activ
 		if title == "" {
 			return proxysdk.ActivityUpdatedData{}, false
 		}
-		safeTitle := boundWireString(title, maxWireLabelBytes)
+		safeTitle := eventorder.BoundWireString(title, eventorder.MaxWireLabelBytes)
 		st := "succeeded"
 		if item["severity"] == "error" {
 			st = "failed"
@@ -4138,10 +4144,10 @@ func (p *Proxy) finishWebTurn(s *kimiSession, turn *kimiActiveTurn, stopReason s
 			})
 			continue
 		}
-		for idx, segText := range splitContentForFrameBudget(openText[cid], maxContentFrameJSONBytes) {
+		for idx, segText := range eventorder.SplitContentForFrameBudget(openText[cid], eventorder.MaxContentFrameJSONBytes) {
 			segCID := cid
 			if idx > 0 {
-				segCID = fmt.Sprintf("kimi:v2:term:%s|%d", encodeInjectiveIDPart(cid), idx+1)
+				segCID = fmt.Sprintf("kimi:v2:term:%s|%d", eventorder.EncodeInjectiveIDPart(cid), idx+1)
 			}
 			p.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
 				ContentID: segCID, Kind: kind, Format: kimiContentFormat(kind), Content: segText,
@@ -4154,7 +4160,7 @@ func (p *Proxy) finishWebTurn(s *kimiSession, turn *kimiActiveTurn, stopReason s
 		actTermStatus = "failed"
 	}
 	for aid, title := range openAct {
-		safeTitle := boundWireString(title, maxWireLabelBytes)
+		safeTitle := eventorder.BoundWireString(title, eventorder.MaxWireLabelBytes)
 		if strings.TrimSpace(safeTitle) == "" {
 			safeTitle = "Tool"
 		}

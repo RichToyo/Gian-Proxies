@@ -118,8 +118,12 @@ func TestClaudeStrictMCPAndModeTransitions(t *testing.T) {
 			t.Fatal("MCP relay mismatch")
 		}
 		args := BuildStreamArgs(StreamArgsSpec{MCPConfigPath: path, PermissionMode: mode})
-		if !strings.Contains(strings.Join(args, " "), "--strict-mcp-config --mcp-config "+path) || slices.Contains(args, "--dangerously-skip-permissions") != (mode == "bypassPermissions") || slices.Contains(args, "--permission-prompt-tool") == (mode == "bypassPermissions") {
-			t.Fatalf("bad launch flags for %s", mode)
+		if slices.Contains(args, "--strict-mcp-config") || !strings.Contains(strings.Join(args, " "), "--mcp-config "+path) || slices.Contains(args, "--dangerously-skip-permissions") != (mode == "bypassPermissions") || slices.Contains(args, "--permission-prompt-tool") == (mode == "bypassPermissions") {
+			t.Fatalf("bad launch flags for %s: %v", mode, args)
+		}
+		hoArgs := BuildStreamArgs(StreamArgsSpec{HostOnly: true, MCPConfigPath: path, PermissionMode: mode})
+		if !slices.Contains(hoArgs, "--strict-mcp-config") || !strings.Contains(strings.Join(hoArgs, " "), "--mcp-config "+path) {
+			t.Fatalf("bad host_only launch flags for %s: %v", mode, hoArgs)
 		}
 	}
 }

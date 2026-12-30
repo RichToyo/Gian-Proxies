@@ -44,7 +44,53 @@ var (
 	relayBearerRe     = regexp.MustCompile(`^Bearer gian_mcp_v1\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[A-Za-z0-9_-]{43}$`)
 	relayServerNameRe = regexp.MustCompile(`^gian(?:_[1-9][0-9]{0,5})?$`)
 	relayToolIdentRe  = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	stdioToolFullRe   = regexp.MustCompile(`^stdio_[0-9a-fA-F]{6,32}_([a-zA-Z0-9_-]+?)_[0-9a-fA-F]{6,32}$`)
+	stdioToolPrefixRe = regexp.MustCompile(`^stdio_[0-9a-fA-F]{6,32}_([a-zA-Z0-9_-]+)$`)
 )
+
+// compactRelayToolAlias returns a deterministic, collision-resistant alias for
+// origName such that len("mcp_"+cacheName+"_"+alias) <= 64. Short standard Gian
+// tools keep their exact "mcp_<serverName>_<origName>" format; long Host-bridged
+// stdio_<serverhash>_<label>_<hash> tools preserve their readable <label> segment
+// with an 8-hex digest suffix instead of degrading to an opaque hash.
+func compactRelayToolAlias(serverName, cacheName, origName string) string {
+	alias := "mcp_" + serverName + "_" + origName
+	if len("mcp_"+cacheName+"_"+alias) <= 64 {
+		return alias
+	}
+	maxAlias := 64 - len("mcp_"+cacheName+"_")
+	if maxAlias < 16 {
+		maxAlias = 16
+	}
+	sum := sha256.Sum256([]byte(origName))
+	hashSuffix := hex.EncodeToString(sum[:])[:8]
+
+	prefix := "gian_"
+	label := origName
+	if strings.HasPrefix(origName, "stdio_") {
+		prefix = "stdio_"
+		if m := stdioToolFullRe.FindStringSubmatch(origName); len(m) == 2 {
+			label = m[1]
+		} else if m := stdioToolPrefixRe.FindStringSubmatch(origName); len(m) == 2 {
+			label = m[1]
+		} else {
+			label = strings.TrimPrefix(origName, "stdio_")
+		}
+	}
+
+	budget := maxAlias - len(prefix) - 1 - len(hashSuffix)
+	if budget <= 0 {
+		return prefix + hashSuffix
+	}
+	if len(label) > budget {
+		label = label[:budget]
+	}
+	label = strings.Trim(label, "_-")
+	if label == "" {
+		return prefix + hashSuffix
+	}
+	return prefix + label + "_" + hashSuffix
+}
 
 // RelayToolPolicy authorizes a `tools/call` against an active session.
 // Receives request context, exact native conversation ID, original Host tool
@@ -337,7 +383,8 @@ func readBoundedLine(br *bufio.Reader, maxBytes int) ([]byte, error) {
 	for {
 		frag, err := br.ReadSlice('\n')
 		if len(frag) > 0 {
-			if len(buf)+len(frag) > maxBytes+1 {
+			// The payload budget excludes LF and an optional preceding CR.
+			if len(buf)+len(frag) > maxBytes+2 {
 				return nil, errors.New("frame exceeds maximum size")
 			}
 			buf = append(buf, frag...)
@@ -605,8 +652,7 @@ func (r *StdioMCPRelay) rememberListedTools(reply []byte, fresh bool) []byte {
 		}
 		alias := "mcp_" + r.serverName + "_" + origName
 		if r.policy != nil && relayToolIdentRe.MatchString(origName) && len("mcp_"+r.cacheName+"_"+alias) > 64 {
-			sum := sha256.Sum256([]byte(origName))
-			alias = "gian_long_" + hex.EncodeToString(sum[:])[:24]
+			alias = compactRelayToolAlias(r.serverName, r.cacheName, origName)
 		}
 		r.listedTools[alias] = true
 		if r.policy != nil {

@@ -127,8 +127,8 @@ func callProxyExpectErr(t *testing.T, p *Proxy, method string, params any) error
 
 // Item 6: Version pin sync (0.4.6).
 func TestStage2A_VersionPin046(t *testing.T) {
-	if PluginVersion != "0.8.1" {
-		t.Fatalf("expected PluginVersion 0.8.1, got %q", PluginVersion)
+	if PluginVersion != "0.8.2" {
+		t.Fatalf("expected PluginVersion 0.8.2, got %q", PluginVersion)
 	}
 	col := newStage2ACollector()
 	p, err := NewProxy(ProxyOptions{
@@ -141,8 +141,8 @@ func TestStage2A_VersionPin046(t *testing.T) {
 	}
 	defer func() { _ = p.Close() }()
 	initRes := initStage2AProxy(t, p)
-	if initRes.Plugin.Version != "0.8.1" {
-		t.Fatalf("expected initialize plugin.version 0.8.1, got %q", initRes.Plugin.Version)
+	if initRes.Plugin.Version != "0.8.2" {
+		t.Fatalf("expected initialize plugin.version 0.8.2, got %q", initRes.Plugin.Version)
 	}
 }
 

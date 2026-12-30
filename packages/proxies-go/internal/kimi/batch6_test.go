@@ -25,8 +25,13 @@ func TestKimiTraceMetadataOnly(t *testing.T) {
 }
 
 func TestKimiACPInputParity(t *testing.T) {
-	if ManagedKimiVersion != "2.11.0" || !slices.Contains(SupportedKimiVersions, ManagedKimiVersion) || !slices.Contains(SupportedKimiVersions, "2.10.1") || !slices.Contains(SupportedKimiVersions, "2.10.2") {
-		t.Fatal("missing compatibility baseline")
+	if ManagedKimiVersion != "2.12.0" {
+		t.Fatalf("unexpected managed version: %s", ManagedKimiVersion)
+	}
+	for _, version := range []string{"2.10.1", "2.10.2", "2.11.0", "2.11.1", ManagedKimiVersion} {
+		if !slices.Contains(SupportedKimiVersions, version) {
+			t.Fatalf("missing compatibility baseline: %s", version)
+		}
 	}
 	dir := t.TempDir()
 	p := filepath.Join(dir, "x #.bin")

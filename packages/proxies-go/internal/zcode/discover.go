@@ -141,16 +141,9 @@ func Probe(ctx context.Context, path string, getenv func(string) string) (proxys
 
 	configHome := filepath.Join(userHomeDir(getenv), ".zcode")
 	runtimeRoot := filepath.Clean(filepath.Join(filepath.Dir(path), ".."))
-	sourceMatches := checkCertifiedProvenance(runtimeRoot, version)
-
-	var readiness *proxysdk.RuntimeReadinessIssue
-	if LocateBuiltinProviderConfig(path) == "" {
-		issue := BuiltinProviderConfigReadinessIssue
-		readiness = &issue
-	} else if !sourceMatches {
-		issue := SourceReadinessIssue
-		readiness = &issue
-	} else {
+	readiness := RuntimeLayoutIssue(path, version)
+	sourceMatches := readiness == nil
+	if sourceMatches {
 		skipOfficialLogin := strings.TrimSpace(getenv("ZCODE_SKIP_OFFICIAL_LOGIN")) == "1"
 		hasOpenAIKey := strings.TrimSpace(getenv("OPENAI_API_KEY")) != ""
 		configPaths := []string{
@@ -195,6 +188,24 @@ func Probe(ctx context.Context, path string, getenv func(string) string) (proxys
 		ContentRoots:   roots,
 		ReadinessIssue: readiness,
 	}, nil
+}
+
+// RuntimeLayoutIssue checks the same pinned layout at bootstrap and normal
+// startup. Provider configuration is agent-specific and not a package defect.
+func RuntimeLayoutIssue(path, version string) *proxysdk.RuntimeReadinessIssue {
+	if LocateBuiltinProviderConfig(path) == "" {
+		issue := BuiltinProviderConfigReadinessIssue
+		return &issue
+	}
+	root := filepath.Dir(filepath.Dir(path))
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(path) ||
+		path != filepath.Join(filepath.Dir(root), CertifiedSource.EntryRelativePath) ||
+		!checkCertifiedProvenance(root, version) {
+		issue := SourceReadinessIssue
+		return &issue
+	}
+	return nil
 }
 
 func checkCertifiedProvenance(runtimeRoot, version string) bool {

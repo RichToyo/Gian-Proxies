@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 4,
+  "id": "io.minimax.code",
+  "displayName": "MiniMax Code",
+  "pluginVersion": "0.1.0",
+  "entry": "minimax-proxy",
+  "protocol": {
+    "name": "gian.proxy",
+    "range": ">=2.2 <3.0"
+  },
+  "process": {
+    "scope": "session"
+  },
+  "branding": {
+    "logo": {
+      "light": {
+        "path": "assets/logo-light.png",
+        "mediaType": "image/png",
+        "sha256": "0568ee0a55d63b8e54b213745e382b22b84e0e581190e61c8d87b40a6aef272b"
+      },
+      "dark": {
+        "path": "assets/logo-dark.png",
+        "mediaType": "image/png",
+        "sha256": "3f4d46e6d2320bf6830f0c052fe3fce8602e743457920d5b700fd413a8274a73"
+      }
+    }
+  },
+  "runtime": {
+    "kind": "external",
+    "id": "minimax-code",
+    "displayName": "MiniMax Code CLI",
+    "verifiedVersions": [
+      "0.9.4"
+    ]
+  }
+}

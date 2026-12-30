@@ -62,14 +62,3 @@ export function officialCatalogSourcePolicy(): OfficialCatalogSourcePolicy {
     },
   };
 }
-
-export function resolvePinnedCatalogPublicKey(
-  policy: OfficialCatalogSourcePolicy,
-  keyId: string,
-): string {
-  const key = policy.pinnedPublicKeys[keyId];
-  if (typeof key !== 'string' || key.length === 0) {
-    throw new Error(`unknown Catalog keyId: ${keyId}`);
-  }
-  return key;
-}

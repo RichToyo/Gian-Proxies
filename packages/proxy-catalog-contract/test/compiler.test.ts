@@ -403,10 +403,14 @@ test('official Catalog source verifies and compiles reproducibly without the tes
   const sourceRoot = existsSync(fromSrc) ? fromSrc : fromDist;
   const plugins = await loadOfficialCatalogSource(sourceRoot);
   verifyOfficialCatalogSource(plugins);
+  // Slim v2 verifies the signed base before adding a selected Proxy.
+  // The preceding six-provider generation must remain a valid base.
+  const additions = new Set(['com.zhipu.zcode', 'io.minimax.code', 'works.earendil.pi']);
+  verifyOfficialCatalogSource(plugins.filter(plugin => !additions.has(plugin.entry.pluginId)));
   assert.equal(plugins.some((plugin) => plugin.entry.pluginId === 'io.gian.fixture'), false);
   assert.deepEqual(
     plugins.map((plugin) => plugin.entry.pluginId).sort(),
-    ['ai.deepseek.harness', 'claude', 'codex', 'grok', 'io.gian.antigravity', 'kimi'],
+    ['ai.deepseek.harness', 'claude', 'codex', 'com.zhipu.zcode', 'grok', 'io.gian.antigravity', 'io.minimax.code', 'kimi', 'works.earendil.pi'],
   );
   const signingKey = ephemeralCatalogSigningKey();
   const first = await compileOfficialCatalogSource({
@@ -427,7 +431,7 @@ test('official Catalog source verifies and compiles reproducibly without the tes
   }
   assert.deepEqual(
     first.index.plugins.map((plugin) => plugin.pluginId).sort(),
-    ['ai.deepseek.harness', 'claude', 'codex', 'grok', 'io.gian.antigravity', 'kimi'],
+    ['ai.deepseek.harness', 'claude', 'codex', 'com.zhipu.zcode', 'grok', 'io.gian.antigravity', 'io.minimax.code', 'kimi', 'works.earendil.pi'],
   );
   for (const plugin of first.index.plugins) {
     assert.equal(plugin.stable.runtime?.kind, 'external');

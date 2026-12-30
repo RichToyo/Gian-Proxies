@@ -21,8 +21,6 @@ export const REST_IDEMPOTENCY_KEY_BYTES = 256;
 export const MISFIRE_GRACE_MS = 60_000;
 /** Number of future occurrences the Tool preview returns by default. */
 export const SCHEDULE_PREVIEW_LIMIT = 10;
-/** Minimum future occurrences a preview must return when any exist. */
-export const SCHEDULE_PREVIEW_MIN_OCCURRENCES = 3;
 /** Cron guard: any adjacent gap between the next 32 occurrences below 5 minutes rejects the definition. */
 export const SCHEDULE_FREQUENT_GUARD_OCCURRENCES = 32;
 /** Hard cap for the pure trigger enumeration helpers; misfire windows stay bounded above it. */
@@ -178,16 +176,6 @@ export const SCHEDULE_ERROR_CODES = [
 
 export type ScheduleErrorCode = (typeof SCHEDULE_ERROR_CODES)[number];
 
-/** Uniform REST error envelope for the schedules API. */
-export interface ScheduleRestError {
-  error: {
-    code: ScheduleErrorCode;
-    message: string;
-    retryable: boolean;
-    details?: Record<string, unknown>;
-  };
-}
-
 export interface ScheduleListResponse {
   schedules: Schedule[];
   next_cursor: string | null;
@@ -264,7 +252,6 @@ const SCHEDULE_STATUS_REASONS = [
   'lifecycle_blocked',
   'invalid_definition',
 ] as const;
-const TRIGGER_KINDS = ['once', 'cron', 'interval'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -300,10 +287,6 @@ export function isScheduleTrigger(value: unknown): value is ScheduleTrigger {
     default:
       return false;
   }
-}
-
-export function isScheduleTriggerKind(value: unknown): value is ScheduleTrigger['kind'] {
-  return typeof value === 'string' && (TRIGGER_KINDS as readonly string[]).includes(value);
 }
 
 /** Exact canonical key sets. Internal columns (dispatch_phase, lease token,

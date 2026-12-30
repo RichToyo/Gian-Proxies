@@ -9,12 +9,19 @@ the base global tools, and preserves native preset activation diagnostics.
 
 ## Runtime baseline
 
-Bridge 0.1.15 requires exactly `@deepseek-ai/dsh@0.3.0-rc.4` and a matching
+Bridge 0.1.16 requires exactly `@deepseek-ai/dsh@0.3.0-rc.5` and a matching
 `@deepseek-ai/dsh-mcp-client` for per-Agent host services. Session format
-remains 4. Use Bridge 0.1.14 for 0.3.0-rc.3 and 0.1.13 for 0.2.2-rc.5. The new presets depend on Office
+remains 4. Use Bridge 0.1.15 for 0.3.0-rc.4, 0.1.14 for 0.3.0-rc.3 and
+0.1.13 for 0.2.2-rc.5. The presets depend on Office
 Kit, tool-document, the base preset registry and tool-registry-ptc. The old
 tool-office and tool-executor-ptc packages are not interchangeable. Upgrade
 the runtime lock and Proxy manifest together before packaging this candidate.
+
+Do not widen the peer to 0.4.0-rc.1 or 0.4.0-rc.2. Both skip Bridge 0.1.16.
+Changing only the peer still leaves the standard and cordis presets broken:
+`@deepseek-ai/dsh-workflow-ptc` and `@deepseek-ai/dsh-tool-workflow` no
+longer ship. Requalify the preset composition and per-Agent MCP integration
+before moving to the 0.4 line.
 
 PTC exposes only `run_code` in both the root registry and the model tool
 list. Nested SDK bindings are not root tools. In particular, web tools can

@@ -13,6 +13,7 @@ import (
 
 func TestAgy16RelayAndWorkerQualification(t *testing.T) {
 	for _, want := range []QualifiedBuild{
+		{ArchiveVersion: "1.6.6", ACPVersion: "1.6.6", Platform: "darwin-arm64", SHA256: "af5cb9c6a6a336a42dbaa3333a123dafc7f2bfc2403c030a88a95295007057fc", QualifiedOn: "2026-12-30"},
 		{ArchiveVersion: "1.6.1", ACPVersion: "1.6.1", Platform: "darwin-arm64", SHA256: "dac8e7543ff4327494157505beac2f0ceb9f4f36c8a2040a7508da451c3c202f", QualifiedOn: "2026-12-22"},
 		{ArchiveVersion: "1.6.4", ACPVersion: "1.6.4", Platform: "darwin-arm64", SHA256: "13582618a5470511c1fdecfb77f725757076785defb807e6803a06413e43f926", QualifiedOn: "2026-12-24"},
 	} {

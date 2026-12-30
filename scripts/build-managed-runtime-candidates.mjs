@@ -9,7 +9,6 @@ import {
   readdir,
   rm,
   stat,
-  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -32,6 +31,21 @@ const MAX_RUNTIME_ASSET_BYTES = 512 * 1024 * 1024;
 export const ZCODE_RUNTIME_ASSET_NAME = 'zcode.tar.gz';
 
 export const upstreamRuntimeCandidates = Object.freeze({
+  pi: Object.freeze({
+    version: '1.12.0',
+    format: 'tar.gz',
+    entryRelativePath: 'pi/pi',
+    url: 'https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-darwin-arm64.tar.gz',
+    sha256: 'fbf4a8baf545d3f020c75f69bc4a4222ccad5c30a526c17d54716d7c7069f208',
+    size: 48242670,
+    // No published Dev coordinate yet. Pin the deterministic USTAR output
+    // separately from the upstream archive used to produce it.
+    repacked: Object.freeze({
+      sha256: '4ded9e8b6a4d511549d34240eb531289740f51d6249382e3bebb4add51eb21e4',
+      size: 50011098,
+    }),
+    publish: true,
+  }),
   claude: Object.freeze({
     version: '2.1.358',
     format: 'raw',
@@ -51,21 +65,21 @@ export const upstreamRuntimeCandidates = Object.freeze({
     publish: true,
   }),
   kimi: Object.freeze({
-    version: '2.11.0',
+    version: '2.12.0',
     format: 'tar.gz',
     entryRelativePath: 'kimi',
-    url: 'https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.11.0/kimi-code-darwin-arm64.tar.gz',
-    sha256: 'bd326c8ebbb84f699dc33fd53878495e37c1a266970f4680c41c9cff9c32e25b',
-    size: 61957754,
+    url: 'https://github.com/MoonshotAI/kimi-code/releases/download/%40moonshot-ai/kimi-code%402.12.0/kimi-code-darwin-arm64.tar.gz',
+    sha256: '288f01ae766414e2053838733d3968310f328fc62c1d0bb6e7b5647abc5f90da',
+    size: 66109911,
     publish: true,
   }),
   grok: Object.freeze({
-    version: '1.0.116',
+    version: '1.0.122',
     format: 'raw',
     entryRelativePath: 'bin/grok',
-    url: 'https://x.ai/cli/grok-1.0.116-macos-aarch64',
-    sha256: 'f9a61bb280d4f9995055986ff31d7f802fd4877d65fd4082e12a98c87d6e080f',
-    size: 198066672,
+    url: 'https://x.ai/cli/grok-1.0.122-macos-aarch64',
+    sha256: '0a819a8818d0fa17c3bba861eb733e4d92998730af2c786bd9e616bd8501fd39',
+    size: 228944528,
     publish: true,
   }),
 });
@@ -88,7 +102,7 @@ async function inspectEntry(provider, path, expectedVersion, environment = {}) {
     encoding: 'utf8',
     timeout: 20_000,
     maxBuffer: 64 * 1024,
-    env: { ...process.env, ...environment },
+    env: provider === 'minimax' ? environment : { ...process.env, ...environment },
   });
   const version = parseVersion(`${stdout}\n${stderr}`, provider);
   if (version !== expectedVersion) {
@@ -131,10 +145,14 @@ export async function buildUpstream(provider, outputDir, workDir) {
     const packed = await packRuntimeUstar(extracted, assetPath, join(workDir, `${provider}-runtime-files`), paths);
     sha256 = digest(packed);
     size = packed.length;
+    if (candidate.repacked && (sha256 !== candidate.repacked.sha256 || size !== candidate.repacked.size)) {
+      throw new Error(`${provider} strict USTAR bytes differ from the pinned distribution.`);
+    }
   }
   if (!archive) await chmod(entryPath, 0o700);
   const environment = {
     HOME: join(workDir, `${provider}-home`),
+    ...(provider === 'pi' ? { PI_CODING_AGENT_DIR: join(workDir, 'pi-home', '.pi', 'agent') } : {}),
     CLAUDE_CONFIG_DIR: join(workDir, 'claude-home'),
     CODEX_HOME: join(workDir, 'codex-home'),
     DISABLE_AUTOUPDATER: '1',
@@ -183,29 +201,6 @@ async function archiveFileList(directory, prefix = '', allowLinks = true) {
   return paths.sort((left, right) => left.localeCompare(right));
 }
 
-async function normalizeArchiveTimes(root, paths) {
-  const epoch = new Date('2000-01-01T00:00:00.000Z');
-  for (let index = 0; index < paths.length; index += 256) {
-    await Promise.all(paths.slice(index, index + 256).map(relative => (
-      utimes(join(root, ...relative.split('/')), epoch, epoch)
-    )));
-  }
-}
-
-async function packRuntime(runtimeRoot, path, listPath, paths) {
-  await normalizeArchiveTimes(runtimeRoot, paths);
-  await writeFile(listPath, Buffer.from(`${paths.join('\0')}\0`, 'utf8'));
-  await execFileAsync('/usr/bin/tar', [
-    '-czhf', path, '--format', 'ustar', '--uid', '0', '--gid', '0',
-    '--uname', 'root', '--gname', 'root', '--numeric-owner',
-    '--no-xattrs', '--no-acls', '--no-fflags', '--no-mac-metadata',
-    '--options', 'gzip:!timestamp', '-C', runtimeRoot, '--null', '-T', listPath,
-  ], { maxBuffer: 1024 * 1024, env: { ...process.env, COPYFILE_DISABLE: '1' } });
-  const bytes = await readFile(path);
-  if (bytes.length > MAX_RUNTIME_ASSET_BYTES) throw new Error('Runtime archive exceeds the size limit.');
-  return bytes;
-}
-
 async function buildZcode(outputDir, workDir) {
   const metadata = proxyReleaseMetadata('zcode');
   const source = validateZcodeRuntimeSource();
@@ -220,8 +215,8 @@ async function buildZcode(outputDir, workDir) {
   const entry = await inspectEntry('zcode', entryPath, source.cliVersion, { HOME: home });
   const name = ZCODE_RUNTIME_ASSET_NAME;
   const path = join(outputDir, name);
-  const bytes = await packRuntime(runtimeRoot, path, join(workDir, 'zcode-runtime-files'),
-    await archiveFileList(runtimeRoot));
+  const bytes = await packRuntimeUstar(runtimeRoot, path, join(workDir, 'zcode-runtime-files'),
+    await archiveFileList(runtimeRoot, '', false));
   return {
     provider: 'zcode', version: source.cliVersion, source: zcodeRuntimeSource,
     format: 'tar.gz', entryRelativePath: source.entryRelativePath, entry,
@@ -275,6 +270,52 @@ export async function buildDshRuntimeCandidate(outputDir, workDir) {
   };
 }
 
+// Ship a private Node rather than relying on a GUI PATH, Electron ABI, or an
+// npm postinstall that can silently skip the optional SQLite binding.
+async function buildMiniMax(target, workDir) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('MiniMax requires darwin-arm64.');
+  const provider = 'minimax';
+  const version = '0.9.4';
+  const root = join(workDir, 'minimax-runtime');
+  const home = join(workDir, 'minimax-home');
+  const locked = join(rootDir, 'runtimes/minimax-code');
+  await mkdir(root, { mode: 0o700 });
+  await mkdir(home, { mode: 0o700 });
+  for (const file of ['package.json', 'package-lock.json']) await copyFile(join(locked, file), join(root, file));
+  await execFileAsync('npm', ['ci', '--ignore-scripts', '--include=optional', '--omit=dev', '--no-audit', '--no-fund'], {
+    cwd: root, timeout: 15 * 60_000,
+  });
+  const nodeArchive = join(workDir, 'node.tar.gz');
+  await downloadPinned({
+    version: '24.24.0', size: 53188409,
+    url: 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz',
+    sha256: 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
+  }, nodeArchive);
+  await execFileAsync('/usr/bin/tar', ['-xzf', nodeArchive, '-C', root, '--strip-components', '1',
+    'node-v24.24.0-darwin-arm64/bin/node', 'node-v24.24.0-darwin-arm64/LICENSE']);
+  const sqliteArchive = join(workDir, 'sqlite.tar.gz');
+  await downloadPinned({
+    version: '12.11.1', size: 977042,
+    url: 'https://github.com/WiseLibs/better-sqlite3/releases/download/v12.11.1/better-sqlite3-v12.11.1-node-v137-darwin-arm64.tar.gz',
+    sha256: '6eaefc8a9c088fea873365f7db2c0f89be6ea021ede62f6a71832f5130826a93',
+  }, sqliteArchive);
+  await execFileAsync('/usr/bin/tar', ['-xzf', sqliteArchive, '-C', join(root, 'node_modules/better-sqlite3'),
+    'build/Release/better_sqlite3.node']);
+  const entryRelativePath = 'bin/mcode';
+  const candidateBin = join(root, entryRelativePath);
+  await writeFile(candidateBin, '#!/bin/sh\nbase=${0%/*}\nexec "$base/node" "$base/../node_modules/@minimax-ai/code/cli.js" "$@"\n',
+    { mode: 0o755, flag: 'wx' });
+  const env = { HOME: home, MINIMAX_DATA_DIR: join(home, '.minimax'), PATH: '/usr/bin:/bin' };
+  await execFileAsync(join(root, 'bin/node'), [join(root, 'node_modules/@minimax-ai/code/verify-native-install.mjs')], { env, timeout: 20_000 });
+  const entry = await inspectEntry(provider, candidateBin, version, env);
+  const name = 'minimax.tar.gz';
+  const path = join(target, name);
+  const paths = ['bin/node', entryRelativePath, 'LICENSE', ...await archiveFileList(join(root, 'node_modules'), 'node_modules')];
+  const bytes = await packRuntimeUstar(root, path, join(workDir, 'minimax-files'), paths);
+  return withPublishedRuntimeAsset({ provider, version, entry, entryRelativePath, format: 'tar.gz', candidateBin,
+    asset: { name, path, sha256: digest(bytes), size: bytes.length } });
+}
+
 export function validateRuntimeCandidateDefinitions() {
   for (const [provider, candidate] of Object.entries(upstreamRuntimeCandidates)) {
     if (!['raw', 'tar.gz'].includes(candidate.format)) throw new Error(`${provider} format is invalid.`);
@@ -289,7 +330,7 @@ export function validateRuntimeCandidateDefinitions() {
 }
 
 export function selectRuntimeProviders(providers = null) {
-  const supported = [...Object.keys(upstreamRuntimeCandidates), 'dsh', 'antigravity'];
+  const supported = [...Object.keys(upstreamRuntimeCandidates), 'dsh', 'zcode', 'antigravity', 'minimax'];
   if (providers === null) return supported.filter(provider => shippingProxyIds.includes(provider));
   if (!Array.isArray(providers) || providers.length === 0
     || new Set(providers).size !== providers.length
@@ -326,6 +367,7 @@ export async function buildManagedRuntimeCandidates({ outputDir, githubEnv = nul
       candidates.push({ ...withPublishedRuntimeAsset(candidate), probe: { kind: 'proxy' },
         entry: { version: candidate.version, sha256: digest(entry), size: entry.length } });
     }
+    else if (provider === 'minimax') candidates.push(await buildMiniMax(target, workDir));
     else if (provider === 'dsh') candidates.push(await buildDshRuntimeCandidate(target, workDir));
     else if (provider === 'zcode') candidates.push(await buildZcode(target, workDir));
     else candidates.push(await buildUpstream(provider, target, workDir));
@@ -340,7 +382,7 @@ export async function buildManagedRuntimeCandidates({ outputDir, githubEnv = nul
   };
   await writeFile(join(target, 'runtime-candidates.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   if (githubEnv) {
-    const envNames = { claude: 'CLAUDE_BIN', codex: 'CODEX_BIN', kimi: 'KIMI_BIN', grok: 'GROK_BIN', dsh: 'DSH_BIN', zcode: 'ZCODE_BIN', antigravity: 'ANTIGRAVITY_BIN' };
+    const envNames = { pi: 'PI_BIN', claude: 'CLAUDE_BIN', codex: 'CODEX_BIN', kimi: 'KIMI_BIN', grok: 'GROK_BIN', dsh: 'DSH_BIN', zcode: 'ZCODE_BIN', antigravity: 'ANTIGRAVITY_BIN', minimax: 'MCODE_BIN' };
     const body = candidates.map(candidate => `${envNames[candidate.provider]}=${candidate.candidateBin}`).join('\n');
     await writeFile(resolve(githubEnv), `${body}\n`, { flag: 'a' });
   }

@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "codex",
   "displayName": "Codex",
-  "pluginVersion": "0.8.1",
+  "pluginVersion": "0.8.2",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",

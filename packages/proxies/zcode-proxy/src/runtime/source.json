@@ -5,7 +5,7 @@
   "repository": "https://github.com/zai-org/ZCode.git",
   "commit": "82a618d43999f50b22115cfba5d602ec2c6b9e8b",
   "cliVersion": "0.18.4",
-  "nodeVersion": "24.14.0",
+  "nodeVersion": "24.24.0",
   "pnpmVersion": "10.33.2",
   "lockfileSha256": "8b5308e01bbc9f73a3cac898dbab573592e7042f48968422e51262e7ac4b8977",
   "platform": "darwin-arm64",

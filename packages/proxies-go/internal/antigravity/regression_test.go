@@ -2634,6 +2634,34 @@ func TestAntigravityR5_P1_2_FailedReclaimRetryPreservesLiveNativeSlotAtCap2(t *t
 	}
 }
 
+func releaseLateReply(t *testing.T, gate string, p *Proxy, nativeID, state string) {
+	t.Helper()
+	if err := os.WriteFile(gate, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		p.mu.Lock()
+		// An empty target means reconciliation must release the slot entirely.
+		found := state == ""
+		for _, slot := range p.slots {
+			if state == "" && slot.nativeID == nativeID {
+				found = false
+				break
+			}
+			if slot.nativeID == nativeID && slot.state == state {
+				found = true
+				break
+			}
+		}
+		p.mu.Unlock()
+		if found {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("late reply for %s did not reach %s", nativeID, state)
+}
+
 func TestAntigravityR5_P1_3_HibernatedLogicalOwnershipSurvivesReclaimAndGenStop(t *testing.T) {
 	for _, mode := range []string{"physical_reclaim", "generation_stop"} {
 		t.Run(mode, func(t *testing.T) {
@@ -2642,6 +2670,7 @@ func TestAntigravityR5_P1_3_HibernatedLogicalOwnershipSurvivesReclaimAndGenStop(
 			dataDir := t.TempDir()
 			synthHome := t.TempDir()
 			failFlag := filepath.Join(t.TempDir(), "fail_close.flag")
+			gate := filepath.Join(t.TempDir(), "release")
 
 			p, err := NewProxy(ProxyOptions{
 				BinaryPath:        fakeBin,
@@ -2653,6 +2682,7 @@ func TestAntigravityR5_P1_3_HibernatedLogicalOwnershipSurvivesReclaimAndGenStop(
 					"HOME="+synthHome,
 					proxysdk.AgentHomeEnv+"="+synthHome,
 					"FAKE_AGY_SLOW_FIRST_RESUME_MS=140",
+					"FAKE_AGY_LATE_REPLY_GATE="+gate,
 					"FAKE_AGY_CLOSE_FAIL_FLAG_FILE="+failFlag,
 				),
 				Emit: func(_ string, _ any) {},
@@ -2683,7 +2713,7 @@ func TestAntigravityR5_P1_3_HibernatedLogicalOwnershipSurvivesReclaimAndGenStop(
 
 			// Trigger timed-out wake of s1, then enable close refusal before late resume settles
 			// so the late session/close(nat1) is refused and leaves an unclosed_leaked slot!
-			p.createTimeout = 35 * time.Millisecond
+			p.createTimeout = 300 * time.Millisecond
 			p.mu.Lock()
 			sess1 := p.sessions["s1"]
 			p.mu.Unlock()
@@ -2691,8 +2721,7 @@ func TestAntigravityR5_P1_3_HibernatedLogicalOwnershipSurvivesReclaimAndGenStop(
 				t.Fatal("expected wakeIfHibernated to time out")
 			}
 			_ = os.WriteFile(failFlag, []byte("1"), 0o600)
-			// Wait for late resume (140ms) + refused late close -> leaves unclosed_leaked slot for s1!
-			time.Sleep(260 * time.Millisecond)
+			releaseLateReply(t, gate, p, nat1, "unclosed_leaked")
 
 			p.mu.Lock()
 			physBefore := p.findBlockingPhysicalSlotLocked(nativeLaneKey{laneKey: AgyLaunchProfile{}.Key(), nativeID: nat1})
@@ -3334,6 +3363,7 @@ func TestAntigravityR6_P1_3_ClosingHibernatedSessionWithLeakedSlotPreservesGuard
 	dataDir := t.TempDir()
 	synthHome := t.TempDir()
 	failFlag := filepath.Join(t.TempDir(), "fail_close.flag")
+	gate := filepath.Join(t.TempDir(), "release")
 
 	p, err := NewProxy(ProxyOptions{
 		BinaryPath:        fakeBin,
@@ -3345,6 +3375,7 @@ func TestAntigravityR6_P1_3_ClosingHibernatedSessionWithLeakedSlotPreservesGuard
 			"HOME="+synthHome,
 			proxysdk.AgentHomeEnv+"="+synthHome,
 			"FAKE_AGY_SLOW_FIRST_RESUME_MS=120",
+			"FAKE_AGY_LATE_REPLY_GATE="+gate,
 			"FAKE_AGY_CLOSE_FAIL_FLAG_FILE="+failFlag,
 		),
 		Emit: func(_ string, _ any) {},
@@ -3373,9 +3404,9 @@ func TestAntigravityR6_P1_3_ClosingHibernatedSessionWithLeakedSlotPreservesGuard
 	_ = createOne("s3") // hibernates s1
 
 	// Trigger timed-out wake of hibernated s1 (reserveCapacitySlot evicts s2 cleanly,
-	// then session/resume(nat1) times out at 35ms while fake sleeps 120ms).
+	// then session/resume(nat1) times out while the fake holds its reply).
 	// Enable close refusal right after timeout so the late session/close(nat1) is REFUSED!
-	p.createTimeout = 35 * time.Millisecond
+	p.createTimeout = 300 * time.Millisecond
 	p.mu.Lock()
 	sess1 := p.sessions["s1"]
 	p.mu.Unlock()
@@ -3383,7 +3414,7 @@ func TestAntigravityR6_P1_3_ClosingHibernatedSessionWithLeakedSlotPreservesGuard
 		t.Fatal("expected wakeIfHibernated to time out")
 	}
 	_ = os.WriteFile(failFlag, []byte("1"), 0o600)
-	time.Sleep(240 * time.Millisecond)
+	releaseLateReply(t, gate, p, nat1, "unclosed_leaked")
 	p.createTimeout = 2 * time.Second
 
 	// Verify nat1 actually has an unclosed_leaked slot BEFORE explicit close of s1!
@@ -3547,6 +3578,7 @@ func TestAntigravityR6_P1_5_ConsecutiveWakeRetriesNeverExceedCap1(t *testing.T) 
 	dataDir := t.TempDir()
 	synthHome := t.TempDir()
 	maxLiveFile := filepath.Join(t.TempDir(), "max_live.txt")
+	gate := filepath.Join(t.TempDir(), "release")
 
 	p, err := NewProxy(ProxyOptions{
 		BinaryPath:        fakeBin,
@@ -3558,6 +3590,7 @@ func TestAntigravityR6_P1_5_ConsecutiveWakeRetriesNeverExceedCap1(t *testing.T) 
 			"HOME="+synthHome,
 			proxysdk.AgentHomeEnv+"="+synthHome,
 			"FAKE_AGY_SLOW_FIRST_RESUME_MS=180",
+			"FAKE_AGY_LATE_REPLY_GATE="+gate,
 			"FAKE_AGY_RECORD_MAX_LIVE="+maxLiveFile,
 		),
 		Emit: func(_ string, _ any) {},
@@ -3581,8 +3614,8 @@ func TestAntigravityR6_P1_5_ConsecutiveWakeRetriesNeverExceedCap1(t *testing.T) 
 	createOne("sA")
 	createOne("sB") // hibernates sA
 
-	// Wake #1 on sA with 40ms budget vs 180ms native resume -> times out into late_settling!
-	p.createTimeout = 40 * time.Millisecond
+	// Hold the first wake reply until the second wake has been rejected.
+	p.createTimeout = 300 * time.Millisecond
 	p.mu.Lock()
 	sessA := p.sessions["sA"]
 	p.mu.Unlock()
@@ -3596,7 +3629,14 @@ func TestAntigravityR6_P1_5_ConsecutiveWakeRetriesNeverExceedCap1(t *testing.T) 
 	}
 
 	// Wait for Wake #1 late settlement + native session/close(natA) to complete.
-	time.Sleep(280 * time.Millisecond)
+	p.mu.Lock()
+	pending := p.findBlockingPhysicalSlotLocked(nativeLaneKey{laneKey: sessA.laneKey, nativeID: sessA.nativeSessionID})
+	settling := pending != nil && pending.state == "late_settling"
+	p.mu.Unlock()
+	if !settling {
+		t.Fatal("first wake did not retain its late_settling slot")
+	}
+	releaseLateReply(t, gate, p, sessA.nativeSessionID, "")
 
 	// Next session create at cap=1 MUST NOT exceed peak=1!
 	p.createTimeout = 2 * time.Second
@@ -3760,6 +3800,7 @@ func TestAntigravityR6_P1_7_LateCollisionRetainsCollisionHeldSlot(t *testing.T) 
 			forkOverride := filepath.Join(t.TempDir(), "fork_sid.txt")
 			newOverride := filepath.Join(t.TempDir(), "new_sid.txt")
 			slowNewFlag := filepath.Join(t.TempDir(), "slow_new.flag")
+			gate := filepath.Join(t.TempDir(), "release")
 			maxLiveFile := filepath.Join(t.TempDir(), "max_live.txt")
 
 			completedCh := make(chan struct{}, 4)
@@ -3770,6 +3811,7 @@ func TestAntigravityR6_P1_7_LateCollisionRetainsCollisionHeldSlot(t *testing.T) 
 				"FAKE_AGY_NEW_RETURN_SID_FILE="+newOverride,
 				"FAKE_AGY_SLOW_NEW_FLAG_FILE="+slowNewFlag,
 				"FAKE_AGY_SLOW_NEW_MS=160",
+				"FAKE_AGY_LATE_REPLY_GATE="+gate,
 				"FAKE_AGY_RECORD_MAX_LIVE="+maxLiveFile,
 			)
 			if tc.name != "late_session_new" {
@@ -3831,8 +3873,8 @@ func TestAntigravityR6_P1_7_LateCollisionRetainsCollisionHeldSlot(t *testing.T) 
 				<-completedCh
 			}
 
-			// Configure slow colliding RPC returning hibernated s1's nat1, and time out at 40ms!
-			shortCtx, shortCancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+			// Leave time for eviction and dispatch. The fake withholds the reply until released.
+			shortCtx, shortCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 			defer shortCancel()
 			switch tc.name {
 			case "late_fork":
@@ -3855,7 +3897,7 @@ func TestAntigravityR6_P1_7_LateCollisionRetainsCollisionHeldSlot(t *testing.T) 
 			case "late_session_new":
 				_ = os.WriteFile(newOverride, []byte(nat1), 0o600)
 				_ = os.WriteFile(slowNewFlag, []byte("1"), 0o600)
-				p.createTimeout = 40 * time.Millisecond
+				p.createTimeout = 300 * time.Millisecond
 				nr, _ := json.Marshal(map[string]any{"sessionId": "s-late-new", "workspace": map[string]any{"cwd": workspace}, "config": map[string]any{}})
 				if _, err := p.handle(context.Background(), proxysdk.WireRequest{Method: proxysdk.MethodSessionCreate, Params: nr}); err == nil {
 					t.Fatal("expected late_session_new to time out")
@@ -3863,8 +3905,7 @@ func TestAntigravityR6_P1_7_LateCollisionRetainsCollisionHeldSlot(t *testing.T) 
 				p.createTimeout = 2 * time.Second
 			}
 
-			// Wait for late response (160ms) to settle into collision_held!
-			time.Sleep(280 * time.Millisecond)
+			releaseLateReply(t, gate, p, nat1, "collision_held")
 
 			p.mu.Lock()
 			heldCount := 0

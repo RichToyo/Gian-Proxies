@@ -185,15 +185,22 @@ func ScanDiskConfiguredMCPServers(cwd string, getenv func(string) string) []stri
 	return names
 }
 
-// BuildSpawnArgs builds defense-in-depth `--deny` and `--disallowed-tools` flags for `grok agent --no-leader stdio`.
-func BuildSpawnArgs(admitted *AdmittedHostMCP, diskNames []string) []string {
+// BuildSpawnArgs builds defense-in-depth `--deny` and `--disallowed-tools` flags
+// for `grok agent --no-leader stdio`. When restrictUserMCP is true (Host MCP
+// boundary sessions, host_only sessions, sidechats, and auxiliary clients),
+// non-admitted disk/user MCP servers are denied. Standard interactive sessions
+// without Host MCP injection omit `--deny MCPTool(*)` so user and project MCP
+// servers configured in Grok remain usable.
+func BuildSpawnArgs(admitted *AdmittedHostMCP, diskNames []string, restrictUserMCP bool) []string {
 	var args []string
-	if admitted == nil || len(admitted.Servers) == 0 {
-		args = append(args, "--deny", "MCPTool(*)", "--disallowed-tools", "search_tool,use_tool")
-	} else {
-		for _, name := range diskNames {
-			if !slices.Contains(admitted.Names, name) {
-				args = append(args, "--deny", fmt.Sprintf("MCPTool(%s__*)", name))
+	if restrictUserMCP {
+		if admitted == nil || len(admitted.Servers) == 0 {
+			args = append(args, "--deny", "MCPTool(*)", "--disallowed-tools", "search_tool,use_tool")
+		} else {
+			for _, name := range diskNames {
+				if !slices.Contains(admitted.Names, name) {
+					args = append(args, "--deny", fmt.Sprintf("MCPTool(%s__*)", name))
+				}
 			}
 		}
 	}

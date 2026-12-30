@@ -1,8 +1,56 @@
 {
   "schemaVersion": 1,
   "pluginId": "ai.deepseek.harness",
-  "currentVersion": "0.8.0",
+  "currentVersion": "0.8.1",
   "entries": [
+    {
+      "version": "0.8.1",
+      "firstPublishedAt": "2026-12-24T07:34:18Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-dsh-v0.8.1",
+          "publishedAt": "2026-12-24T07:34:18Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.1/gian-proxy-dsh-0.8.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "91868cba9dd17f888855afd2896845c16f08a3ce0b28293b5e927db3ab0a3e7c",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.1/gian-proxy-dsh-0.8.1-darwin-arm64.tar.gz",
+            "sha256": "5bd05f05d5a419f224c9ef42f3201bd2cb7b9ce1bb5728d85ee14d8dde826127",
+            "size": 1535285
+          },
+          "runtimeDeclaration": {
+            "id": "deepseek-harness",
+            "versions": [
+              "0.3.0-rc.4"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [
+            {
+              "id": "@gian/dsh-bridge",
+              "version": "0.1.15",
+              "basis": "bundled-package-source"
+            }
+          ],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Proxy 0.8.1 ships DeepSeek Harness 0.3.0-rc.4 with bundled Bridge 0.1.15 as a strict POSIX USTAR archive. Real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-dsh-v0.8.1",
+            "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-dsh-v0.8.1/gian-proxy-dsh-0.8.1-darwin-arm64.tar.gz.manifest.json"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.8.0",
       "firstPublishedAt": "2026-12-19T09:39:14Z",

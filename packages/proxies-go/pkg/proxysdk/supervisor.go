@@ -39,10 +39,11 @@ type SupervisedProcess struct {
 	pid  int
 	done chan struct{}
 
-	mu      sync.Mutex
-	waitErr error
-	exited  bool
-	stopped bool
+	mu       sync.Mutex
+	waitErr  error
+	exited   bool
+	stopOnce sync.Once
+	stopErr  error
 }
 
 // StartProcess spawns a child process in a dedicated process group.
@@ -152,6 +153,13 @@ func (sp *SupervisedProcess) Wait() error {
 	return sp.waitErr
 }
 
+// ReapOnExit runs alongside an RPC reader. A descendant holding the pipe
+// open must not prevent the reader from observing the leader's exit.
+func (sp *SupervisedProcess) ReapOnExit(grace time.Duration) {
+	<-sp.done
+	_ = sp.Stop(grace)
+}
+
 // Stop terminates the entire process group cleanly: closes stdin, waits briefly,
 // sends SIGTERM to -pgid, waits up to grace, escalates once to SIGKILL -pgid,
 // and verifies via kill(-pgid, 0) == ESRCH that all descendants have exited.
@@ -159,17 +167,16 @@ func (sp *SupervisedProcess) Stop(grace time.Duration) error {
 	if sp == nil {
 		return nil
 	}
+	sp.stopOnce.Do(func() { sp.stopErr = sp.stop(grace) })
+	return sp.stopErr
+}
+
+func (sp *SupervisedProcess) stop(grace time.Duration) error {
 	if grace <= 0 {
 		grace = 2 * time.Second
 	}
 
 	sp.mu.Lock()
-	if sp.stopped {
-		sp.mu.Unlock()
-		<-sp.done
-		return nil
-	}
-	sp.stopped = true
 	exited := sp.exited
 	sp.mu.Unlock()
 
@@ -208,6 +215,17 @@ func (sp *SupervisedProcess) Stop(grace time.Duration) error {
 	}
 
 	return reapProcessGroup(sp.pid, grace)
+}
+
+// CloseOutput releases the parent pipe ends once output is no longer needed.
+// Stop alone leaves them readable so callers can drain the last frames.
+func (sp *SupervisedProcess) CloseOutput() {
+	if sp.Stdout != nil {
+		_ = sp.Stdout.Close()
+	}
+	if sp.Stderr != nil {
+		_ = sp.Stderr.Close()
+	}
 }
 
 // BoundedCommandError reports a failed bounded CLI invocation.
@@ -252,6 +270,25 @@ func RunBoundedCommand(
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// Both direct CLIs and Node script probes end in --version. They do
+	// not need credentials, and their stderr can be retained in errors.
+	if len(args) > 0 && args[len(args)-1] == "--version" {
+		if env == nil {
+			env = os.Environ()
+		}
+		filtered := make([]string, 0, len(env))
+		for _, entry := range env {
+			key, _, _ := strings.Cut(entry, "=")
+			key = strings.ToUpper(key)
+			if strings.HasSuffix(key, "_KEY") || strings.HasSuffix(key, "_TOKEN") ||
+				strings.HasSuffix(key, "_SECRET") || strings.HasSuffix(key, "_PASSWORD") {
+				continue
+			}
+			filtered = append(filtered, entry)
+		}
+		env = filtered
+	}
+
 	sp, err := StartProcess(ProcessSpec{
 		Binary: binary,
 		Args:   args,
@@ -267,14 +304,10 @@ func RunBoundedCommand(
 			ExitCode: -1,
 		}
 	}
-	defer func() {
-		if sp.Stdout != nil {
-			_ = sp.Stdout.Close()
-		}
-		if sp.Stderr != nil {
-			_ = sp.Stderr.Close()
-		}
-	}()
+	defer sp.CloseOutput()
+	// A detached descendant can retain both writers even after group reap.
+	stopClosing := context.AfterFunc(runCtx, sp.CloseOutput)
+	defer stopClosing()
 
 	var (
 		mu       sync.Mutex
@@ -329,12 +362,11 @@ func RunBoundedCommand(
 	}
 	if reapErr != nil {
 		// Unblock readers if a surviving descendant held stdout/stderr open.
-		_ = sp.Stdout.Close()
-		_ = sp.Stderr.Close()
+		sp.CloseOutput()
 	}
 	wg.Wait()
 
-	waitErr := sp.Wait()
+	timedOut = errors.Is(runCtx.Err(), context.DeadlineExceeded)
 	mu.Lock()
 	wasOverflow := overflow
 	stdoutStr := outBuf.String()
@@ -369,6 +401,7 @@ func RunBoundedCommand(
 		}
 	}
 
+	waitErr := sp.Wait()
 	exitCode := 0
 	if waitErr != nil {
 		var ee *exec.ExitError

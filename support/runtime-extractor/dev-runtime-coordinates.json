@@ -20,53 +20,53 @@
     "asset": {
       "sha256": "7261f6ab27fd23e574c74466c4a34b6f44bd34a61cbd6e1cda36ea1bdd9c72f2",
       "size": 185918852,
-      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.1/codex-0.180.0-darwin-arm64.tar.gz"
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.2/codex-0.180.0-darwin-arm64.tar.gz"
     }
   },
   {
     "pluginId": "ai.deepseek.harness",
     "runtimeId": "deepseek-harness",
-    "version": "0.3.0-rc.4",
+    "version": "0.3.0-rc.5",
     "format": "tar.gz",
     "entryRelativePath": "node_modules/@deepseek-ai/dsh/lib/bin.js",
     "build": {
       "kind": "dsh-lock",
-      "packageSha256": "5f686b83541d8634255416c278e20a6a0c8cdec4c49c1a9b625e42c586b72683",
-      "lockSha256": "378d88940a904acf06d8202595de8fa07605f537cd45c65b0a135da12245a002"
+      "packageSha256": "431a1e5e88e940717b31ffb00572e703ab5753ae39a02b4c4ecb9ca69e39f58b",
+      "lockSha256": "84383b7b5844c9681aab3d4093eeec50bf789f8c90859b8e02164d44d2adb68e"
     },
     "asset": {
-      "sha256": "62d199e5eda746d2fe89e05dd4fc3912997076579dd013fc252aab65fd45d6c3",
-      "size": 197929880
+      "sha256": "9042e8df28133ed2c87865f75076b717444c10b13689425931a576b18d22a070",
+      "size": 197946335
     }
   },
   {
     "pluginId": "grok",
     "runtimeId": "grok",
-    "version": "1.0.116",
+    "version": "1.0.122",
     "format": "raw",
     "entryRelativePath": "bin/grok",
     "asset": {
-      "sha256": "f9a61bb280d4f9995055986ff31d7f802fd4877d65fd4082e12a98c87d6e080f",
-      "size": 198066672,
-      "url": "https://x.ai/cli/grok-1.0.116-macos-aarch64"
+      "sha256": "0a819a8818d0fa17c3bba861eb733e4d92998730af2c786bd9e616bd8501fd39",
+      "size": 228944528,
+      "url": "https://x.ai/cli/grok-1.0.122-macos-aarch64"
     }
   },
   {
     "pluginId": "kimi",
     "runtimeId": "kimi",
-    "version": "2.11.0",
+    "version": "2.12.0",
     "format": "tar.gz",
     "entryRelativePath": "kimi",
     "asset": {
-      "sha256": "876431fcd08f6c6aeeb46aa638c8193079fff6d278c7ca3167e3df73ae91fbd2",
-      "size": 63320565,
-      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.1/kimi-2.11.0-darwin-arm64.tar.gz"
+      "sha256": "85d5cf436c7560239d9a8de92af0ba12fa63ff257ba5ace157ca57c643141eba",
+      "size": 67522801,
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.2/kimi-2.12.0-darwin-arm64.tar.gz"
     }
   },
   {
     "pluginId": "io.gian.antigravity",
     "runtimeId": "antigravity-acp",
-    "version": "1.6.4",
+    "version": "1.6.6",
     "format": "tar.gz",
     "entryRelativePath": "agy",
     "probe": {
@@ -74,11 +74,11 @@
     },
     "build": {
       "kind": "antigravity-cli",
-      "sourceSha256": "3efb2d78bd8f0d22fa8114b04c915b242511fe7c857ebba16ab70a7126fa5ad8"
+      "sourceSha256": "1fd3af21a26eea3b43843e65047cc7be3d8fe6b4abb937ee561184bcb1745c8a"
     },
     "asset": {
-      "sha256": "1e70866fb057a6fb74adefea784187046709a43f6c525b93853afea3f08a9363",
-      "size": 115856201
+      "sha256": "97405c7d665da1b9a04ac4ea15c627e681aad2b6001a90e4e3f2b695cabfcb37",
+      "size": 116345051
     }
   }
 ]

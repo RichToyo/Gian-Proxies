@@ -275,6 +275,7 @@ func BuildCatalog(ctx context.Context, client *AppServerClient, firstCWD string)
 func listAllModels(ctx context.Context, client *AppServerClient) ([]codexModel, error) {
 	var all []codexModel
 	var cursor *string
+	seen := make(map[string]bool)
 	for page := 0; page < 20; page++ {
 		params := map[string]any{
 			"limit":         100,
@@ -296,16 +297,23 @@ func listAllModels(ctx context.Context, client *AppServerClient) ([]codexModel, 
 			return nil, proxysdk.ErrRuntimeError("Failed to parse Codex model/list response.", false)
 		}
 		batch := resp.Data
-		if len(batch) == 0 {
+		if len(batch) == 0 && resp.Models != nil {
 			batch = resp.Models
+		}
+		if batch == nil {
+			return nil, proxysdk.ErrRuntimeError("Codex model/list response has no model array.", false)
 		}
 		all = append(all, batch...)
 		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			break
+			return all, nil
 		}
 		cursor = resp.NextCursor
+		if seen[*cursor] {
+			return nil, proxysdk.ErrRuntimeError("Codex model/list repeated a page cursor.", false)
+		}
+		seen[*cursor] = true
 	}
-	return all, nil
+	return nil, proxysdk.ErrRuntimeError("Codex model/list exceeded the page limit.", false)
 }
 
 type codexSkill struct {

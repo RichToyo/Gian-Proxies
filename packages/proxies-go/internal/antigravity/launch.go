@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,8 +20,10 @@ const (
 	keptLaneLogs         = 10
 	defaultLaunchLogWait = 3 * time.Second
 	envVarCustomArgs     = "GIAN_AGENT_CUSTOM_ARGS"
+	envVarDisableUserMCP = "GIAN_AGY_DISABLE_USER_MCP"
 	maxCustomArgs        = 128
 	maxCustomArgBytes    = 16 * 1024
+	maxUserMCPConfigSize = 4 * 1024 * 1024
 )
 
 // ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
@@ -267,7 +270,17 @@ func PrepareLaunch(
 			}
 			pruneLaneLogs(filepath.Join(laneDir, "log"))
 
-			merged := readUserAgySettings(filepath.Join(appData, "settings.json"))
+			merged := map[string]any{}
+			if profile.HostOnly {
+				if !IsIsolatedWorkerBinary(binaryPath, qual) {
+					return nil, fmt.Errorf("host_only requires a qualified isolated worker")
+				}
+				if _, err := os.Lstat(filepath.Join(appData, "skills")); !os.IsNotExist(err) {
+					return nil, fmt.Errorf("host_only requires an empty Antigravity skills directory tree")
+				}
+			} else {
+				merged = readUserAgySettings(filepath.Join(appData, "settings.json"))
+			}
 			for k, v := range profile.Settings {
 				merged[k] = v
 			}
@@ -319,6 +332,9 @@ func PrepareLaunch(
 			return nil, err
 		}
 		_ = os.Chmod(configRoot, 0o700)
+		if !profile.HostOnly && envMap[envVarDisableUserMCP] != "1" {
+			materializeUserMCPConfig(home, configRoot, profile.ExternalMCPNames)
+		}
 		workerArgs, err := IsolatedWorkerDirArgs(configRoot, home)
 		if err != nil {
 			_ = os.RemoveAll(configRoot)
@@ -353,6 +369,85 @@ func readUserAgySettings(path string) map[string]any {
 		return map[string]any{}
 	}
 	return m
+}
+
+func isConflictingUserMCPName(name string, excluded map[string]struct{}) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" {
+		return true
+	}
+	if _, ok := excluded[lower]; ok {
+		return true
+	}
+	switch lower {
+	case "gian", "gian-tool", "gian_tool", "mcp_gian":
+		return true
+	}
+	return strings.HasPrefix(lower, "gian_") || strings.HasPrefix(lower, "mcp_gian_")
+}
+
+// materializeUserMCPConfig copies the user's global ~/.gemini/config/mcp_config.json
+// into the isolated worker configRoot while stripping Gian built-in entries and any
+// names colliding with Host-injected external MCP services. Missing, unreadable, or
+// malformed files fail open without logging file contents or secrets.
+func materializeUserMCPConfig(home, configRoot string, excludedNames []string) {
+	if home == "" || configRoot == "" {
+		return
+	}
+	srcPath := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxUserMCPConfigSize+1))
+	_ = f.Close()
+	if err != nil || len(raw) == 0 || len(raw) > maxUserMCPConfigSize {
+		return
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+		fmt.Fprintf(os.Stderr, "[antigravity] warning: ignoring malformed user mcp_config.json\n")
+		return
+	}
+
+	excluded := make(map[string]struct{}, len(excludedNames))
+	for _, n := range excludedNames {
+		if trimmed := strings.ToLower(strings.TrimSpace(n)); trimmed != "" {
+			excluded[trimmed] = struct{}{}
+		}
+	}
+
+	remaining := 0
+	for _, key := range []string{"mcpServers", "servers"} {
+		servers, ok := doc[key].(map[string]any)
+		if !ok || servers == nil {
+			continue
+		}
+		filtered := make(map[string]any, len(servers))
+		for name, entry := range servers {
+			if isConflictingUserMCPName(name, excluded) {
+				continue
+			}
+			filtered[name] = entry
+		}
+		remaining += len(filtered)
+		doc[key] = filtered
+	}
+	if remaining == 0 {
+		return
+	}
+
+	encoded, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return
+	}
+	dstDir := filepath.Join(configRoot, "config")
+	if err := os.MkdirAll(dstDir, 0o700); err != nil {
+		return
+	}
+	dstPath := filepath.Join(dstDir, "mcp_config.json")
+	_ = os.WriteFile(dstPath, append(encoded, '\n'), 0o600)
 }
 
 func pruneLaneLogs(dir string) {

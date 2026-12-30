@@ -2,6 +2,7 @@ package kimi
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -43,6 +45,10 @@ type wsClient struct {
 }
 
 func dialWS(rawURL string, headers map[string]string, timeout time.Duration) (*wsClient, error) {
+	return dialWSContext(context.Background(), rawURL, headers, timeout)
+}
+
+func dialWSContext(ctx context.Context, rawURL string, headers map[string]string, timeout time.Duration) (*wsClient, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
@@ -57,10 +63,13 @@ func dialWS(rawURL string, headers map[string]string, timeout time.Duration) (*w
 	if !strings.Contains(host, ":") {
 		host += ":80"
 	}
-	conn, err := net.DialTimeout("tcp", host, timeout)
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", host)
 	if err != nil {
 		return nil, err
 	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 
 	var keyBytes [16]byte
 	if _, err := rand.Read(keyBytes[:]); err != nil {
@@ -91,7 +100,10 @@ func dialWS(rawURL string, headers map[string]string, timeout time.Duration) (*w
 		return nil, err
 	}
 
-	br := bufio.NewReaderSize(conn, 64*1024)
+	// ReadResponse does not enforce an HTTP header limit. Keep any bytes
+	// read ahead from the first WebSocket frame when lifting the limit.
+	handshake := &io.LimitedReader{R: conn, N: 1 << 20}
+	br := bufio.NewReaderSize(handshake, 64*1024)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
 	if err != nil {
 		_ = conn.Close()
@@ -106,6 +118,7 @@ func dialWS(rawURL string, headers map[string]string, timeout time.Duration) (*w
 		_ = conn.Close()
 		return nil, errors.New("invalid Sec-WebSocket-Accept header")
 	}
+	handshake.N = math.MaxInt64
 	_ = conn.SetDeadline(time.Time{})
 
 	return &wsClient{conn: conn, br: br}, nil

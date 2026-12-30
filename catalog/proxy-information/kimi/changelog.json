@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "kimi",
-  "currentVersion": "0.8.0",
+  "currentVersion": "0.8.1",
   "entries": [
+    {
+      "version": "0.8.1",
+      "firstPublishedAt": "2026-12-24T07:34:48Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-kimi-v0.8.1",
+          "publishedAt": "2026-12-24T07:34:48Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.8.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.1/gian-proxy-kimi-0.8.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "876e077271696fe65ba06acf1578adc3fc4eac30eb6482fad53540050a3599e8",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.1/gian-proxy-kimi-0.8.1-darwin-arm64.tar.gz",
+            "sha256": "5da39a776c282ed10657d196810ebe0abe2537f0dfec0c054166f75fd14bb04f",
+            "size": 2986947
+          },
+          "runtimeDeclaration": {
+            "id": "kimi",
+            "versions": [
+              "2.11.0"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "shared"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Proxy 0.8.1 ships Kimi Code 2.11.0 as a strict POSIX USTAR archive. Real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-kimi-v0.8.1",
+            "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.1/gian-proxy-kimi-0.8.1-darwin-arm64.tar.gz.manifest.json"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.8.0",
       "firstPublishedAt": "2026-12-19T09:39:35Z",

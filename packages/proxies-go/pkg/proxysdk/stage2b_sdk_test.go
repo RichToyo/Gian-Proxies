@@ -149,3 +149,60 @@ func TestSDKP24_RedactionEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactShellCommandTextFlagBoundaries(t *testing.T) {
+	for _, text := range []string{
+		".page-header .title", "multi-token model", "Co-Authored-By: Ada",
+		"git log --author Ada", "git log --author=Ada", "-token = read()", "-token := read()",
+	} {
+		if got := RedactShellCommandText(text); got != text {
+			t.Errorf("changed %q to %q", text, got)
+		}
+	}
+	for command, want := range map[string]string{
+		"--token abc":     "--token [REDACTED]",
+		"--password=x":    "--password=[REDACTED]",
+		"--api-key 'a b'": "--api-key '[REDACTED]'",
+		"--auth abc":      "--auth [REDACTED]",
+		"a;--token abc":   "a;--token [REDACTED]",
+		"a;--token=abc":   "a;--token=[REDACTED]",
+	} {
+		if got := RedactShellCommandText(command); got != want {
+			t.Errorf("%q: got %q, want %q", command, got, want)
+		}
+	}
+}
+
+func TestRedactToolText(t *testing.T) {
+	const key = "ab12cd34ef"
+	for _, text := range []string{
+		`curl -H "X-Api-Key: ` + key + `" https://a.example/x`,
+		`curl -H 'PRIVATE-TOKEN: ` + key + `' https://a.example/x`,
+		`curl -H "Cookie: sid=` + key + `; x=1" https://a.example/x`,
+		`sh -c "curl -H \"X-Api-Key: ` + key + `\" https://a.example"`,
+		"STRIPE_API_KEY=" + key + " node x.js",
+		"A=1\nDB_PASSWORD=" + key + "\nB=2",
+		`{"code":0,"out":"A=1\nDB_PASSWORD=` + key + `\nB=2"}`,
+		`{"out":"A=1\nDB_PASSWORD=` + key + `\nB`, // cut, so it can't be read as JSON
+		"password: " + key + "\nuser: ada",
+		"config:\n{\"api_key\": \"" + key + "\"}\n",
+		"token ghp_" + key + "klmnopqrstuvwxyz",
+		"curl https://ada:" + key + "@a.example/x?q=1",
+		`curl "https://a.example/x?access_token=` + key + `&q=1"`,
+	} {
+		if got := RedactToolText(text); strings.Contains(got, key) || !strings.Contains(got, RedactedPlaceholder) {
+			t.Errorf("%q: got %q", text, got)
+		}
+	}
+	for _, text := range []string{
+		`echo "open https://example.com/search?q=token&page=2&sort=asc#top now"`,
+		`curl -H "Accept: application/json" https://example.com/a?b=1#c`,
+		"interface Login { password: string; token: string | null }",
+		"token: required", "max_tokens: 4096", "Refresh the token cache; the password field is required",
+		"{\n  \"version\": \"1.0.0\",\n  \"name\": \"demo\"\n}\n",
+	} {
+		if got := RedactToolText(text); got != text {
+			t.Errorf("changed %q to %q", text, got)
+		}
+	}
+}

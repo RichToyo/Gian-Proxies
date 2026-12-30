@@ -20,6 +20,8 @@ import type { InputItem } from './proxy.js';
 import { isScheduleTrigger } from './schedule.js';
 import type { GianBrowserTabSnapshot } from './browser.js';
 
+export const BROWSER_TAB_REUSE_GUIDANCE = "Call browser.tabs first and pass the matching tab's id as tab_id to reuse an open page in Gian Browser instead of creating a duplicate.";
+
 export const GIAN_TOOL_METHODS = [
   'catalog.get_create_options',
   'workspace.list',
@@ -275,17 +277,6 @@ export interface GianToolMessage {
   role: 'user' | 'assistant';
   text: string;
   created_at?: string;
-}
-
-export interface GianToolTurn {
-  id: string;
-  turn_number: number;
-  status: 'running' | 'completed' | 'error' | 'stopped';
-  created_at: string;
-  completed_at: string | null;
-  config_snapshot?: GianToolResolvedSessionConfig;
-  messages?: GianToolMessage[];
-  interactions?: GianToolTurnInteraction[];
 }
 
 export interface GianToolTurnInteraction {

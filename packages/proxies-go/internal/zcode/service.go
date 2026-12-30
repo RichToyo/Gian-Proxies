@@ -950,6 +950,13 @@ func (s *ZcodeSharedService) dispatch(ctx context.Context, method string, params
 	case proxysdk.MethodCatalogList, proxysdk.MethodCatalogResolve, proxysdk.MethodSessionNativeList:
 		return s.dispatchCatalog(ctx, method, params, extensions)
 	case proxysdk.MethodSessionCreate:
+		profile, err := proxysdk.ParseToolProfile(params)
+		if err != nil {
+			return nil, err
+		}
+		if profile == proxysdk.HostOnly && len(s.opts.ExtraArgs) > 0 {
+			return nil, proxysdk.ErrConfigValueInvalid("host_only cannot use custom ZCode arguments.")
+		}
 		return s.createSession(ctx, params, extensions, emitResp)
 	case proxysdk.MethodShutdown:
 		return s.shutdown(ctx)

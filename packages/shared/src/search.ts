@@ -46,17 +46,6 @@ export const SEARCH_WORKING_TREE_ID_MAX_CHARS = 8192;
 export const SEARCH_MESSAGE_IDENTITY_MAX_BYTES = 16 * 1024 * 1024;
 export const SEARCH_TEXT_REVISION_PATTERN = /^[0-9a-f]{64}$/;
 
-/** Context query keys. `document_id` locates; `message_id` is display identity. */
-export const SEARCH_CONTEXT_QUERY = {
-  turnId: 'turn_id',
-  turn: 'turn',
-  before: 'before',
-  after: 'after',
-  documentId: 'document_id',
-  messageId: 'message_id',
-  textRevision: 'text_revision',
-} as const;
-
 export const SEARCH_ROUTES = {
   search: '/api/search',
   status: '/api/search/status',
@@ -78,7 +67,6 @@ export const SEARCH_BUSINESS_KINDS = [
 export const SEARCH_UI_KINDS = ['setting', 'command'] as const;
 
 export type SearchBusinessKind = (typeof SEARCH_BUSINESS_KINDS)[number];
-export type SearchUiKind = (typeof SEARCH_UI_KINDS)[number];
 export type SearchMessageKind = 'user' | 'assistant';
 export type SearchCoverageState = 'ready' | 'building' | 'partial' | 'error';
 export type SearchFtsMode = 'trigram' | 'unavailable';

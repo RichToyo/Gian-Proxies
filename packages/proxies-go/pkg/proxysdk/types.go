@@ -185,6 +185,8 @@ type AvailableAction struct {
 }
 
 type Session struct {
+	ToolProfile        ToolProfile                `json:"toolProfile,omitempty"`
+	ReportedTools      *[]string                  `json:"reportedTools,omitempty"`
 	ID                 string                     `json:"id"`
 	NativeSession      *NativeSessionID           `json:"nativeSession,omitempty"`
 	StreamID           string                     `json:"streamId"`
@@ -199,6 +201,7 @@ type Session struct {
 }
 
 type SessionCreateParams struct {
+	ToolProfile    ToolProfile             `json:"toolProfile,omitempty"`
 	SessionID      string                  `json:"sessionId"`
 	Workspace      WorkspaceDescriptor     `json:"workspace"`
 	NativeSession  *NativeSessionRef       `json:"nativeSession,omitempty"`

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -45,18 +45,29 @@ function resolvePersonalConfigPath(env: Readonly<Record<string, string | undefin
   return join(baseDir, '.zcode', 'v2', 'provider_config.json');
 }
 
+function hasCustomProvider(env: Readonly<Record<string, string | undefined>>): boolean {
+  // Official login also writes this file to remember the default model.
+  try {
+    const data = JSON.parse(readFileSync(resolvePersonalConfigPath(env), 'utf8'));
+    const rules = data?.config?.providerConfigRules?.providerRules;
+    return Array.isArray(rules) && rules.length > 0;
+  } catch (error) {
+    // Preserve the bypass if an existing config cannot be read or parsed.
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
 /** Decide whether official BigModel/Z.AI login verification should be bypassed
  *  in standalone mode. Explicitly setting ZCODE_SKIP_OFFICIAL_LOGIN=0 keeps
  *  official login; setting ZCODE_SKIP_OFFICIAL_LOGIN=1 or configuring
- *  OPENAI_API_KEY / a personal provider_config.json skips official login and
+ *  OPENAI_API_KEY / a custom provider skips official login and
  *  avoids touching credentials.json or the macOS Keychain. */
 export function shouldSkipOfficialLogin(env: Readonly<Record<string, string | undefined>>): boolean {
   const flag = env.ZCODE_SKIP_OFFICIAL_LOGIN?.trim();
   if (flag === '0') return false;
   if (flag === '1') return true;
   if (env.OPENAI_API_KEY?.trim()) return true;
-  const personalPath = resolvePersonalConfigPath(env);
-  return existsSync(personalPath);
+  return hasCustomProvider(env);
 }
 
 /** Minimal in-memory no-op credential store used when official Z.AI/BigModel
@@ -98,7 +109,7 @@ export function createGianNoopCredentialStore() {
 
 /** Build standalone Provider Registry options for Gian. Suppresses official
  *  account initialization failures and bypasses official login checks when
- *  using an OpenAI API key or personal provider_config.json. */
+ *  using an OpenAI API key or a custom provider. */
 export function createGianStandaloneRuntimeOptions(env: Readonly<Record<string, string | undefined>>) {
   return {
     standalone: {
@@ -108,7 +119,7 @@ export function createGianStandaloneRuntimeOptions(env: Readonly<Record<string, 
   };
 }
 
-/** When OPENAI_API_KEY is supplied and no personal provider_config.json exists
+/** When OPENAI_API_KEY is supplied and no custom provider is configured
  *  yet, materialize a process-private 0600 personal provider config in a 0700
  *  temp directory (cleaned up on process exit) without touching ~/.zcode. */
 export function prepareGianProviderRuntimeEnv(
@@ -116,8 +127,7 @@ export function prepareGianProviderRuntimeEnv(
 ): Readonly<Record<string, string | undefined>> {
   const apiKey = env.OPENAI_API_KEY?.trim();
   if (!apiKey) return env;
-  const personalPath = resolvePersonalConfigPath(env);
-  if (existsSync(personalPath)) return env;
+  if (hasCustomProvider(env)) return env;
   const rawBaseUrl = env.OPENAI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL;
   const rawApiType = env.ZCODE_OPENAI_API_TYPE?.trim() || DEFAULT_OPENAI_API_TYPE;
   const apiType = VALID_OPENAI_API_TYPES.has(rawApiType) ? rawApiType : DEFAULT_OPENAI_API_TYPE;

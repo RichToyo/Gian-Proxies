@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 const RedactedPlaceholder = "[REDACTED]"
@@ -43,9 +45,14 @@ var (
 	stableIDRe      = regexp.MustCompile(`^ci1_[a-f0-9]{32}$`)
 	openAIKeyRe     = regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{16,}\b`)
 	jwtTokenRe      = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`)
-	credFlagPairRe  = regexp.MustCompile(`(?i)(--?[\w.:/-]*?(?:token|api[_-]?key|secret|password|passwd|auth|authorization|header|cookie|bearer|credential)[\w.:/-]*?)=([^\s"'` + "`" + `;|&]+)`)
-	credFlagSpaceRe = regexp.MustCompile(`(?i)(--?[\w.:/-]*?(?:token|api[_-]?key|secret|password|passwd|auth|authorization|header|cookie|bearer|credential)[\w.:/-]*?)\s+((?:"[^"]*")|(?:'[^']*')|(?:[^\s"'` + "`" + `;|&]+))`)
-	shellEnvAssign  = regexp.MustCompile(`(^|[;\s|&])([A-Za-z_][A-Za-z0-9_.-]*)(=)(?:"[^"]*"|'[^']*'|[^\s"'` + "`" + `;|&]+)`)
+	authorWordRe    = regexp.MustCompile(`(?i)author(?:ed|s)?(?:[^a-z]|$)`)
+	credWordRe      = regexp.MustCompile(`(?i)token|api[_-]?key|secret|password|passwd|auth|header|cookie|bearer|credential`)
+	credFlagPairRe  = regexp.MustCompile(`(?i)(\\[nrt]|^|[^\w.:/-])(--?[\w.:/-]*?(?:token|api[_-]?key|secret|password|passwd|auth|authorization|header|cookie|bearer|credential)[\w.:/-]*?)=((?:[^\s"'` + "`" + `;|&\\]|\\+[^nrt\\\s"'])+)`)
+	credFlagSpaceRe = regexp.MustCompile(`(?i)(\\[nrt]|^|[^\w.:/-])(--?[\w.:/-]*?(?:token|api[_-]?key|secret|password|passwd|auth|authorization|header|cookie|bearer|credential)[\w.:/-]*?)\s+((?:"[^"]*")|(?:'[^']*')|(?:(?:[^\s"'` + "`" + `;|&\\]|\\+[^nrt\\\s"'])+))`)
+	headerArgRe     = regexp.MustCompile(`(?i)(-H\s*\\*["'])([\w-]+)(\s*:\s*)([^"'\\\r\n]+)`)
+	namedValueRe    = regexp.MustCompile(`(\\[nrt]|^|[^\w.-])([A-Za-z_][\w.-]*)(\\*["']?\s*:\s*\\*["']?)([^\s"'\\,;{}\[\]()<>|&]{8,})`)
+	knownKeyRe      = regexp.MustCompile(`(\\[nrt]|\b)(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b`)
+	shellEnvAssign  = regexp.MustCompile(`(\\[nrt]|^|[;\s|&"'(])([A-Za-z_][A-Za-z0-9_.-]*)(=)(?:"[^"]*"|'[^']*'|(?:[^\s"'` + "`" + `;|&\\]|\\+[^nrt\\\s"'])+)`)
 )
 
 func normalizeSensitiveKey(key string) string {
@@ -67,18 +74,22 @@ func IsSensitiveKey(key string) bool {
 			return true
 		}
 	}
-	return false
+	return strings.HasSuffix(norm, "_api_key") || strings.HasSuffix(norm, "_apikey")
 }
 
 // RedactSensitiveValue recursively redacts sensitive keys and strings.
 func RedactSensitiveValue(v any) any {
+	return redactValue(v, RedactSensitiveText)
+}
+
+func redactValue(v any, redactString func(string) string) any {
 	switch val := v.(type) {
 	case string:
-		return RedactSensitiveText(val)
+		return redactString(val)
 	case []any:
 		out := make([]any, len(val))
 		for i, elem := range val {
-			out[i] = RedactSensitiveValue(elem)
+			out[i] = redactValue(elem, redactString)
 		}
 		return out
 	case map[string]any:
@@ -87,7 +98,7 @@ func RedactSensitiveValue(v any) any {
 			if IsSensitiveKey(k) {
 				out[k] = RedactedPlaceholder
 			} else {
-				out[k] = RedactSensitiveValue(elem)
+				out[k] = redactValue(elem, redactString)
 			}
 		}
 		return out
@@ -210,12 +221,39 @@ func RedactSensitiveText(input string) string {
 			}
 		}
 	}
-	s := redactResumeRefValues(input)
-	s = resumeQueryRe.ReplaceAllString(s, "${1}"+RedactedPlaceholder)
-	s = bearerTokenRe.ReplaceAllString(s, "Bearer "+RedactedPlaceholder)
-	s = inlineSecretRe.ReplaceAllString(s, "${1}="+RedactedPlaceholder)
-	s = openAIKeyRe.ReplaceAllString(s, RedactedPlaceholder)
-	s = jwtTokenRe.ReplaceAllString(s, RedactedPlaceholder)
+	return redactPlainText(input)
+}
+
+func hasBearerOrBasic(s string) bool {
+	return strings.Contains(s, "Bearer") || strings.Contains(s, "bearer") ||
+		strings.Contains(s, "Basic") || strings.Contains(s, "basic")
+}
+
+func hasKnownKeyPrefix(s string) bool {
+	return strings.Contains(s, "sk-") || strings.Contains(s, "gh") ||
+		strings.Contains(s, "xox") || strings.Contains(s, "AIza") || strings.Contains(s, "AKIA")
+}
+
+func redactPlainText(input string) string {
+	s := input
+	if strings.Contains(s, ":") {
+		s = redactResumeRefValues(s)
+	}
+	if strings.Contains(s, "=") {
+		s = resumeQueryRe.ReplaceAllString(s, "${1}"+RedactedPlaceholder)
+	}
+	if hasBearerOrBasic(s) {
+		s = bearerTokenRe.ReplaceAllString(s, "Bearer "+RedactedPlaceholder)
+	}
+	if strings.Contains(s, "=") {
+		s = inlineSecretRe.ReplaceAllString(s, "${1}="+RedactedPlaceholder)
+	}
+	if strings.Contains(s, "sk-") {
+		s = openAIKeyRe.ReplaceAllString(s, RedactedPlaceholder)
+	}
+	if strings.Contains(s, "eyJ") {
+		s = jwtTokenRe.ReplaceAllString(s, RedactedPlaceholder)
+	}
 	return s
 }
 
@@ -248,37 +286,135 @@ func RedactCustomizationText(input string) string {
 	return RedactSensitiveText(RedactCustomizationTarget(input))
 }
 
+func namesCredential(flag string) bool {
+	return credWordRe.MatchString(authorWordRe.ReplaceAllString(flag, ""))
+}
+
 // RedactShellCommandText redacts credential flags, sensitive env assignments,
 // and Bearer/Basic tokens inside a shell command string (matching redact.ts).
 func RedactShellCommandText(command string) string {
-	s := credFlagPairRe.ReplaceAllString(command, "${1}="+RedactedPlaceholder)
-	s = shellEnvAssign.ReplaceAllStringFunc(s, func(match string) string {
-		parts := shellEnvAssign.FindStringSubmatch(match)
-		if len(parts) < 4 || !IsSensitiveKey(parts[2]) {
-			return match
-		}
-		return parts[1] + parts[2] + parts[3] + RedactedPlaceholder
-	})
-	s = credFlagSpaceRe.ReplaceAllStringFunc(s, func(match string) string {
-		parts := credFlagSpaceRe.FindStringSubmatch(match)
-		if len(parts) < 3 {
-			return match
-		}
-		flag, val := parts[1], parts[2]
-		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
-			if len(val) == 2 {
+	return RedactCustomizationText(redactShellSecrets(command))
+}
+
+func redactShellSecrets(command string) string {
+	s := command
+	if strings.Contains(s, ":") && (strings.Contains(s, "-H") || strings.Contains(s, "-h")) {
+		s = headerArgRe.ReplaceAllStringFunc(s, func(match string) string {
+			parts := headerArgRe.FindStringSubmatch(match)
+			if !namesCredential(parts[2]) {
 				return match
 			}
-			q := string(val[0])
-			return flag + " " + q + RedactedPlaceholder + q
+			return parts[1] + parts[2] + parts[3] + RedactedPlaceholder
+		})
+	}
+	if strings.Contains(s, "=") {
+		if strings.Contains(s, "-") {
+			s = credFlagPairRe.ReplaceAllStringFunc(s, func(match string) string {
+				parts := credFlagPairRe.FindStringSubmatch(match)
+				if len(parts) < 4 || !namesCredential(parts[2]) {
+					return match
+				}
+				return parts[1] + parts[2] + "=" + RedactedPlaceholder
+			})
 		}
-		if strings.HasPrefix(val, "-") {
-			return match
+		s = shellEnvAssign.ReplaceAllStringFunc(s, func(match string) string {
+			parts := shellEnvAssign.FindStringSubmatch(match)
+			if len(parts) < 4 || !IsSensitiveKey(parts[2]) {
+				return match
+			}
+			return parts[1] + parts[2] + parts[3] + RedactedPlaceholder
+		})
+	}
+	if strings.Contains(s, "-") {
+		s = credFlagSpaceRe.ReplaceAllStringFunc(s, func(match string) string {
+			parts := credFlagSpaceRe.FindStringSubmatch(match)
+			if len(parts) < 4 || parts[3] == "=" || parts[3] == ":=" || !namesCredential(parts[2]) {
+				return match
+			}
+			flag, val := parts[1]+parts[2], parts[3]
+			if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
+				if len(val) == 2 {
+					return match
+				}
+				q := string(val[0])
+				return flag + " " + q + RedactedPlaceholder + q
+			}
+			if strings.HasPrefix(val, "-") {
+				return match
+			}
+			return flag + " " + RedactedPlaceholder
+		})
+	}
+	if hasBearerOrBasic(s) {
+		s = shellBearerRe.ReplaceAllString(s, "Bearer "+RedactedPlaceholder)
+	}
+	return s
+}
+
+// RedactToolText is RedactShellCommandText for a command awaiting an answer and
+// for what a tool was given or gave back: a URL keeps its query, because it is
+// part of the command, and JSON is read, so that a "\n" inside it does not hide
+// the start of a name. Text without a secret comes back as it was.
+func RedactToolText(text string) string {
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		var parsed any
+		if json.Unmarshal([]byte(t), &parsed) == nil {
+			safe := redactValue(parsed, RedactToolText)
+			if reflect.DeepEqual(parsed, safe) {
+				return text
+			}
+			if encoded, err := MarshalCompactJSON(safe); err == nil {
+				return string(encoded)
+			}
 		}
-		return flag + " " + RedactedPlaceholder
-	})
-	s = shellBearerRe.ReplaceAllString(s, "Bearer "+RedactedPlaceholder)
-	return RedactCustomizationText(s)
+	}
+	s := redactShellSecrets(text)
+	if strings.Contains(s, "://") {
+		s = urlTokenRe.ReplaceAllStringFunc(s, redactURLSecrets)
+	}
+	if strings.Contains(s, ":") {
+		s = namedValueRe.ReplaceAllStringFunc(s, func(match string) string {
+			parts := namedValueRe.FindStringSubmatch(match)
+			if !IsSensitiveKey(parts[2]) || !looksSecret(parts[4]) {
+				return match
+			}
+			return parts[1] + parts[2] + parts[3] + RedactedPlaceholder
+		})
+	}
+	if hasKnownKeyPrefix(s) {
+		s = knownKeyRe.ReplaceAllString(s, "${1}"+RedactedPlaceholder)
+	}
+	return redactPlainText(s)
+}
+
+// looksSecret keeps "password: string" and "token: required" readable.
+func looksSecret(value string) bool {
+	return strings.ContainsAny(value, "0123456789") && strings.ContainsFunc(value, unicode.IsLetter)
+}
+
+// redactURLSecrets blacks out the user and the credentials in a URL's query and keeps the rest.
+func redactURLSecrets(target string) string {
+	scheme, rest, _ := strings.Cut(target, "://")
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	if at := strings.LastIndexByte(rest[:end], '@'); at >= 0 {
+		rest = RedactedPlaceholder + rest[at:]
+	}
+	path, query, found := strings.Cut(rest, "?")
+	if !found {
+		return scheme + "://" + rest
+	}
+	params := strings.Split(query, "&")
+	for i, param := range params {
+		name, value, ok := strings.Cut(param, "=")
+		lower := strings.ToLower(name)
+		if ok && value != "" && (IsSensitiveKey(name) || lower == "key" || lower == "sig" || strings.HasSuffix(lower, "signature")) {
+			params[i] = name + "=" + RedactedPlaceholder
+		}
+	}
+	return scheme + "://" + path + "?" + strings.Join(params, "&")
 }
 
 // RedactCredentialArgs redacts credential-bearing CLI argument values
@@ -308,6 +444,34 @@ func RedactCredentialArgs(args []string) []string {
 		out = append(out, arg)
 	}
 	return out
+}
+
+// RedactToolValue recursively redacts tool data without imposing a preview limit.
+func RedactToolValue(v any) any {
+	return redactValue(v, RedactToolText)
+}
+
+// ToolPreview keeps structured values for the Host and redacts before clipping
+// so a cut through a credential cannot defeat redaction.
+func ToolPreview(raw json.RawMessage) any {
+	var value any
+	if len(raw) == 0 || json.Unmarshal(raw, &value) != nil || value == nil {
+		return nil
+	}
+	safe := RedactToolValue(value)
+	const limit = 32 << 10
+	encoded, err := MarshalCompactJSON(safe)
+	if err != nil {
+		return nil
+	}
+	if len(encoded) <= limit {
+		return safe
+	}
+	preview, ok := safe.(string)
+	if !ok {
+		preview = string(encoded)
+	}
+	return map[string]any{"truncated": true, "preview": TruncateUTF8Bytes(preview, limit)}
 }
 
 // BoundJSONField enforces a UTF-8 JSON byte limit on activity details,

@@ -3,7 +3,7 @@
  "result": {
   "data": [
    {
-    "cwd": "/tmp/gian-p0-i39ROb/ws",
+    "cwd": "/fixture/gian-p0/ws",
     "hooks": [],
     "warnings": [],
     "errors": []

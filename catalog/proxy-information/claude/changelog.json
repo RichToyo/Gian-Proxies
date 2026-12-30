@@ -1,8 +1,50 @@
 {
   "schemaVersion": 1,
   "pluginId": "claude",
-  "currentVersion": "0.8.0",
+  "currentVersion": "0.8.1",
   "entries": [
+    {
+      "version": "0.8.1",
+      "firstPublishedAt": "2026-12-24T07:33:47Z",
+      "evidenceCoverage": "detailed",
+      "distributions": [
+        {
+          "repository": "RichToyo/Gian-Proxies",
+          "tag": "proxy-claude-v0.8.1",
+          "publishedAt": "2026-12-24T07:33:47Z",
+          "releaseUrl": "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.1",
+          "manifestUrl": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.1/gian-proxy-claude-0.8.1-darwin-arm64.tar.gz.manifest.json",
+          "manifestSha256": "333b8295daf55cabc801ded178968f5f771742a07a5a99cae99dee508fd93794",
+          "archive": {
+            "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.1/gian-proxy-claude-0.8.1-darwin-arm64.tar.gz",
+            "sha256": "539cbfc34c6a1fd44868f84979313be741dbc3faf66d72270ecfc7112df53b6d",
+            "size": 1623381
+          },
+          "runtimeDeclaration": {
+            "id": "claude",
+            "versions": [
+              "2.1.358"
+            ],
+            "basis": "verified-declaration"
+          },
+          "companionDeclarations": [],
+          "protocolRange": ">=2.2 <3.0",
+          "manifestSchema": 4,
+          "processScope": "session"
+        }
+      ],
+      "changes": [
+        {
+          "category": "changed",
+          "text": "Proxy 0.8.1 ships Claude Code 2.1.358 as the original raw binary. Real account, Provider and Desktop acceptance are not claimed.",
+          "evidence": [
+            "https://github.com/RichToyo/Gian-Proxies/releases/tag/proxy-claude-v0.8.1",
+            "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-claude-v0.8.1/gian-proxy-claude-0.8.1-darwin-arm64.tar.gz.manifest.json"
+          ]
+        }
+      ],
+      "unknowns": []
+    },
     {
       "version": "0.8.0",
       "firstPublishedAt": "2026-12-19T09:38:57Z",

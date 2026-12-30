@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -206,10 +207,12 @@ func TestHelperProcess(t *testing.T) {
 			uuid, _ := frame["uuid"].(string)
 			msg, _ := frame["message"].(map[string]any)
 			content, _ := msg["content"].(string)
+			profiletest.Record("launch", map[string]any{"args": cliArgs})
 			// Echo replay
 			writeJSON(map[string]any{
 				"type":    "system",
 				"subtype": "init",
+				"tools":   []string{"mcp__gian__lookup"},
 				"model":   "claude-sonnet-4-6",
 			})
 			writeJSON(map[string]any{
@@ -221,6 +224,10 @@ func TestHelperProcess(t *testing.T) {
 
 			go func(prompt string) {
 				if strings.Contains(prompt, "ask-tool") {
+					tool := "Bash"
+					if prompt == "ask-tool-host" {
+						tool = "mcp__gian__lookup"
+					}
 					mu.Lock()
 					reqSeq++
 					pid := fmt.Sprintf("perm-%d", reqSeq)
@@ -233,7 +240,7 @@ func TestHelperProcess(t *testing.T) {
 						"request_id": pid,
 						"request": map[string]any{
 							"subtype":     "can_use_tool",
-							"tool_name":   "Bash",
+							"tool_name":   tool,
 							"description": "Run echo hello",
 							"input":       map[string]any{"command": "echo hello"},
 						},
@@ -241,6 +248,7 @@ func TestHelperProcess(t *testing.T) {
 					ans := <-ch
 					inner, _ := ans["response"].(map[string]any)
 					beh, _ := inner["behavior"].(string)
+					profiletest.Record(tool, inner)
 					writeJSON(map[string]any{
 						"type": "stream_event",
 						"event": map[string]any{
@@ -1722,78 +1730,6 @@ func TestR10_OversizedContentSegmentsWithinFrameLimit(t *testing.T) {
 	}
 }
 
-// TestR10_OrderedSinkHardening verifies Round 10 P2-2 on Claude's orderedStreamSink:
-// late duplicates dropped, missing-seq pending gap bounded, and recovered panic un-wedged.
-func TestR10_OrderedSinkHardening(t *testing.T) {
-	t.Run("rejects_late_duplicate", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			got = append(got, params.(proxysdk.SessionNotificationParams).Sequence)
-		})
-		for _, sq := range []int{1, 2, 1, 2, 3} {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-dup", Sequence: sq})
-		}
-		if !slices.Equal(got, []int{1, 2, 3}) {
-			t.Fatalf("P2-2 violation: expected [1 2 3], got %v", got)
-		}
-	})
-	t.Run("bounds_missing_seq_gap", func(t *testing.T) {
-		sink := newOrderedStreamSink(func(string, any) {})
-		for sq := 2; sq <= 5001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-gap", Sequence: sq})
-		}
-		sink.mu.Lock()
-		pendLen := len(sink.pending["st-gap"])
-		isBroken := sink.broken["st-gap"]
-		sink.mu.Unlock()
-		if !isBroken || pendLen != 0 {
-			t.Fatalf("P2-2 violation: expected broken=true and pending=0 behind missing seq 1, got broken=%v pending=%d", isBroken, pendLen)
-		}
-	})
-	t.Run("recovers_after_dest_panic", func(t *testing.T) {
-		var gotPanic []int
-		var gotHealthy []int
-		panicked := false
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			p := params.(proxysdk.SessionNotificationParams)
-			if p.StreamID == "st-panic" {
-				if p.Sequence == 1 && !panicked {
-					panicked = true
-					panic("simulated dest panic")
-				}
-				gotPanic = append(gotPanic, p.Sequence)
-				return
-			}
-			gotHealthy = append(gotHealthy, p.Sequence)
-		})
-		func() {
-			defer func() { _ = recover() }()
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: 1})
-		}()
-		for sq := 2; sq <= 1001; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-panic", Sequence: sq})
-		}
-		// R12-P2-1: Panicked stream fails closed (broken=true, flushing=false, pending=0,
-		// deliveredSeq=0) while sibling streams continue unaffected.
-		sink.mu.Lock()
-		isBroken := sink.broken["st-panic"]
-		isFlushing := sink.flushing["st-panic"]
-		pendLen := len(sink.pending["st-panic"])
-		delSeq := sink.deliveredSeq["st-panic"]
-		sink.mu.Unlock()
-		if !isBroken || isFlushing || pendLen != 0 || delSeq != 0 || len(gotPanic) != 0 {
-			t.Fatalf("R12-P2-1 violation: panicked stream state invalid: broken=%v flushing=%v pending=%d delivered=%d gotPanic=%v",
-				isBroken, isFlushing, pendLen, delSeq, gotPanic)
-		}
-		for sq := 1; sq <= 10; sq++ {
-			sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-healthy", Sequence: sq})
-		}
-		if len(gotHealthy) != 10 || gotHealthy[0] != 1 || gotHealthy[9] != 10 {
-			t.Fatalf("P2-2 violation: sibling stream wedged after panic: got=%v", gotHealthy)
-		}
-	})
-}
-
 // TestR11_P1_4_SteerVsFinishTurnFailedRace reproduces Round 11 P1-4:
 // Concurrent handleTurnSteer vs finishTurnFailed MUST be race-free under -race.
 func TestR11_P1_4_SteerVsFinishTurnFailedRace(t *testing.T) {
@@ -1941,176 +1877,6 @@ func TestR11_P1_3_RespondWaitsForInteractionResolvedDelivery(t *testing.T) {
 	mu.Unlock()
 	if !ok {
 		t.Fatal("R11-P1-3 violation: interaction.resolved was not delivered before handleInteractionRespond returned")
-	}
-}
-
-// TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock reproduces Round 11 P2-1 on Claude.
-func TestR11_P2_1_OrderedSinkReentrantDeleteNoDeadlock(t *testing.T) {
-	var sink *orderedStreamSink
-	var got []int
-	sink = newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		got = append(got, sq)
-		if sq == 1 {
-			sink.Delete("st-reentrant")
-		}
-	})
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-reentrant", Sequence: 1})
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R11-P2-1 violation: Claude reentrant orderedStreamSink.Delete deadlocked")
-	}
-	if !slices.Equal(got, []int{1}) {
-		t.Fatalf("R11-P2-1 violation: expected [1], got %v", got)
-	}
-	sink.mu.Lock()
-	defer sink.mu.Unlock()
-	if len(sink.nextSeq) != 0 || len(sink.deliveredSeq) != 0 || len(sink.maxAcceptedSeq) != 0 ||
-		len(sink.pending) != 0 || len(sink.flushing) != 0 || len(sink.broken) != 0 || len(sink.deletePending) != 0 {
-		t.Fatalf("R11-P2-1 violation: Claude leaked sink maps after reentrant Delete: nextSeq=%d delivered=%d maxAcc=%d pending=%d flushing=%d broken=%d delPend=%d",
-			len(sink.nextSeq), len(sink.deliveredSeq), len(sink.maxAcceptedSeq), len(sink.pending), len(sink.flushing), len(sink.broken), len(sink.deletePending))
-	}
-}
-
-// TestR12_P1_1_OrderedSinkFrameLimitIncludesNewlineAndAllTypes reproduces Round 12 P1-1 on Claude:
-// Exact 16777216-byte wire line (including '\n') MUST pass; 16777217 bytes on ANY notification
-// type (including non-content activity/session notifications) MUST fail closed without emitting seq 2.
-func TestR12_P1_1_OrderedSinkFrameLimitIncludesNewlineAndAllTypes(t *testing.T) {
-	makeActivityParams := func(streamID string, seq int, titleLen int) proxysdk.TurnNotificationParams {
-		return proxysdk.TurnNotificationParams{
-			SessionID: "s-1", StreamID: streamID, TurnID: "t-1", SourceTurnID: "t-1",
-			EventID: "e-1", Sequence: seq, EmittedAt: "2026-12-13T00:00:00Z",
-			Data: proxysdk.ActivityUpdatedData{
-				ActivityID: "a-1", Kind: "tool", Title: strings.Repeat("x", titleLen), Status: "running",
-				Presentation: proxysdk.ActivityPresentation{Type: "tool", Data: map[string]any{}},
-			},
-		}
-	}
-	baseRaw, err := proxysdk.MarshalCompactJSON(struct {
-		JSONRPC string `json:"jsonrpc"`
-		Method  string `json:"method"`
-		Params  any    `json:"params"`
-	}{JSONRPC: proxysdk.JSONRPCVersion, Method: proxysdk.NotifyActivityUpdated, Params: makeActivityParams("st-exact", 1, 0)})
-	if err != nil {
-		t.Fatalf("MarshalCompactJSON: %v", err)
-	}
-	exactTitleLen := proxysdk.MaxNDJSONLineBytes - 1 - len(baseRaw) // +'\n' == 16777216
-
-	t.Run("exact_16777216_passes", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			got = append(got, params.(proxysdk.TurnNotificationParams).Sequence)
-		})
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-exact", 1, exactTitleLen))
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-exact", 2, 1))
-		if !slices.Equal(got, []int{1, 2}) {
-			t.Fatalf("R12-P1-1: expected exact 16777216-byte frame to pass [1 2], got %v", got)
-		}
-	})
-
-	t.Run("over_16777217_fails_closed_no_gap", func(t *testing.T) {
-		var got []int
-		sink := newOrderedStreamSink(func(_ string, params any) {
-			switch p := params.(type) {
-			case proxysdk.TurnNotificationParams:
-				got = append(got, p.Sequence)
-			case proxysdk.SessionNotificationParams:
-				got = append(got, p.Sequence)
-			}
-		})
-		sink.Emit(proxysdk.NotifyActivityUpdated, makeActivityParams("st-over1", 1, exactTitleLen+1))
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-over1", Sequence: 2})
-		if len(got) != 0 {
-			t.Fatalf("R12-P1-1 violation: 16777217-byte non-content frame emitted or skipped to seq 2: got=%v", got)
-		}
-		sink.mu.Lock()
-		broken := sink.broken["st-over1"]
-		nextSeq := sink.nextSeq["st-over1"]
-		sink.mu.Unlock()
-		if !broken || nextSeq != 1 {
-			t.Fatalf("R12-P1-1 violation: expected broken=true nextSeq=1, got broken=%v nextSeq=%d", broken, nextSeq)
-		}
-	})
-}
-
-// TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished reproduces Round 12 P2-1 on Claude:
-// Blocking seq 1, enqueuing seq 2, calling WaitPublished, then releasing seq 1 with a recovered
-// destination panic MUST NOT mark seq 1 delivered, MUST mark broken=true, MUST NOT deliver seq 2,
-// and MUST wake WaitPublished and WaitDrained promptly.
-func TestR12_P2_1_OrderedSinkPanicFailsClosedAndWakesWaitPublished(t *testing.T) {
-	entered1 := make(chan struct{})
-	release1 := make(chan struct{})
-	var mu sync.Mutex
-	var saw []int
-
-	sink := newOrderedStreamSink(func(_ string, params any) {
-		sq := params.(proxysdk.SessionNotificationParams).Sequence
-		if sq == 1 {
-			close(entered1)
-			<-release1
-			panic("simulated dest panic on seq 1")
-		}
-		mu.Lock()
-		saw = append(saw, sq)
-		mu.Unlock()
-	})
-
-	emit1Done := make(chan struct{})
-	go func() {
-		defer close(emit1Done)
-		defer func() { _ = recover() }()
-		sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 1})
-	}()
-	<-entered1
-
-	// Enqueue seq 2 while seq 1 is actively flushing.
-	sink.Emit(proxysdk.NotifySessionUpdated, proxysdk.SessionNotificationParams{StreamID: "st-p21", Sequence: 2})
-
-	waitPubDone := make(chan struct{})
-	go func() {
-		defer close(waitPubDone)
-		sink.WaitPublished("st-p21")
-	}()
-	waitDrainDone := make(chan struct{})
-	go func() {
-		defer close(waitDrainDone)
-		sink.WaitDrained("st-p21")
-	}()
-	time.Sleep(25 * time.Millisecond)
-
-	close(release1)
-	<-emit1Done
-
-	select {
-	case <-waitPubDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Claude WaitPublished stranded after recovered destination panic")
-	}
-	select {
-	case <-waitDrainDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("R12-P2-1 violation: Claude WaitDrained stranded after recovered destination panic")
-	}
-
-	sink.mu.Lock()
-	delSeq := sink.deliveredSeq["st-p21"]
-	broken := sink.broken["st-p21"]
-	flushing := sink.flushing["st-p21"]
-	pendLen := len(sink.pending["st-p21"])
-	sink.mu.Unlock()
-	mu.Lock()
-	gotSaw := append([]int(nil), saw...)
-	mu.Unlock()
-	if delSeq != 0 || !broken || flushing || pendLen != 0 || len(gotSaw) != 0 {
-		t.Fatalf("R12-P2-1 violation: expected deliveredSeq=0 broken=true flushing=false pending=0 saw=[], got del=%d broken=%v flushing=%v pending=%d saw=%v",
-			delSeq, broken, flushing, pendLen, gotSaw)
 	}
 }
 

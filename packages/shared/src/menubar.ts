@@ -1,5 +1,5 @@
 import { FRAME_OPACITY_MIN, FRAME_OPACITY_MAX } from './model.js';
-import { isGradientSkinId, isSkinId, type SkinId } from './skins.js';
+import { isSkinId, type SkinId } from './skins.js';
 
 /** Menubar v1. This boundary contains no credentials, native paths or transcript. */
 export interface UsageSelection {
@@ -138,9 +138,26 @@ export interface MenubarPreferences {
 }
 
 export interface MenubarAppearance {
+  /** The catalog skin on screen; under `theme`, the mode's default skin. */
   skin: SkinId;
   glass: boolean;
   opacity: number;
+  /** Set while a Slack theme or the custom theme is on. */
+  theme?: MenubarTheme;
+}
+
+/** The stored appearance settings of a Slack theme or the custom theme, for
+ * the mode on screen. The web derives every colour from them, for the app
+ * window and for the panel alike; an id it does not know paints `skin`. */
+export interface MenubarTheme {
+  /** The stored skin id: `custom`, or `slack-...`. */
+  id: string;
+  /** `custom_theme`; null for a Slack theme. */
+  custom: { colors: string[]; window_gradient: boolean; darker_sidebar: boolean } | null;
+  /** `window_gradient`; null follows the theme's default. */
+  windowGradient: boolean | null;
+  /** The pick for this theme and mode in `rail_scrims`; null for none. */
+  railScrim: 'none' | 'light' | 'dark' | null;
 }
 
 export type MenubarChange =
@@ -201,13 +218,36 @@ export function isUsageClearRequest(value: unknown): value is { generation: numb
     && isMenubarId(value.idempotencyKey);
 }
 
+/** The stored form of the custom theme: four `#RRGGBB` colours, two switches. */
+export function isMenubarCustomTheme(value: unknown): value is NonNullable<MenubarTheme['custom']> {
+  return record(value) && exact(value, ['colors', 'window_gradient', 'darker_sidebar'])
+    && Array.isArray(value.colors) && value.colors.length === 4
+    && value.colors.every(color => typeof color === 'string' && /^#[0-9A-Fa-f]{6}$/u.test(color))
+    && typeof value.window_gradient === 'boolean' && typeof value.darker_sidebar === 'boolean';
+}
+
+/** The form of a Slack theme's id, or a Surprise me result's. The web knows
+ * which themes there are. */
+export function isMenubarSlackThemeId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 96
+    && /^slack-(?:[a-z]+(?:-[a-z]+)*|surprise-[a-z]+-\d{1,2}(?:-[a-z]+){3})$/u.test(value);
+}
+
+export function isMenubarTheme(value: unknown): value is MenubarTheme {
+  return record(value) && exact(value, ['id', 'custom', 'windowGradient', 'railScrim'])
+    && (value.id === 'custom' ? isMenubarCustomTheme(value.custom) : isMenubarSlackThemeId(value.id) && value.custom === null)
+    && (value.windowGradient === null || typeof value.windowGradient === 'boolean')
+    && (value.railScrim === null || value.railScrim === 'none' || value.railScrim === 'light' || value.railScrim === 'dark');
+}
+
 export function isMenubarAppearance(value: unknown): value is MenubarAppearance {
-  return record(value) && exact(value, ['skin', 'glass', 'opacity'])
+  return record(value) && exact(value, ['skin', 'glass', 'opacity', ...(Object.hasOwn(value, 'theme') ? ['theme'] : [])])
+    // Those themes paint an opaque frame.
+    && (!Object.hasOwn(value, 'theme') || (isMenubarTheme(value.theme) && value.glass === false))
     && isSkinId(value.skin)
     && typeof value.glass === 'boolean'
     && typeof value.opacity === 'number' && Number.isInteger(value.opacity)
-    && value.opacity >= FRAME_OPACITY_MIN && value.opacity <= FRAME_OPACITY_MAX
-    && !(value.glass && isGradientSkinId(value.skin));
+    && value.opacity >= FRAME_OPACITY_MIN && value.opacity <= FRAME_OPACITY_MAX;
 }
 
 export function isMenubarChange(value: unknown): value is MenubarChange {
@@ -242,7 +282,7 @@ export function isMenubarPending(value: unknown): value is MenubarPending {
     && value.pending.every(item => record(item) && exact(item, ['sessionId', 'revision', 'title', 'agentId', 'pluginId', 'reason'])
       && isMenubarNavigation({ sessionId: item.sessionId, revision: item.revision }) && text(item.title, 120)
       && (item.agentId === null || isMenubarId(item.agentId)) && (item.pluginId === null || isMenubarId(item.pluginId))
-      && ['approval', 'reply', 'failed', 'unread'].includes(String(item.reason)));
+      && typeof item.reason === 'string' && ['approval', 'reply', 'failed', 'unread'].includes(item.reason));
 }
 
 export function isUsageSummary(value: unknown): value is UsageSummary {
@@ -299,13 +339,16 @@ export function isOfficialQuotaSnapshot(value: unknown): value is OfficialQuotaS
       && (!Object.hasOwn(account, 'source') || account.source === 'cli')
       && isMenubarId(account.accountKey) && Array.isArray(account.agentIds) && account.agentIds.every(isMenubarId)
       && isMenubarId(account.pluginId) && text(account.label)
-      && ['eligible', 'unverified', 'auth_required', 'unsupported', 'not_implemented'].includes(String(account.eligibility))
-      && ['ready', 'unverified', 'loading', 'stale', 'auth_required', 'unsupported', 'not_implemented', 'error'].includes(String(account.status))
+      && typeof account.eligibility === 'string'
+      && ['eligible', 'unverified', 'auth_required', 'unsupported', 'not_implemented'].includes(account.eligibility)
+      && typeof account.status === 'string'
+      && ['ready', 'unverified', 'loading', 'stale', 'auth_required', 'unsupported', 'not_implemented', 'error'].includes(account.status)
       && (account.fetchedAt === null || integer(account.fetchedAt))
-      && ['fresh', 'stale', 'none'].includes(String(account.freshness))
-      && (account.error === null || ['unavailable', 'auth_required', 'rate_limited', 'timeout', 'invalid_response'].includes(String(account.error)))
+      && typeof account.freshness === 'string' && ['fresh', 'stale', 'none'].includes(account.freshness)
+      && (account.error === null || typeof account.error === 'string'
+        && ['unavailable', 'auth_required', 'rate_limited', 'timeout', 'invalid_response'].includes(account.error))
       && isOfficialQuotaData({ windows: account.windows, balances: account.balances })
-      && (!['unverified', 'not_implemented', 'unsupported', 'auth_required'].includes(String(account.status))
+      && (!['unverified', 'not_implemented', 'unsupported', 'auth_required'].includes(account.status)
         || Array.isArray(account.windows) && Array.isArray(account.balances)
           && account.windows.length + account.balances.length === 0));
 }

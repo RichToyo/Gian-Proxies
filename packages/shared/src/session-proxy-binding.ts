@@ -177,12 +177,6 @@ export function sessionRuntimeProxyVersion(
   return profile.proxyVersion;
 }
 
-export function sessionHasExactBinding(
-  session: SessionRuntimeFacts,
-): session is { proxy_binding: SessionProxyBinding } {
-  return isSessionProxyBinding(session?.proxy_binding);
-}
-
 export function sessionAllowsLegacyRuntimeFallback(session: SessionRuntimeFacts): boolean {
   return !session?.proxy_binding && !session?.proxy_binding_error;
 }

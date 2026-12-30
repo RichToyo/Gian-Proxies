@@ -26,7 +26,7 @@ jobs:
           version: 10.33.2
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 24.24.0
       - uses: actions/setup-go@v6
         with:
           go-version: 1.26.4

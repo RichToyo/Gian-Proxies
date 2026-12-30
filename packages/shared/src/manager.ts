@@ -13,8 +13,8 @@ export const MANAGER_SYS_CLOSE = '<<gian:manager-system-end>>';
 /** Strip the sentinel-wrapped Manager system prefix from a message, if present.
  *  Returns the text unchanged when no sentinels are found. The first turn can
  *  carry MULTIPLE stacked leading blocks — the host wraps its system prompt, and
- *  the web may prepend a `create_subtask` context note (`wrapManagerContextNote`)
- *  in the SAME sentinels — so strip every leading block, not just one. Only
+ *  an older web app put a note about subtasks before the message in the SAME
+ *  sentinels — so strip every leading block, not just one. Only
  *  leading blocks are stripped, so a sentinel literal later in the user's own
  *  text is left intact. */
 export function stripManagerSystemPrefix(text: string): string {
@@ -25,35 +25,4 @@ export function stripManagerSystemPrefix(text: string): string {
     out = out.slice(close + MANAGER_SYS_CLOSE.length).replace(/^\s+/, '');
   }
   return out;
-}
-
-/** Wrap an out-of-band context note that the web prepends to a Manager user
- *  message — e.g. "the user manually created subtask X". Reuses the
- *  system-prefix sentinels so `stripManagerSystemPrefix` hides it from the
- *  transcript while the raw text still reaches the Manager. Returns `userText`
- *  unchanged when there are no notes. */
-export function wrapManagerContextNote(notes: string[], userText: string): string {
-  if (notes.length === 0) return userText;
-  return `${MANAGER_SYS_OPEN}\n${notes.join('\n')}\n${MANAGER_SYS_CLOSE}\n\n${userText}`;
-}
-
-// ── Legacy Manager `create_subtask` proposal protocol (spec 2026-06-28 §A2) ──
-// Kept only to strip older transcripts. Current Manager-authored subtasks
-// use the surface-agnostic `<<gian:action>>` envelope, executed by the host after
-// natural-language confirmation in the conversation.
-export const CREATE_SUBTASK_OPEN = '<<gian:create_subtask>>';
-export const CREATE_SUBTASK_CLOSE = '<</gian:create_subtask>>';
-
-/** Remove every legacy create_subtask block from Manager assistant text so the
- *  user sees clean prose, not the raw JSON block. */
-export function stripCreateSubtaskBlocks(text: string): string {
-  let out = text;
-  for (;;) {
-    const open = out.indexOf(CREATE_SUBTASK_OPEN);
-    if (open === -1) break;
-    const close = out.indexOf(CREATE_SUBTASK_CLOSE, open);
-    if (close === -1) { out = out.slice(0, open).trimEnd(); break; }
-    out = out.slice(0, open) + out.slice(close + CREATE_SUBTASK_CLOSE.length);
-  }
-  return out.replace(/\n{3,}/g, '\n\n').trim();
 }

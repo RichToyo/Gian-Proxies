@@ -16,6 +16,8 @@ func TestAssertSupportedVersion_SemverRange(t *testing.T) {
 		"2.10.0",
 		"2.10.1",
 		"2.11.0",
+		"2.11.1",
+		"2.12.0",
 		"2.15.3",
 		"2.99.99",
 	}
@@ -54,7 +56,7 @@ func TestProbe_AcceptsNewerMinor2xAndRejectsOutOfRange(t *testing.T) {
 		return p
 	}
 
-	for _, ver := range []string{"2.10.1", "2.11.0"} {
+	for _, ver := range []string{"2.10.1", "2.11.0", "2.11.1", "2.12.0"} {
 		res, err := Probe(context.Background(), writeFakeKimi(t, ver), os.Getenv)
 		if err != nil {
 			t.Fatalf("expected Probe to accept kimi %s, got: %v", ver, err)

@@ -1,0 +1,16 @@
+{
+  "name": "@gian/minimax-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "gianProxy": {
+    "releaseId": "minimax",
+    "shipping": true,
+    "goOnly": true,
+    "realAcceptance": {
+      "binaryEnv": "MCODE_BIN",
+      "proxyBinaryArg": "--mcode-bin",
+      "setup": "default"
+    }
+  }
+}

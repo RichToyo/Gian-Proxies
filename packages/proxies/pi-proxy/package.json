@@ -1,0 +1,16 @@
+{
+  "name": "@gian/pi-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./pi-proxy",
+  "gianProxy": {
+    "releaseId": "pi",
+    "shipping": true,
+    "goOnly": true,
+    "realAcceptance": {
+      "binaryEnv": "PI_BIN",
+      "proxyBinaryArg": "--pi-bin",
+      "setup": "default"
+    }
+  }
+}

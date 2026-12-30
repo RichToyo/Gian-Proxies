@@ -39,6 +39,7 @@ export function isJavaScriptProxyEntry(entry) {
 export function expectedProxyManifest(definition, { platform = defaultPlatform, legacyTS = false } = {}) {
   const manifest = structuredClone(definition.manifest);
   if (legacyTS) {
+    if (definition.goOnly) throw new Error(`${definition.id} has no legacy TypeScript entry`);
     manifest.entry = 'proxy.mjs';
     return manifest;
   }
@@ -103,8 +104,6 @@ export async function discoverProxyDefinitions(repoRoot = root) {
     .map(entry => entry.name)
     .sort();
   for (const directory of directories) {
-    // Retain the dormant source without loading its release or version metadata.
-    if (directory === 'zcode-proxy') continue;
     let packageMetadata;
     let manifest;
     try {
@@ -137,7 +136,7 @@ export async function discoverProxyDefinitions(repoRoot = root) {
       typeof packageMetadata.name !== 'string'
       || !packageMetadata.name.startsWith('@gian/')
       || !packageMetadata.name.endsWith('-proxy')
-      || !canonicalRelativePath(packageMetadata.main)
+      || (release.goOnly === true ? manifest.entry !== directory : !canonicalRelativePath(packageMetadata.main))
     ) {
       throw new Error(`${directory} has invalid Proxy package metadata`);
     }
@@ -147,7 +146,8 @@ export async function discoverProxyDefinitions(repoRoot = root) {
       directory,
       packageName: packageMetadata.name,
       pluginVersion: packageMetadata.version,
-      sourceEntry: join(proxiesDir, directory, packageMetadata.main),
+      goOnly: release.goOnly === true,
+      sourceEntry: release.goOnly === true ? null : join(proxiesDir, directory, packageMetadata.main),
       goCmdPackage: `./cmd/${directory}`,
       goBinaryName: directory,
       bundlePackages: release.bundlePackages ?? [],

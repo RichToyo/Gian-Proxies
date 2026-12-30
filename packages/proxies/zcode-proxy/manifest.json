@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "com.zhipu.zcode",
   "displayName": "ZCode",
-  "pluginVersion": "0.8.0",
+  "pluginVersion": "0.8.2",
   "entry": "proxy.mjs",
   "protocol": {
     "name": "gian.proxy",

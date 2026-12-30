@@ -11,12 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/RichToyo/gian-proxies-go/internal/profiletest"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -174,6 +176,27 @@ func TestHelperProcess(t *testing.T) {
 			continue
 		}
 		params, _ := env["params"].(map[string]any)
+		if mode == "check-mcp" && (method == "session/resume" || method == "v4/command" && params["type"] == "createSession") {
+			scope := strField(params, "sessionId")
+			payload := params
+			if method == "v4/command" {
+				scope = strings.TrimPrefix(strField(params, "clientId"), "gian:")
+				payload, _ = params["payload"].(map[string]any)
+			}
+			want := []any{map[string]any{
+				"name": "gian", "type": "http", "url": "http://127.0.0.1:8990/internal/mcp",
+				"isolation": "session", "headers": []any{
+					map[string]any{"name": "Authorization", "value": "Bearer fixture-" + scope},
+					map[string]any{"name": "X-Session", "value": scope},
+				},
+			}}
+			if !reflect.DeepEqual(payload["mcpServers"], want) {
+				os.Exit(3)
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), filepath.Base(method)+"-"+scope), []byte(method), 0600); err != nil {
+				os.Exit(4)
+			}
+		}
 
 		switch method {
 		case "session/list":
@@ -245,6 +268,7 @@ func TestHelperProcess(t *testing.T) {
 			reply(id, map[string]any{"settings": settingsPayload()})
 
 		case "session/setMode":
+			profiletest.Record("mode", params)
 			if m, ok := params["mode"].(string); ok {
 				mu.Lock()
 				currentMode = m
@@ -253,6 +277,23 @@ func TestHelperProcess(t *testing.T) {
 			reply(id, map[string]any{"ok": true})
 
 		case "session/messages":
+			if mode == "bubble" {
+				reply(id, map[string]any{"messages": []any{
+					map[string]any{"info": map[string]any{"role": "user", "messageId": "msg_user1"}, "parts": []any{
+						map[string]any{"type": "text", "text": "visible"},
+						map[string]any{"type": "text", "text": "secret system", "synthetic": true},
+						map[string]any{"type": "text", "text": "secret model", "visibility": "model-only"},
+					}},
+					map[string]any{"info": map[string]any{"role": "assistant", "messageId": "msg_answer1", "parentMessageId": "msg_user1"}, "parts": []any{
+						map[string]any{"type": "text", "id": "prt_result", "text": "answer"},
+						map[string]any{"type": "text", "text": "secret assistant", "semantics": map[string]any{"uiVisibility": "hidden"}},
+					}},
+					map[string]any{"info": map[string]any{"role": "user", "messageId": "msg_private", "synthetic": true}, "parts": []any{map[string]any{"type": "text", "text": "secret prompt"}}},
+					map[string]any{"visibility": "model-only", "info": map[string]any{"role": "user", "messageId": "msg_hidden"}, "parts": []any{map[string]any{"type": "text", "text": "secret input"}}},
+					map[string]any{"info": map[string]any{"role": "assistant", "messageId": "msg_hidden2", "semantics": map[string]any{"uiVisibility": "hidden"}}, "parts": []any{map[string]any{"type": "text", "text": "secret output"}}},
+				}})
+				continue
+			}
 			reply(id, map[string]any{
 				"messages": []map[string]any{
 					{
@@ -276,6 +317,22 @@ func TestHelperProcess(t *testing.T) {
 			})
 
 		case "v4/conversation/rowsRange":
+			if mode == "bubble" {
+				rows := []map[string]any{
+					{"rowId": 41, "kind": "turnHeader", "productTurnId": "msg_user1", "turnId": "msg_user1", "state": "completedSuccess"},
+					{"rowId": 42, "kind": "assistantText", "productTurnId": "msg_user1", "turnId": "msg_user1", "entityId": "msg_answer1", "state": "complete", "actions": map[string]any{"canFork": true}},
+					{"rowId": 43, "kind": "turnHeader", "productTurnId": "msg_user2", "turnId": "msg_user2", "state": "completedSuccess"},
+					{"rowId": 44, "kind": "assistantText", "productTurnId": "msg_user2", "turnId": "msg_user2", "entityId": "msg_answer2", "state": "complete", "actions": map[string]any{"canFork": true}},
+				}
+				more := params["beforeRowId"] == nil
+				if more {
+					rows = rows[1:]
+				} else {
+					rows = rows[:1]
+				}
+				reply(id, map[string]any{"atRevision": 17, "atLogEpoch": "epoch-real", "atSeq": 82, "hasMore": more, "rows": rows})
+				continue
+			}
 			reply(id, map[string]any{
 				"atRevision": 12,
 				"atLogEpoch": "epoch-1",
@@ -304,12 +361,16 @@ func TestHelperProcess(t *testing.T) {
 			cmdType, _ := params["type"].(string)
 			switch cmdType {
 			case "createSession":
+				profiletest.Record("create", params)
 				// Exercise standard reverse handler before creating session.
 				go func(reqID string) {
 					_ = sendReverse("session/requestRuntimePreferences", map[string]any{"scope": "materialization"})
 					mu.Lock()
 					sessSeq++
 					nid := fmt.Sprintf("sess_%d_%d", os.Getpid(), sessSeq)
+					if mode == "check-mcp" {
+						nid = strings.TrimPrefix(strField(params, "clientId"), "gian:")
+					}
 					if logPath := os.Getenv("ZCODE_FAKE_CREATE_LOG_FILE"); logPath != "" {
 						if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); ferr == nil {
 							_, _ = f.WriteString(nid + "\n")
@@ -329,6 +390,14 @@ func TestHelperProcess(t *testing.T) {
 				reply(id, map[string]any{"ack": map[string]any{"status": "accepted"}})
 
 			case "forkAssistant":
+				if mode == "bubble" {
+					payload, _ := params["payload"].(map[string]any)
+					target, _ := payload["target"].(map[string]any)
+					if target["rowId"] != float64(42) || target["entityId"] != "msg_answer1" || params["baseRevision"] != float64(17) || params["baseLogEpoch"] != "epoch-real" {
+						replyErr(id, -32602, "wrong bubble")
+						continue
+					}
+				}
 				mu.Lock()
 				forkAttempt++
 				att := forkAttempt
@@ -434,6 +503,16 @@ func TestHelperProcess(t *testing.T) {
 					turnNum := turnCountBySession[sessionID]
 					turnMu.Unlock()
 					nativeTurn := fmt.Sprintf("nturn-%d", turnNum)
+					if mode == "bubble" {
+						for i, payload := range []map[string]any{
+							{"kind": "text_delta", "assistantMessageId": "msg_answer1", "delta": "answer"},
+							{"kind": "text_end", "assistantMessageId": "msg_answer1"},
+							{"resultType": "success"},
+						} {
+							writeEnv(map[string]any{"method": "session/event", "params": map[string]any{"sessionId": sessionID, "seq": i + 1, "turnId": "turn_execution1", "payload": payload}})
+						}
+						return
+					}
 					evSuffix := ""
 					seqBase := 0
 					if turnNum > 1 {
@@ -460,6 +539,15 @@ func TestHelperProcess(t *testing.T) {
 					}
 
 					switch effectiveMode {
+					case "profile":
+						for _, tool := range []string{"Bash", "mcp__other__lookup", "mcp__gian__lookup"} {
+							ans := sendReverse("interaction/requestPermission", map[string]any{
+								"sessionId": sessionID, "turnId": nativeTurn, "requestId": tool, "toolName": tool,
+								"options": []map[string]any{{"kind": "allow_once", "optionId": "yes", "response": map[string]any{"decision": "allow"}}},
+							})
+							profiletest.Record(tool, ans)
+						}
+						writeEnv(map[string]any{"method": "session/event", "params": map[string]any{"sessionId": sessionID, "seq": 10, "eventId": "profile-done", "turnId": nativeTurn, "payload": map[string]any{"resultType": "success", "response": "done"}}})
 					case "interaction":
 						permAns := sendReverse("interaction/requestPermission", map[string]any{
 							"sessionId":  sessionID,
@@ -654,6 +742,7 @@ func TestHelperProcess(t *testing.T) {
 }
 
 type zcodeHarness struct {
+	home   string
 	t      *testing.T
 	inW    *io.PipeWriter
 	outR   *bufio.Reader
@@ -681,7 +770,17 @@ func startZcodeServer(t *testing.T, mode string, idleTimeout time.Duration, inte
 
 	env := BuildAppServerEnvironment(os.Environ(), tmp, tmp)
 	env["GO_WANT_FAKE_ZCODE"] = "1"
+	extraArgs := []string{"-test.run=^TestHelperProcess$", "--"}
+	if mode == "profile" {
+		wrapper := filepath.Join(tmp, "fake-node")
+		if err := os.WriteFile(wrapper, []byte(fmt.Sprintf("#!/bin/sh\nexec %q -test.run=^TestHelperProcess$ -- \"$@\"\n", exe)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		exe = wrapper
+		extraArgs = nil
+	}
 	env["ZCODE_FAKE_MODE"] = mode
+	env[profiletest.RecordEnv] = os.Getenv(profiletest.RecordEnv)
 
 	go func() {
 		code := proxysdk.RunServer(context.Background(), proxysdk.ServerOptions{
@@ -697,7 +796,7 @@ func startZcodeServer(t *testing.T, mode string, idleTimeout time.Duration, inte
 				return NewSharedService(SharedServiceOptions{
 					RuntimeBin:         fakeEntry,
 					NodeBin:            exe,
-					ExtraArgs:          []string{"-test.run=^TestHelperProcess$", "--"},
+					ExtraArgs:          extraArgs,
 					DataDir:            filepath.Join(tmp, "data"),
 					CatalogWorkspace:   filepath.Join(tmp, "catalog"),
 					InteractionEnabled: true,
@@ -714,6 +813,7 @@ func startZcodeServer(t *testing.T, mode string, idleTimeout time.Duration, inte
 	}()
 
 	h := &zcodeHarness{
+		home: tmp,
 		t:    t,
 		inW:  inW,
 		outR: bufio.NewReader(outR),
@@ -1134,6 +1234,122 @@ func TestDiscoverProbeAndInstallPlan(t *testing.T) {
 	}
 }
 
+func TestStreamableHTTPMCPCreateAndResume(t *testing.T) {
+	h := startZcodeServer(t, "check-mcp", 0, 0)
+	init, rpcErr := h.call(proxysdk.MethodInitialize, map[string]any{
+		"protocol": map[string]any{"name": "gian.proxy", "versions": []string{"2.3"}},
+		"host":     map[string]any{"name": "test-host", "version": "0.8.6"},
+	})
+	if rpcErr != nil || init["capabilities"].(map[string]any)[proxysdk.CapIntegrationMCPStreamable] != float64(1) {
+		t.Fatal("streamable HTTP not negotiated")
+	}
+	cwd := t.TempDir()
+	for _, kind := range []string{"coding", "pa_bot"} {
+		for _, operation := range []string{"create", "resume"} {
+			t.Run(kind+"/"+operation, func(t *testing.T) {
+				scope := kind + "-" + operation
+				// Both Host roles send the same descriptor, with a distinct lease per session.
+				params := map[string]any{
+					"sessionId": scope, "workspace": map[string]any{"cwd": cwd, "roots": []string{cwd}},
+					"config": map[string]any{},
+					"hostServices": []any{map[string]any{"id": "gian", "protocol": "mcp",
+						"transport": map[string]any{"type": "streamable-http", "url": "http://127.0.0.1:8990/internal/mcp",
+							"headers": map[string]string{"X-Session": scope, "Authorization": "Bearer fixture-" + scope}}}},
+				}
+				want := "v4/command"
+				if operation == "resume" {
+					params["nativeSession"] = map[string]any{"id": scope, "history": "none"}
+					want = "session/resume"
+				}
+				if _, err := h.call(proxysdk.MethodSessionCreate, params); err != nil {
+					t.Fatalf("session.create failed: %v", err)
+				}
+				got, err := os.ReadFile(filepath.Join(h.home, filepath.Base(want)+"-"+scope))
+				if err != nil || string(got) != want {
+					t.Fatalf("missing runtime assertion for %s: %v", want, err)
+				}
+			})
+		}
+	}
+}
+
+func TestTurnStartedBeforeFirstEvent(t *testing.T) {
+	for _, first := range []string{"text_delta", "reasoning_delta", "tool_call", "tool-started", "approval", "anonymous_delta"} {
+		t.Run(first, func(t *testing.T) {
+			var frames []OuterNotification
+			var seq int
+			p := NewSessionProjector(ProjectorServices{
+				GianSessionID: "coding", NativeSessionID: "session",
+				NextSequence: func() int { seq++; return seq },
+				Emit:         func(n OuterNotification) { frames = append(frames, n) },
+			})
+			defer p.Dispose()
+			p.SetStreamID("stream")
+			p.BindTurn("gian-turn", "")
+			want := proxysdk.NotifyContentDelta
+			switch first {
+			case "approval":
+				want = proxysdk.NotifyInteractionRequested
+				p.HandlePermissionRequest(map[string]any{
+					"requestId": "req", "turnId": "native",
+					"options": []any{map[string]any{"optionId": "allow", "response": map[string]any{"decision": "allow"}}},
+				}, nil)
+			case "tool-started":
+				want = proxysdk.NotifyActivityUpdated
+				p.HandleNotification("computer-use/operation-event", map[string]any{"kind": first, "turnId": "native", "toolCallId": "call", "toolName": "Read"})
+			default:
+				kind, id := first, "native"
+				if first == "anonymous_delta" {
+					kind, id = "text_delta", ""
+				}
+				if first == "tool_call" {
+					want = proxysdk.NotifyActivityUpdated
+				}
+				p.HandleNotification("session/event", map[string]any{"turnId": id, "payload": map[string]any{
+					"kind": kind, "delta": "first", "toolCallId": "call", "toolName": "Read",
+				}})
+			}
+			p.HandleNotification("computer-use/operation-event", map[string]any{"kind": "turn-started", "turnId": "native"})
+			if len(frames) != 2 || frames[0].Method != proxysdk.NotifyTurnStarted || frames[1].Method != want ||
+				frames[0].Params["sequence"] != 1 || frames[1].Params["sequence"] != 2 {
+				t.Fatalf("out of order, duplicated or dropped first event: %+v", frames)
+			}
+			p.HandleNotification("session/event", map[string]any{"turnId": "native", "payload": map[string]any{"resultType": "success"}})
+			if last := frames[len(frames)-1]; last.Method != proxysdk.NotifyTurnCompleted || last.Params["sourceTurnId"] != "native" {
+				t.Fatalf("lost terminal after late start: %+v", last)
+			}
+		})
+	}
+}
+
+func TestTurnStartedConcurrentFirstEvents(t *testing.T) {
+	var frames []OuterNotification
+	var seq int
+	p := NewSessionProjector(ProjectorServices{
+		GianSessionID: "gian", NativeSessionID: "session",
+		NextSequence: func() int { seq++; return seq },
+		Emit:         func(n OuterNotification) { frames = append(frames, n) },
+	})
+	defer p.Dispose()
+	p.BindTurn("turn", "")
+	var wg sync.WaitGroup
+	for _, kind := range []string{"text_delta", "reasoning_delta"} {
+		wg.Go(func() {
+			p.HandleNotification("session/event", map[string]any{"turnId": "native", "payload": map[string]any{
+				"kind": kind, "assistantMessageId": kind, "delta": "first",
+			}})
+		})
+	}
+	wg.Go(func() {
+		p.HandleNotification("computer-use/operation-event", map[string]any{"kind": "turn-started", "turnId": "native"})
+	})
+	wg.Wait()
+	if len(frames) != 3 || frames[0].Method != proxysdk.NotifyTurnStarted ||
+		frames[1].Method != proxysdk.NotifyContentDelta || frames[2].Method != proxysdk.NotifyContentDelta {
+		t.Fatalf("concurrent first events lost or reordered: %+v", frames)
+	}
+}
+
 func TestE2EFullLifecycleForkReplayCustomization(t *testing.T) {
 	h := startZcodeServer(t, "normal", 0, 0)
 	wsDir := t.TempDir()
@@ -1263,7 +1479,7 @@ func TestE2EFullLifecycleForkReplayCustomization(t *testing.T) {
 		}
 	}
 
-	// 5. session.rename + session.replay (paged) + session.fork (with CAS stale retry!)
+	// 5. session.rename + session.replay (no history) + session.fork (with CAS stale retry!)
 	if _, errObj := h.call(proxysdk.MethodSessionRename, map[string]any{
 		"sessionId": "zs-1", "streamId": streamID, "name": "Renamed ZCode Chat",
 	}); errObj != nil {
@@ -1272,14 +1488,8 @@ func TestE2EFullLifecycleForkReplayCustomization(t *testing.T) {
 	page1, errObj := h.call(proxysdk.MethodSessionReplay, map[string]any{
 		"sessionId": "zs-1", "streamId": streamID, "cursor": nil, "limit": 2,
 	})
-	if errObj != nil || page1["nextCursor"] == nil {
-		t.Fatalf("session.replay page 1 failed: %#v err=%#v", page1, errObj)
-	}
-	page2, errObj := h.call(proxysdk.MethodSessionReplay, map[string]any{
-		"sessionId": "zs-1", "streamId": streamID, "cursor": page1["nextCursor"], "limit": 50,
-	})
-	if errObj != nil || len(page2["events"].([]any)) == 0 {
-		t.Fatalf("session.replay page 2 failed: %#v err=%#v", page2, errObj)
+	if errObj != nil || page1["nextCursor"] != nil || len(page1["events"].([]any)) != 0 {
+		t.Fatalf("fresh sessions must not replay: %#v err=%#v", page1, errObj)
 	}
 
 	forkRes, errObj := h.call(proxysdk.MethodSessionFork, map[string]any{

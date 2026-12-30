@@ -1,13 +1,13 @@
 {
   "name": "@gian/zcode-proxy",
-  "version": "0.8.0",
+  "version": "0.8.2",
   "private": true,
-  "description": "com.zhipu.zcode — shared-scope Gian Proxy translating gian.proxy/2.1 over ZCode Protocol v1 (zcode.cjs app-server)",
+  "description": "Shared Go Proxy for com.zhipu.zcode, translating gian.proxy/2.2+ to ZCode Protocol v1 (zcode.cjs app-server)",
   "type": "module",
   "main": "./dist/src/cli/spawn.js",
   "gianProxy": {
     "releaseId": "zcode",
-    "shipping": false,
+    "shipping": true,
     "realAcceptance": {
       "binaryEnv": "ZCODE_BIN",
       "setup": "default"

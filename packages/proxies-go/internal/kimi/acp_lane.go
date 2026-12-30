@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/RichToyo/gian-proxies-go/internal/acp"
+	"github.com/RichToyo/gian-proxies-go/internal/eventorder"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -140,10 +141,13 @@ type acpPendingPerm struct {
 	cancelOutcome string
 }
 
-type acpDeferredPerm struct {
-	scope proxysdk.TurnScope
-	intID string
-	data  proxysdk.InteractionRequestedData
+// acpEarly is a part of a turn that came before turn.started was out: an
+// update of the CLI, or an approval.
+type acpEarly struct {
+	update map[string]any
+	scope  proxysdk.TurnScope
+	intID  string
+	data   proxysdk.InteractionRequestedData
 }
 
 type acpTurn struct {
@@ -155,7 +159,7 @@ type acpTurn struct {
 	contentSeg      map[string]int
 	activityOpen    map[string]string
 	perms           map[string]*acpPendingPerm
-	deferredPerms   []acpDeferredPerm
+	early           []acpEarly // in the order it came; only while publishingStart
 	cancelled       bool
 	finished        bool
 	publishingStart bool
@@ -177,6 +181,18 @@ func hasPendingPermLocked(turn *acpTurn) bool {
 	return false
 }
 
+// dropEarlyLocked lets go of all that waited for a turn that never started.
+func (turn *acpTurn) dropEarlyLocked() {
+	turn.early = nil
+	for _, perm := range turn.perms {
+		perm.resolved = true
+		select {
+		case perm.replyCh <- acp.PermissionResponse{Outcome: map[string]any{"outcome": "cancelled"}}:
+		default:
+		}
+	}
+}
+
 type acpProbeKey struct {
 	client   *acp.Client
 	gen      int64
@@ -184,6 +200,7 @@ type acpProbeKey struct {
 }
 
 type acpSession struct {
+	toolProfile       proxysdk.ToolProfile
 	id                string
 	nativeSessionID   string
 	streamID          string
@@ -364,7 +381,7 @@ type ACPLane struct {
 	env           []string
 	getenv        func(string) string
 	notifier      *proxysdk.Notifier
-	orderedSink   *orderedStreamSink
+	orderedSink   *eventorder.OrderedStreamSink
 	attachTimeout time.Duration
 
 	laneCtx    context.Context
@@ -385,7 +402,7 @@ type ACPLane struct {
 }
 
 // NewACPLane constructs the per-session MCP lane backed by `kimi acp`.
-func NewACPLane(kimiBin, clientVersion string, env []string, getenv func(string) string, notifier *proxysdk.Notifier, orderedSink *orderedStreamSink) *ACPLane {
+func NewACPLane(kimiBin, clientVersion string, env []string, getenv func(string) string, notifier *proxysdk.Notifier, orderedSink *eventorder.OrderedStreamSink) *ACPLane {
 	laneCtx, laneCancel := context.WithCancel(context.Background())
 	return &ACPLane{
 		kimiBin:          kimiBin,
@@ -618,7 +635,7 @@ func (l *ACPLane) activeClientLocked(s *acpSession) (*acp.Client, int64, error) 
 	return s.client, s.clientGen, nil
 }
 
-func (l *ACPLane) CreateSession(ctx context.Context, sessionID, cwd, nativeSessionID string, servers []ACPHTTPServer, createFP string) (proxysdk.Session, error) {
+func (l *ACPLane) CreateSession(ctx context.Context, sessionID, cwd, nativeSessionID string, servers []ACPHTTPServer, createFP string, profile proxysdk.ToolProfile) (proxysdk.Session, error) {
 	// P1-D & P0-1: Check fingerprint idempotency AND reserve exclusive native-session
 	// ownership atomically BEFORE spawning/resuming/probing.
 	reservedNative := ""
@@ -800,6 +817,7 @@ func (l *ACPLane) CreateSession(ctx context.Context, sessionID, cwd, nativeSessi
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	sess := &acpSession{
+		toolProfile:       profile,
 		id:                sessionID,
 		nativeSessionID:   nativeID,
 		streamID:          "stream-" + proxysdk.NewUUID(),
@@ -1101,7 +1119,11 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 			l.mu.Unlock()
 		}
 	}
-	if am, ok := params.Config["approval_mode"].(string); ok && am != "" {
+	am, _ := params.Config["approval_mode"].(string)
+	if s.toolProfile == proxysdk.HostOnly {
+		am = "manual"
+	}
+	if am != "" {
 		modeMap := map[string]string{"manual": "default", "auto": "auto", "yolo": "yolo"}
 		modeID, valid := modeMap[am]
 		if !valid {
@@ -1157,6 +1179,7 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 	if err != nil {
 		l.mu.Lock()
 		turn.publishingStart = false
+		turn.dropEarlyLocked()
 		if s.turn == turn {
 			s.turn = nil
 			if errors.Is(err, acp.ErrGenerationRetired) {
@@ -1188,7 +1211,7 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 
 	l.mu.Lock()
 	canEmitRunning := s.turn == turn && !turn.finished && !turn.cancelled && !s.stale && !turn.deferredSet &&
-		s.state == "running" && !hasPendingPermLocked(turn) && len(turn.deferredPerms) == 0
+		s.state == "running" && !hasPendingPermLocked(turn)
 	l.mu.Unlock()
 	if canEmitRunning {
 		l.notifier.SessionUpdated(proxysdk.SessionScope{SessionID: s.id, StreamID: s.streamID}, proxysdk.SessionUpdatedData{
@@ -1198,11 +1221,12 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 		})
 	}
 
-	// Drain any permission requests that arrived while TurnStarted/running were publishing,
-	// keeping turn.publishingStart = true until they finish so terminal/stale stays ordered last.
+	// Then all that came before it, in the order it came,
+	// keeping turn.publishingStart = true until it is out so terminal/stale stays ordered last.
 	for {
 		l.mu.Lock()
-		if len(turn.deferredPerms) == 0 {
+		if len(turn.early) == 0 {
+			turn.early = nil
 			turn.publishingStart = false
 			deferred := (turn.deferredSet || s.stale) && turn.publishingResp == 0
 			defReason := turn.deferredReason
@@ -1217,11 +1241,17 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 			}
 			break
 		}
-		// R8-P1-1: Pop one deferred permission at a time under lock and skip publishing
+		dp := turn.early[0]
+		turn.early[0] = acpEarly{}
+		turn.early = turn.early[1:]
+		if dp.update != nil {
+			l.mu.Unlock()
+			l.publishTurnUpdate(s, turn, dp.update)
+			continue
+		}
+		// R8-P1-1: Under the same lock, skip publishing
 		// any permission that was already cancelled, resolved, or invalidated by turn
 		// cancellation / deferred termination / runtime death.
-		dp := turn.deferredPerms[0]
-		turn.deferredPerms = turn.deferredPerms[1:]
 		perm := turn.perms[dp.intID]
 		if perm == nil || perm.resolved || turn.cancelled || turn.finished || turn.deferredSet || s.stale || s.turn != turn {
 			var ch chan acp.PermissionResponse
@@ -1721,6 +1751,24 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 		return
 	}
 	turn := s.turn
+	if turn.publishingStart {
+		turn.early = append(turn.early, acpEarly{update: upd})
+		turn = nil
+	}
+	l.mu.Unlock()
+	if turn != nil {
+		l.publishTurnUpdate(s, turn, upd)
+	}
+}
+
+// publishTurnUpdate sends what an update of the CLI says about its turn.
+func (l *ACPLane) publishTurnUpdate(s *acpSession, turn *acpTurn, upd map[string]any) {
+	kind, _ := upd["sessionUpdate"].(string)
+	l.mu.Lock()
+	if s.turn != turn || turn.finished {
+		l.mu.Unlock()
+		return
+	}
 	scope := proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
 
 	switch kind {
@@ -1740,8 +1788,8 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 		l.mu.Unlock()
 		// P1-5: Segment accumulated content before content.delta / content.completed can
 		// exceed proxysdk.MaxNDJSONLineBytes (16 MiB).
-		for _, chunk := range splitContentForFrameBudget(text, maxContentFrameJSONBytes) {
-			chunkJSON := jsonEncodedStringLen(chunk)
+		for _, chunk := range eventorder.SplitContentForFrameBudget(text, eventorder.MaxContentFrameJSONBytes) {
+			chunkJSON := eventorder.JsonEncodedStringLen(chunk)
 			var (
 				closeCID  string
 				closeText string
@@ -1759,9 +1807,9 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 				turn.contentJSONLen = make(map[string]int)
 			}
 			seg := turn.contentSeg[baseCID]
-			cid := fmt.Sprintf("kimi-acp:v2:%s|%d", encodeInjectiveIDPart(baseCID), seg+1)
+			cid := fmt.Sprintf("kimi-acp:v2:%s|%d", eventorder.EncodeInjectiveIDPart(baseCID), seg+1)
 			curJSON := turn.contentJSONLen[cid]
-			if curJSON > 0 && curJSON+chunkJSON > maxContentFrameJSONBytes {
+			if curJSON > 0 && curJSON+chunkJSON > eventorder.MaxContentFrameJSONBytes {
 				closeCID = cid
 				closeText = turn.contentText[cid]
 				delete(turn.contentOpen, cid)
@@ -1769,7 +1817,7 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 				delete(turn.contentJSONLen, cid)
 				seg++
 				turn.contentSeg[baseCID] = seg
-				cid = fmt.Sprintf("kimi-acp:v2:%s|%d", encodeInjectiveIDPart(baseCID), seg+1)
+				cid = fmt.Sprintf("kimi-acp:v2:%s|%d", eventorder.EncodeInjectiveIDPart(baseCID), seg+1)
 				curJSON = 0
 			}
 			turn.contentOpen[cid] = contentKind
@@ -1796,13 +1844,13 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 		tcID := ""
 		if rawTCID != "" {
 			// R13-P1-3: Always encode tool call IDs into disjoint tagged namespaces.
-			tcID = encodeDisjointWireID("kimi-tc", rawTCID)
+			tcID = eventorder.EncodeDisjointWireID("kimi-tc", rawTCID)
 		}
 		title, _ := upd["title"].(string)
 		if strings.TrimSpace(title) == "" {
 			title = "Tool"
 		}
-		title = boundWireStringJSON(title, maxWireLabelBytes)
+		title = eventorder.BoundWireStringJSON(proxysdk.RedactToolText(title), eventorder.MaxWireLabelBytes)
 		st := "running"
 		switch upd["status"] {
 		case "completed":
@@ -1827,11 +1875,11 @@ func (l *ACPLane) onSessionUpdate(owner *acp.Client, n acp.SessionNotification) 
 			for k, v := range upd {
 				if k == "name" {
 					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-						presData["name"] = boundWireStringJSON(s, maxWireLabelBytes)
+						presData["name"] = eventorder.BoundWireStringJSON(proxysdk.RedactToolText(s), eventorder.MaxWireLabelBytes)
 					}
 					continue
 				}
-				presData[k] = v
+				presData[k] = proxysdk.RedactToolValue(v)
 			}
 			l.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
 				ActivityID:   tcID,
@@ -1857,9 +1905,23 @@ func (l *ACPLane) onPermissionRequest(owner *acp.Client, req acp.PermissionReque
 		l.mu.Unlock()
 		return acp.PermissionResponse{Outcome: map[string]any{"outcome": "cancelled"}}
 	}
+	if s.toolProfile == proxysdk.HostOnly {
+		defer l.mu.Unlock()
+		for _, srv := range s.servers {
+			if !proxysdk.HostMCPCall(req.ToolCall, srv.Name) {
+				continue
+			}
+			for _, opt := range req.Options {
+				if opt.Kind == "allow_once" && opt.OptionID != "" {
+					return acp.PermissionResponse{Outcome: map[string]any{"outcome": "selected", "optionId": opt.OptionID}}
+				}
+			}
+		}
+		return acp.PermissionResponse{Outcome: map[string]any{"outcome": "cancelled"}}
+	}
 	turn := s.turn
 	l.permSeq++
-	intID := fmt.Sprintf("kimi-acp-int-%d", l.permSeq)
+	intID := proxysdk.NewInteractionID("kimi-acp-int", l.permSeq)
 	optMap := make(map[string]string, len(req.Options))
 	usedAct := make(map[string]bool, len(req.Options))
 	actions := make([]proxysdk.InteractionAction, 0, len(req.Options))
@@ -1872,7 +1934,7 @@ func (l *ACPLane) onPermissionRequest(owner *acp.Client, req acp.PermissionReque
 		}
 		// R13-P1-2 & R14-P1-3: Bound option IDs and labels with reversible wireActID -> native OptionID mapping.
 		wireActID := o.OptionID
-		if wireActID == "" || len(wireActID) > 64 || jsonEncodedStringLen(wireActID) > 64 || usedAct[wireActID] {
+		if wireActID == "" || len(wireActID) > 64 || eventorder.JsonEncodedStringLen(wireActID) > 64 || usedAct[wireActID] {
 			wireActID = fmt.Sprintf("opt-%d", i+1)
 			for usedAct[wireActID] {
 				wireActID += "_"
@@ -1880,7 +1942,7 @@ func (l *ACPLane) onPermissionRequest(owner *acp.Client, req acp.PermissionReque
 		}
 		usedAct[wireActID] = true
 		optMap[wireActID] = o.OptionID
-		label := boundWireStringJSON(o.Name, maxWireLabelBytes)
+		label := eventorder.BoundWireStringJSON(o.Name, eventorder.MaxWireLabelBytes)
 		if label == "" {
 			label = wireActID
 		}
@@ -1890,14 +1952,19 @@ func (l *ACPLane) onPermissionRequest(owner *acp.Client, req acp.PermissionReque
 	if strings.TrimSpace(title) == "" {
 		title = "Permission request"
 	}
-	reqData, fitOK := boundInteractionRequest(proxysdk.InteractionRequestedData{
+	title = proxysdk.RedactToolText(title)
+	var safeToolCall map[string]any
+	if req.ToolCall != nil {
+		safeToolCall, _ = proxysdk.RedactToolValue(req.ToolCall).(map[string]any)
+	}
+	reqData, fitOK := eventorder.BoundInteractionRequest(proxysdk.InteractionRequestedData{
 		InteractionID: intID,
 		Title:         title,
 		Presentation:  proxysdk.InteractionPresentation{Kind: "approval"},
 		Inputs:        []proxysdk.InteractionInput{},
 		Actions:       actions,
-		Context:       req.ToolCall,
-	}, maxInteractionPayloadJSONBytes)
+		Context:       safeToolCall,
+	}, eventorder.MaxInteractionPayloadJSONBytes)
 	if !fitOK {
 		// R14-P1-3: Fail closed cleanly without dropping any decision option.
 		l.mu.Unlock()
@@ -1922,7 +1989,7 @@ func (l *ACPLane) onPermissionRequest(owner *acp.Client, req acp.PermissionReque
 	// emission to StartTurn so `waiting_interaction` is strictly emitted AFTER startup and
 	// never overwritten by a late `session.updated:running`.
 	if turn.publishingStart {
-		turn.deferredPerms = append(turn.deferredPerms, acpDeferredPerm{
+		turn.early = append(turn.early, acpEarly{
 			scope: scope,
 			intID: intID,
 			data:  reqData,
@@ -2084,6 +2151,7 @@ func (l *ACPLane) Stop() error {
 
 func (l *ACPLane) snapshot(s *acpSession) proxysdk.Session {
 	return proxysdk.Session{
+		ToolProfile:      s.toolProfile,
 		ID:               s.id,
 		NativeSession:    &proxysdk.NativeSessionID{ID: s.nativeSessionID},
 		StreamID:         s.streamID,

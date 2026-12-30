@@ -7,6 +7,8 @@
     "packages/proxies/dsh-proxy",
     "packages/proxies/grok-proxy",
     "packages/proxies/kimi-proxy",
+    "packages/proxies/minimax-proxy",
+    "packages/proxies/pi-proxy",
     "packages/proxies/zcode-proxy",
     "packages/proxy-catalog-contract",
     "packages/proxy-kit",

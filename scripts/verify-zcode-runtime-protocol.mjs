@@ -73,6 +73,7 @@ export function verifyZcodeRuntimeProtocol(entryPath, home, workspace) {
       if (!outcome) {
         const diagnostic = stderrTail
           .replace(/\x1b\[[0-9;]*m/g, '')
+          .replace(/[^\S\r\n]*\bauthorization\s*[:=][^\r\n]*/gi, ' [redacted]')
           .replace(/[^\S\r\n]*(?:[A-Za-z_]*(?:token|api[_-]?key|secret|password|authorization)[A-Za-z_]*)\s*[:=]\s*\S+/gi, ' [redacted]')
           .replace(/[\r\n]+/g, ' | ')
           .slice(-900);

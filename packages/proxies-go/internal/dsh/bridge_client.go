@@ -216,11 +216,6 @@ func (c *BridgeClient) Ready(ctx context.Context) (map[string]any, error) {
 	}
 }
 
-// StderrTail returns the current bounded stderr tail.
-func (c *BridgeClient) StderrTail() string {
-	return c.tail.String()
-}
-
 // OnNotification registers a listener for inbound bridge notifications.
 func (c *BridgeClient) OnNotification(fn func(BridgeNotification)) func() {
 	c.mu.Lock()
@@ -285,6 +280,7 @@ func (c *BridgeClient) launch() {
 	if c.stopped {
 		c.mu.Unlock()
 		_ = sp.Stop(defaultStopGrace)
+		sp.CloseOutput()
 		c.startErr = &BridgeClientError{
 			Code:       proxysdk.CodeDomainError,
 			Message:    "DSH bridge stopped before initialization completed.",
@@ -355,6 +351,8 @@ func (c *BridgeClient) launch() {
 			ioWg.Done()
 		}()
 		c.readStdout(sp.Stdout)
+		// No replies are possible after EOF or a fatal framing error.
+		_ = sp.Stop(defaultStopGrace)
 	}()
 
 	go func() {

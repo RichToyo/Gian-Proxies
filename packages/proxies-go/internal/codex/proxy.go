@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
@@ -111,6 +112,7 @@ type codexBufferedEvent struct {
 }
 
 type codexSession struct {
+	toolProfile       proxysdk.ToolProfile
 	id                string
 	streamID          string
 	threadID          string
@@ -425,7 +427,7 @@ func (p *Proxy) handleInitialize(raw json.RawMessage) (proxysdk.InitializeResult
 		Protocol:     proxysdk.ProtocolNegotiated{Name: proxysdk.ProtocolName, Version: ver},
 		Plugin:       proxysdk.PluginIdentity{ID: PluginID, Name: PluginName, Version: PluginVersion},
 		Process:      proxysdk.ProcessDescriptor{Scope: proxysdk.ProcessScopeShared},
-		Capabilities: caps,
+		Capabilities: proxysdk.WithToolProfile(caps, proxysdk.BestEffort, "localRead"),
 	}, nil
 }
 
@@ -451,47 +453,47 @@ func (p *Proxy) handleCatalogList(ctx context.Context) (proxysdk.CatalogResult, 
 	return cat, nil
 }
 
-func (p *Proxy) advertisedCatalogOptions() ([]proxysdk.ConfigOption, bool) {
+func (p *Proxy) validationOptions(binding string) []proxysdk.ConfigOption {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if len(p.advertisedOptions) > 0 {
-		out := make([]proxysdk.ConfigOption, len(p.advertisedOptions))
-		copy(out, p.advertisedOptions)
-		return out, true
+	opts := append([]proxysdk.ConfigOption(nil), p.advertisedOptions...)
+	p.mu.Unlock()
+	if len(opts) == 0 {
+		// Before catalog.list, model and effort may also be session defaults.
+		opts = append(defaultCatalogOptions(),
+			proxysdk.ConfigOption{ID: "model", Binding: binding, Control: "text"},
+			proxysdk.ConfigOption{ID: "effort", Binding: binding, Control: "text"},
+			proxysdk.ConfigOption{ID: "service_tier", Binding: "turn", Control: "boolean", DefaultValue: false},
+		)
+		return opts
 	}
-	return defaultCatalogOptions(), false
+	// Catalog choices populate the picker but may lag the CLI. Keep the
+	// advertised binding and defaults, relaxing only the local choice check.
+	for i := range opts {
+		if opts[i].ID == "effort" {
+			opts[i].Control = "text"
+			return opts
+		}
+	}
+	return append(opts, proxysdk.ConfigOption{ID: "effort", Binding: "turn", Control: "text"})
 }
 
-func (p *Proxy) validateSessionConfig(cfg proxysdk.ConfigMap) (proxysdk.ConfigMap, error) {
-	opts, fromCatalog := p.advertisedCatalogOptions()
-	if fromCatalog {
-		return validateCatalogConfig(opts, cfg, "session")
-	}
-	// Pre-catalog fallback: preserve QA-R1 session-level model/effort passthrough
-	// when catalog.list has not yet been fetched, while strictly validating
-	// baseline options and rejecting unknown or turn-bound options.
-	filtered := make(proxysdk.ConfigMap, len(cfg))
-	passthrough := make(proxysdk.ConfigMap)
-	for k, v := range cfg {
-		if k == "model" || k == "effort" {
-			if v != nil {
-				if _, ok := v.(string); !ok {
-					return nil, proxysdk.ErrConfigValueInvalid(fmt.Sprintf("%s must be a string.", k))
-				}
-			}
-			passthrough[k] = v
-			continue
-		}
-		filtered[k] = v
-	}
-	validated, err := validateCatalogConfig(opts, filtered, "session")
+func validateCodexConfig(opts []proxysdk.ConfigOption, cfg proxysdk.ConfigMap, binding string) (proxysdk.ConfigMap, error) {
+	validated, err := validateCatalogConfig(opts, cfg, binding)
 	if err != nil {
 		return nil, err
 	}
-	for k, v := range passthrough {
-		validated[k] = v
+	if raw, ok := validated["effort"].(string); ok {
+		effort := strings.TrimSpace(raw)
+		if effort == "" || len(effort) > 128 || !utf8.ValidString(effort) || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
+			return nil, proxysdk.ErrConfigValueInvalid("Effort must be non-blank, at most 128 bytes and contain no control characters.")
+		}
+		validated["effort"] = effort
 	}
 	return validated, nil
+}
+
+func (p *Proxy) validateSessionConfig(cfg proxysdk.ConfigMap) (proxysdk.ConfigMap, error) {
+	return validateCodexConfig(p.validationOptions("session"), cfg, "session")
 }
 
 func (p *Proxy) validateTurnConfig(cfg proxysdk.ConfigMap) (proxysdk.ConfigMap, proxysdk.ConfigMap, error) {
@@ -527,28 +529,12 @@ func (p *Proxy) validateTurnConfig(cfg proxysdk.ConfigMap) (proxysdk.ConfigMap, 
 }
 
 func (p *Proxy) validateCatalogTurnConfig(cfg proxysdk.ConfigMap) (proxysdk.ConfigMap, proxysdk.ConfigMap, error) {
-	opts, fromCatalog := p.advertisedCatalogOptions()
-	if fromCatalog {
-		validated, err := validateCatalogConfig(opts, cfg, "turn")
-		if err != nil {
-			return nil, nil, err
-		}
-		resolved := resolveCatalogConfigDefaults(opts, "turn", validated)
-		return validated, resolved, nil
-	}
-	// Pre-catalog fallback: allow string model/effort and bool service_tier
-	// while still validating approval_mode, binding rules, and unknown keys.
-	preOpts := append([]proxysdk.ConfigOption(nil), opts...)
-	preOpts = append(preOpts,
-		proxysdk.ConfigOption{ID: "model", DisplayName: "Model", Binding: "turn", Control: "text"},
-		proxysdk.ConfigOption{ID: "effort", DisplayName: "Effort", Binding: "turn", Control: "text"},
-		proxysdk.ConfigOption{ID: "service_tier", DisplayName: "Fast", Binding: "turn", Control: "boolean", DefaultValue: false},
-	)
-	validated, err := validateCatalogConfig(preOpts, cfg, "turn")
+	opts := p.validationOptions("turn")
+	validated, err := validateCodexConfig(opts, cfg, "turn")
 	if err != nil {
 		return nil, nil, err
 	}
-	resolved := resolveCatalogConfigDefaults(preOpts, "turn", validated)
+	resolved := resolveCatalogConfigDefaults(opts, "turn", validated)
 	return validated, resolved, nil
 }
 
@@ -694,7 +680,10 @@ func confirmTranslationBootstrap(bs threadBootstrap) bool {
 
 func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (proxysdk.SessionResult, error) {
 	var params proxysdk.SessionCreateParams
-	if err := json.Unmarshal(raw, &params); err != nil || params.SessionID == "" || params.Workspace.CWD == "" {
+	if err := proxysdk.DecodeSessionCreate(raw, &params); err != nil {
+		return proxysdk.SessionResult{}, err
+	}
+	if params.SessionID == "" || params.Workspace.CWD == "" {
 		return proxysdk.SessionResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid session.create params."}
 	}
 	if params.Config == nil {
@@ -733,6 +722,10 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 
 	// P0-3: Translation mode forbids both native history resume and hostServices.
 	textOnly, _ := validatedCfg["gian.translation"].(bool)
+	hostOnly := params.ToolProfile == proxysdk.HostOnly
+	if hostOnly && (textOnly || len(p.client.opts.ExtraArgs) != 0) {
+		return proxysdk.SessionResult{}, proxysdk.ErrConfigValueInvalid("host_only cannot use translation or a custom app-server command line.")
+	}
 	hasNative := params.NativeSession != nil && params.NativeSession.ID != ""
 	if textOnly && (hasNative || len(params.HostServices) > 0) {
 		return proxysdk.SessionResult{}, proxysdk.ErrConfigValueInvalid("Translation cannot resume history or attach Host services.")
@@ -749,6 +742,10 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 	cfgOverride := map[string]any{}
 	if len(mcpServers) > 0 {
 		cfgOverride["mcp_servers"] = mcpServers
+	}
+	// Unlike turn/start, thread/start takes reasoning effort in config.
+	if effort, ok := validatedCfg["effort"].(string); ok && !hasNative && !textOnly {
+		cfgOverride["model_reasoning_effort"] = effort
 	}
 
 	var (
@@ -779,7 +776,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 				startParams["model"] = strings.TrimSpace(m)
 			}
 		}
-		if textOnly {
+		if textOnly || hostOnly {
 			transCfg, err := p.buildTranslationConfig(ctx)
 			if err != nil {
 				return proxysdk.SessionResult{}, err
@@ -793,6 +790,18 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 			startParams["dynamicTools"] = []any{}
 			startParams["selectedCapabilityRoots"] = []any{}
 			startParams["allowProviderModelFallback"] = false
+			if hostOnly {
+				startParams["baseInstructions"] = "Use only the tools provided by the Host."
+				startParams["developerInstructions"] = ""
+				cfgOverride["notify"] = []string{}
+				servers := cfgOverride["mcp_servers"].(map[string]any)
+				for name, server := range mcpServers {
+					if _, collision := servers[name]; collision {
+						return proxysdk.SessionResult{}, proxysdk.ErrConfigValueInvalid("Host MCP name conflicts with inherited Codex configuration.")
+					}
+					servers[name] = server
+				}
+			}
 		}
 		if len(cfgOverride) > 0 {
 			startParams["config"] = cfgOverride
@@ -803,7 +812,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 		}
 		sessGen = gen
 		bs = parseThreadBootstrap(resRaw, "")
-		if textOnly && !confirmTranslationBootstrap(bs) {
+		if (textOnly || hostOnly) && !confirmTranslationBootstrap(bs) {
 			if bs.threadID != "" {
 				_, _ = p.client.Call(ctx, "thread/unsubscribe", map[string]any{"threadId": bs.threadID}, 5*time.Second)
 			}
@@ -842,7 +851,8 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 		configuredApproval:    bs.approvalPolicy,
 		configuredReviewer:    bs.reviewer,
 		configuredPermissions: bs.permissionProf,
-		textOnly:              textOnly,
+		textOnly:              textOnly || hostOnly,
+		toolProfile:           params.ToolProfile,
 		excludeInitialHistory: excludeInitialHistory,
 		replayTracker:         newIncrementalReplayTracker(),
 		runtimeGen:            sessGen,
@@ -859,7 +869,7 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 	delete(p.closedAttaches, sess.id)
 	p.mu.Unlock()
 
-	if !textOnly {
+	if !sess.textOnly {
 		if err := p.attachSessionNativeHistory(sess, hasNative && !excludeInitialHistory); err != nil {
 			p.mu.Lock()
 			droppedReqs, watcher := p.finalizeClosedSessionLocked(sess)
@@ -2379,6 +2389,10 @@ func (p *Proxy) reattachDetachedThread(ctx context.Context, sessionID, streamID 
 		p.mu.Unlock()
 		return 0, nil
 	}
+	if sess.toolProfile == proxysdk.HostOnly {
+		p.mu.Unlock()
+		return 0, proxysdk.ErrSessionStale("Recreate detached host_only sessions.")
+	}
 	threadID := sess.threadID
 	textOnly := sess.textOnly
 	hostServices := append([]proxysdk.HostServiceDescriptor(nil), sess.hostServices...)
@@ -3844,21 +3858,26 @@ func (p *Proxy) processNotification(n AppServerNotification) {
 			return
 		}
 		acc := at.commandOutput[itemID] + delta
-		if len(acc) > 32768 {
-			acc = proxysdk.TruncateUTF8TailBytes(acc, 32768)
+		if len(acc) > 65536 {
+			acc = proxysdk.TruncateUTF8TailBytes(acc, 65536)
 		}
 		at.commandOutput[itemID] = acc
 		at.activityOpen[itemID] = "Command"
 		p.mu.Unlock()
+		safeSummary := proxysdk.RedactToolText(acc)
+		if len(safeSummary) > 32768 {
+			safeSummary = proxysdk.TruncateUTF8TailBytes(safeSummary, 32768)
+		}
+		safeCmd := proxysdk.RedactToolText(cmd)
 		p.notifier.ActivityUpdated(tScope, proxysdk.ActivityUpdatedData{
 			ActivityID: itemID,
 			Kind:       "command",
 			Title:      "Command",
 			Status:     "running",
-			Summary:    acc,
+			Summary:    safeSummary,
 			Presentation: proxysdk.ActivityPresentation{
 				Type: "command",
-				Data: map[string]any{"command": cmd},
+				Data: map[string]any{"command": safeCmd},
 			},
 		})
 
@@ -4112,6 +4131,11 @@ func (p *Proxy) onAppServerRequest(req ServerRequest) {
 	if body.ThreadID != "" {
 		p.mu.Lock()
 		sess := p.byThread[body.ThreadID]
+		if sess != nil && sess.toolProfile == proxysdk.HostOnly {
+			p.mu.Unlock()
+			p.replyDroppedServerRequest(req)
+			return
+		}
 		if sess != nil && sess.turnStarting {
 			if sess.activeTurn != nil && sess.activeTurn.runtimeGen != 0 && req.Gen != sess.activeTurn.runtimeGen {
 				p.mu.Unlock()
@@ -4201,7 +4225,7 @@ func (p *Proxy) processServerRequest(req ServerRequest) {
 	}
 	// R12-P1-2 & R12-P1-4: Require open session, mutable active turn, non-nil
 	// interactions map, AND exact matching at.runtimeGen == req.Gen!
-	if !isTurnMutableLocked(sess, at) || at.interactions == nil || at.runtimeGen == 0 || req.Gen != at.runtimeGen {
+	if !isTurnMutableLocked(sess, at) || sess.toolProfile == proxysdk.HostOnly || at.interactions == nil || at.runtimeGen == 0 || req.Gen != at.runtimeGen {
 		p.mu.Unlock()
 		p.replyServerRequestAuto(req.Gen, req.ID, cancelledServerRequestReply(req.Method), nil)
 		return
@@ -4844,6 +4868,7 @@ func (p *Proxy) snapshotLocked(s *codexSession) proxysdk.Session {
 		cfg = proxysdk.ConfigMap{}
 	}
 	return proxysdk.Session{
+		ToolProfile:      s.toolProfile,
 		ID:               s.id,
 		NativeSession:    &proxysdk.NativeSessionID{ID: s.threadID},
 		StreamID:         s.streamID,
@@ -5045,6 +5070,8 @@ func buildActivityFromItem(itemID, itemType, status string, item map[string]any)
 		cmd, _ := item["command"].(string)
 		if strings.TrimSpace(cmd) == "" {
 			cmd = "command"
+		} else {
+			cmd = proxysdk.RedactToolText(cmd)
 		}
 		kind = "command"
 		title = "Command"
@@ -5064,7 +5091,7 @@ func buildActivityFromItem(itemID, itemType, status string, item map[string]any)
 				data["exitCode"] = int(v)
 			}
 		}
-		summary = boundedActivityText(item["aggregatedOutput"], 32768)
+		summary = boundedActivityText(proxysdk.RedactToolValue(item["aggregatedOutput"]), 32768)
 		pres = proxysdk.ActivityPresentation{Type: "command", Data: data}
 
 	case "mcpToolCall", "dynamicToolCall":
@@ -5087,7 +5114,7 @@ func buildActivityFromItem(itemID, itemType, status string, item map[string]any)
 		title = name
 		data := map[string]any{"name": name}
 		if args, ok := item["arguments"]; ok && args != nil {
-			data["input"] = proxysdk.BoundJSONField(proxysdk.RedactSensitiveValue(args), proxysdk.MaxActivityJSONBytes)
+			data["input"] = proxysdk.BoundJSONField(proxysdk.RedactToolValue(args), proxysdk.MaxActivityJSONBytes)
 		}
 		var result any
 		if v, ok := item["error"]; ok && v != nil {
@@ -5098,7 +5125,7 @@ func buildActivityFromItem(itemID, itemType, status string, item map[string]any)
 			result = v
 		}
 		if result != nil {
-			data["output"] = proxysdk.BoundJSONField(proxysdk.RedactSensitiveValue(result), proxysdk.MaxActivityJSONBytes)
+			data["output"] = proxysdk.BoundJSONField(proxysdk.RedactToolValue(result), proxysdk.MaxActivityJSONBytes)
 		}
 		pres = proxysdk.ActivityPresentation{Type: "tool", Data: data}
 

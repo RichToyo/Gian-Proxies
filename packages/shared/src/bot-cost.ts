@@ -43,7 +43,6 @@ export const channelNativeFilePolicySchema = z.strictObject({
   scopeKind: z.enum(['group', 'external_group']),
   denyPaths: z.array(z.string().min(1).max(2048)).min(1).max(64),
 });
-export type ChannelNativeFilePolicy = z.infer<typeof channelNativeFilePolicySchema>;
 
 export interface BotCostDelegates {
   rulesPrefix(version: string): string;

@@ -66,6 +66,8 @@ export interface StateSyncMessage {
 }
 
 export interface EventEnvelope {
+  /** The Host's own ID of the recorded event. An older Host's live events come without. */
+  id?: string;
   session_id: string;
   turn: number;
   call_id: string;
@@ -317,6 +319,13 @@ export interface ConversationLinkTargetChangedMessage {
   target: NonNullable<SystemConfig['conversation_link_target']>;
 }
 
+/** The appearance changed in some window: every key of it, with null for
+ *  what isn't set, so that the others show it at once. */
+export interface AppearanceChangedMessage {
+  type: 'settings:appearance';
+  appearance: Record<string, unknown> & { theme_rev: number };
+}
+
 /** The `proxy:status` socket event (contract §4). */
 export interface ProxyStatusEvent {
   pluginId: string;
@@ -387,6 +396,7 @@ export type ServerToClientMessage =
   | InboxInvalidatedMessage
   | RemoteEnvironmentsMessage
   | ConversationLinkTargetChangedMessage
+  | AppearanceChangedMessage
   | TranslationUpdatedMessage
   | PaChangedMessage
   | EventsSubscribedMessage
@@ -1033,7 +1043,12 @@ export interface TermSpawnMessage {
   term_id: string;
   /** Host-authorized command profile. Clients select an Agent identity and
    * never provide its executable, argv, HOME environment, or installer. */
-  target?: { kind: 'agent_cli'; agent_id: string; action?: 'login' };
+  target?: {
+    kind: 'agent_cli';
+    agent_id: string;
+    action?: 'login';
+    variant?: '' | 'global' | 'cn' | 'zai' | 'bigmodel';
+  };
   /** Optional cwd; falls back to $HOME server-side. */
   cwd?: string;
   cols: number;

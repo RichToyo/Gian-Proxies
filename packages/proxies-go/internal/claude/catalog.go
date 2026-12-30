@@ -379,25 +379,13 @@ func probeNativeModels(ctx context.Context, binaryPath string, env []string) []n
 		Env:    env,
 		Stdin:  true,
 		Stdout: true,
-		Stderr: true,
 	})
 	if err != nil {
 		return nil
 	}
-	var stderrDone chan struct{}
-	if sp.Stderr != nil {
-		stderrDone = make(chan struct{})
-		go func() {
-			defer close(stderrDone)
-			_, _ = io.Copy(io.Discard, sp.Stderr)
-		}()
-	}
 	defer func() {
 		_ = sp.Stop(500 * time.Millisecond)
-		if stderrDone != nil {
-			<-stderrDone
-			_ = sp.Stderr.Close()
-		}
+		sp.CloseOutput()
 	}()
 
 	reqID := "gian-model-catalog"

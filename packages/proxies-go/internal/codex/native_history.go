@@ -437,17 +437,6 @@ type rolloutSnapshot struct {
 	turns    []rolloutTurnSnapshot
 }
 
-func (s *rolloutSnapshot) eventCount() int {
-	if s == nil {
-		return 0
-	}
-	total := 0
-	for _, t := range s.turns {
-		total += len(t.events)
-	}
-	return total
-}
-
 func parseRolloutRecordTimestamp(raw json.RawMessage) string {
 	ts, err := normalizeCodexTimestamp(raw, fallbackRolloutTime)
 	if err != nil || ts == "" {
@@ -687,14 +676,7 @@ func (c *rolloutPathCache) readRolloutSnapshot(codexHome, sessionID, nativeSessi
 		}
 		reader := bufio.NewReaderSize(io.LimitReader(f, seg.end), rolloutChunkBytes)
 		for {
-			lineBytes, rerr := reader.ReadBytes('\n')
-			hasNL := len(lineBytes) > 0 && lineBytes[len(lineBytes)-1] == '\n'
-			if hasNL {
-				lineBytes = lineBytes[:len(lineBytes)-1]
-			}
-			if len(lineBytes) > 0 && lineBytes[len(lineBytes)-1] == '\r' {
-				lineBytes = lineBytes[:len(lineBytes)-1]
-			}
+			lineBytes, hasNL, rerr := readCodexLine(reader, proxysdk.MaxNDJSONLineBytes)
 			if len(lineBytes) > proxysdk.MaxNDJSONLineBytes {
 				_ = f.Close()
 				return nil, true, errors.New("Codex history record exceeds the per-record read limit.")
@@ -981,18 +963,6 @@ func (w *nativeHistoryWatcher) Resume() {
 		return
 	}
 	w.mu.Lock()
-	w.signature = w.readSignatureLocked()
-	w.paused = false
-	w.mu.Unlock()
-}
-
-func (w *nativeHistoryWatcher) Retarget(newThreadID string) {
-	if w == nil {
-		return
-	}
-	w.mu.Lock()
-	w.threadID = newThreadID
-	w.filePath = ""
 	w.signature = w.readSignatureLocked()
 	w.paused = false
 	w.mu.Unlock()
