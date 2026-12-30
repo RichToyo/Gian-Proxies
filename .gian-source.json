@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "b9d5c0c210081a73c5c93c41aae6dd6ce860ce32",
+  "sourceCommit": "eb6d00d1d82e68373d7e65d7d9c3729270806dbf",
   "workingTree": false,
   "externalPackages": [
     {
@@ -816,7 +816,7 @@
     {
       "source": "packages/proxies-go/internal/claude/lifecycle_test.go",
       "path": "packages/proxies-go/internal/claude/lifecycle_test.go",
-      "sha256": "cafdbf7491b94089941ed10946136ba2aae6c0e59a6f9ef318b808a0d4f2794a"
+      "sha256": "a8178c57e6c878d2cf836fbfd6074a2c2ebfe9e160ce22177a8dd0dc8500b001"
     },
     {
       "source": "packages/proxies-go/internal/claude/loopback_test.go",
@@ -1051,7 +1051,7 @@
     {
       "source": "packages/proxies-go/internal/dsh/regression_test.go",
       "path": "packages/proxies-go/internal/dsh/regression_test.go",
-      "sha256": "68de2978a6c6a7e6dfb30566db64e8642079b6288786751188c6c2e2b8cf4972"
+      "sha256": "bf880ebb6314202836384fc94fba63bcf4efb6af2a5a337b4ae7177f056b3055"
     },
     {
       "source": "packages/proxies-go/internal/dsh/service.go",
@@ -1391,7 +1391,7 @@
     {
       "source": "packages/proxies-go/internal/zcode/regression_test.go",
       "path": "packages/proxies-go/internal/zcode/regression_test.go",
-      "sha256": "1c24a4efa590492023bc3540eef318dc711ff4b445c89b0a71e4381371b894c8"
+      "sha256": "b521a9d640e86422b1ee56f05c81d1c48abdac17cb41d258ee0cd154638900ab"
     },
     {
       "source": "packages/proxies-go/internal/zcode/service.go",
@@ -5313,7 +5313,7 @@
     {
       "path": "packages/proxies-go/internal/claude/lifecycle_test.go",
       "mode": 420,
-      "sha256": "cafdbf7491b94089941ed10946136ba2aae6c0e59a6f9ef318b808a0d4f2794a"
+      "sha256": "a8178c57e6c878d2cf836fbfd6074a2c2ebfe9e160ce22177a8dd0dc8500b001"
     },
     {
       "path": "packages/proxies-go/internal/claude/loopback_test.go",
@@ -5548,7 +5548,7 @@
     {
       "path": "packages/proxies-go/internal/dsh/regression_test.go",
       "mode": 420,
-      "sha256": "68de2978a6c6a7e6dfb30566db64e8642079b6288786751188c6c2e2b8cf4972"
+      "sha256": "bf880ebb6314202836384fc94fba63bcf4efb6af2a5a337b4ae7177f056b3055"
     },
     {
       "path": "packages/proxies-go/internal/dsh/service.go",
@@ -5888,7 +5888,7 @@
     {
       "path": "packages/proxies-go/internal/zcode/regression_test.go",
       "mode": 420,
-      "sha256": "1c24a4efa590492023bc3540eef318dc711ff4b445c89b0a71e4381371b894c8"
+      "sha256": "b521a9d640e86422b1ee56f05c81d1c48abdac17cb41d258ee0cd154638900ab"
     },
     {
       "path": "packages/proxies-go/internal/zcode/service.go",

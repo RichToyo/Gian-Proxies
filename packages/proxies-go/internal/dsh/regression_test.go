@@ -1208,13 +1208,25 @@ func TestRegressionP202MalformedHostArgsAndProfileENOTDIR(t *testing.T) {
 
 func countOpenFDsDSH(t *testing.T) int {
 	t.Helper()
+	var lastErr error
 	for _, fdDir := range []string{"/dev/fd", "/proc/self/fd"} {
-		entries, err := os.ReadDir(fdDir)
-		if err == nil {
-			return len(entries)
+		dir, err := os.Open(fdDir)
+		if err != nil {
+			lastErr = err
+			continue
 		}
+		names, readErr := dir.Readdirnames(-1)
+		_ = dir.Close()
+		if readErr == nil {
+			// Exclude the directory FD opened by this helper.
+			if len(names) > 0 {
+				return len(names) - 1
+			}
+			return 0
+		}
+		lastErr = readErr
 	}
-	t.Skip("no /dev/fd or /proc/self/fd available on this platform")
+	t.Skipf("unable to enumerate open FDs via /dev/fd or /proc/self/fd: %v", lastErr)
 	return 0
 }
 

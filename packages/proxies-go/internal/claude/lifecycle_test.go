@@ -78,25 +78,41 @@ echo '{"type":"system","subtype":"init","model":"fixture"}'`},
 }
 
 func TestControlProbesClosePipes(t *testing.T) {
-	count := func() int {
-		fds, err := os.ReadDir("/dev/fd")
-		if err != nil {
-			t.Skip(err)
+	count := func(t *testing.T) int {
+		t.Helper()
+		var lastErr error
+		for _, fdDir := range []string{"/dev/fd", "/proc/self/fd"} {
+			dir, err := os.Open(fdDir)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			names, readErr := dir.Readdirnames(-1)
+			_ = dir.Close()
+			if readErr == nil {
+				// Exclude the directory FD opened by this helper.
+				if len(names) > 0 {
+					return len(names) - 1
+				}
+				return 0
+			}
+			lastErr = readErr
 		}
-		return len(fds)
+		t.Skipf("unable to enumerate open FDs via /dev/fd or /proc/self/fd: %v", lastErr)
+		return 0
 	}
-	for name, probe := range map[string]func(){
-		"catalog": func() { probeNativeModels(t.Context(), "/usr/bin/true", nil) },
-		"quota":   func() { queryQuotaWithControl(t.Context(), "/usr/bin/true", nil, "", proxysdk.QuotaReadParams{}) },
+	for name, probe := range map[string]func(context.Context){
+		"catalog": func(ctx context.Context) { probeNativeModels(ctx, "/usr/bin/true", nil) },
+		"quota":   func(ctx context.Context) { queryQuotaWithControl(ctx, "/usr/bin/true", nil, "", proxysdk.QuotaReadParams{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			probe()
+			probe(t.Context())
 			defer debug.SetGCPercent(debug.SetGCPercent(-1))
-			before := count()
+			before := count(t)
 			for range 6 {
-				probe()
+				probe(t.Context())
 			}
-			if delta := count() - before; delta > 2 {
+			if delta := count(t) - before; delta > 2 {
 				t.Fatalf("leaked %d descriptors across six probes", delta)
 			}
 		})
