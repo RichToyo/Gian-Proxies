@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net"
 	"os"
 	"regexp"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -2306,29 +2309,52 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 	return proxysdk.AcceptedTurnResult{Accepted: true, TurnID: params.TurnID}, nil
 }
 
-func mapGrokSteerError(err error) *proxysdk.DomainError {
+func mapGrokSteerError(err error) error {
 	if err == nil {
 		return nil
+	}
+	var wireErr *proxysdk.WireRequestError
+	if errors.As(err, &wireErr) {
+		return wireErr
 	}
 	var domErr *proxysdk.DomainError
 	if errors.As(err, &domErr) {
 		switch domErr.Code {
-		case proxysdk.DomainSessionBusy,
+		case proxysdk.DomainRuntimeUnavailable,
+			proxysdk.DomainSessionBusy,
 			proxysdk.DomainTurnNotFound,
 			proxysdk.DomainRuntimeAuthRequired,
 			proxysdk.DomainSessionStale,
 			proxysdk.DomainSessionNotFound,
+			proxysdk.DomainSessionClosed,
+			proxysdk.DomainConfigValueInvalid,
+			proxysdk.DomainCapabilityNotSupported,
+			proxysdk.DomainNativeSessionNotFound,
+			proxysdk.DomainConflict,
 			proxysdk.DomainCancelled:
 			return domErr
 		default:
-			if isGrokTurnEndedMsg(domErr.Message) {
-				return proxysdk.NewDomainError(proxysdk.DomainTurnNotFound, domErr.Message, false, domErr.Details)
+			if isGrokSteerTransportMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainRuntimeUnavailable, domErr.Message, true, domErr.Details)
 			}
 			if isGrokAuthMsg(domErr.Message) {
 				return proxysdk.NewDomainError(proxysdk.DomainRuntimeAuthRequired, domErr.Message, false, domErr.Details)
 			}
-			return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, domErr.Message, true, domErr.Details)
+			if isGrokTurnEndedMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainTurnNotFound, domErr.Message, false, domErr.Details)
+			}
+			if isGrokSteerRefusedMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, domErr.Message, true, domErr.Details)
+			}
+			return proxysdk.NewDomainError(proxysdk.DomainRuntimeUnavailable, domErr.Message, true, domErr.Details)
 		}
+	}
+	var toErr *acp.TimeoutError
+	if errors.As(err, &toErr) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
+	}
+	if isGrokSteerTransportErr(err) {
+		return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
 	}
 	var rpcErr *acp.RPCError
 	if errors.As(err, &rpcErr) {
@@ -2340,9 +2366,79 @@ func mapGrokSteerError(err error) *proxysdk.DomainError {
 		if isGrokTurnEndedMsg(combined) {
 			return proxysdk.NewDomainError(proxysdk.DomainTurnNotFound, rpcErr.Message, false, details)
 		}
-		return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, rpcErr.Message, true, details)
+		if isGrokSteerRefusedMsg(combined) {
+			return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, rpcErr.Message, true, details)
+		}
+		return proxysdk.NewDomainError(proxysdk.DomainRuntimeUnavailable, rpcErr.Message, true, details)
 	}
-	return proxysdk.ErrSessionBusy(err.Error(), true)
+	return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
+}
+
+func isGrokSteerTransportErr(err error) bool {
+	if errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, os.ErrClosed) {
+		return true
+	}
+	return isGrokSteerTransportMsg(err.Error())
+}
+
+func isGrokSteerTransportMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, needle := range []string{
+		"broken pipe",
+		"connection closed",
+		"connection reset",
+		"connection refused",
+		"use of closed network connection",
+		"file already closed",
+		"process exited",
+		"client closed",
+		"runtime closed",
+		"runtime stopped",
+		"runtime exited",
+		"transport closed",
+		"pipe closed",
+		"unexpected eof",
+		"context deadline exceeded",
+		"context canceled",
+		"timed out",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func isGrokSteerRefusedMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, needle := range []string{
+		"busy",
+		"cannot steer",
+		"can't steer",
+		"cannot interject",
+		"can't interject",
+		"steer refused",
+		"steer rejected",
+		"steering refused",
+		"steering rejected",
+		"interject refused",
+		"interject rejected",
+		"turn in progress",
+		"already steering",
+		"not ready for steer",
+		"queue full",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func isGrokAuthMsg(msg string) bool {

@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "43a98fc9e81480b49e6a1056f69d16630c1317bb",
+  "sourceCommit": "7525b1b5d140e0131aa63c8a9febb8a9ca6c21e4",
   "workingTree": false,
   "externalPackages": [
     {
@@ -1166,7 +1166,7 @@
     {
       "source": "packages/proxies-go/internal/grok/proxy.go",
       "path": "packages/proxies-go/internal/grok/proxy.go",
-      "sha256": "46c2e10aff29dac3dbe3bb17eebed931970059690e50cc90f2a1f671fd600d6e"
+      "sha256": "91c6c714a3d23c4227fc73b4d0db7e2d97d9def62a8c913950a79c5bd672ced1"
     },
     {
       "source": "packages/proxies-go/internal/grok/quota.go",
@@ -1187,6 +1187,11 @@
       "source": "packages/proxies-go/internal/grok/stage2b_parity_test.go",
       "path": "packages/proxies-go/internal/grok/stage2b_parity_test.go",
       "sha256": "6595c40bae4a2b0121a60324c77e887cf088acc93ceb2b5d8e782299fe3613cf"
+    },
+    {
+      "source": "packages/proxies-go/internal/grok/steer_error_test.go",
+      "path": "packages/proxies-go/internal/grok/steer_error_test.go",
+      "sha256": "ed5ff00a78e7b70b25f095b64fd043575405d1e5a742be443db1ba450ce3ab9b"
     },
     {
       "source": "packages/proxies-go/internal/grok/wave3b_parity_test.go",
@@ -1241,7 +1246,7 @@
     {
       "source": "packages/proxies-go/internal/kimi/proxy.go",
       "path": "packages/proxies-go/internal/kimi/proxy.go",
-      "sha256": "b92c97218bb20e4f11823def3882da36ff8eeb7855cb55528e921cc5bd73b97d"
+      "sha256": "68128c7f929f8683cd5a5b465ed64806c57aaff6294912bc195c756aee6d2c0a"
     },
     {
       "source": "packages/proxies-go/internal/kimi/quota.go",
@@ -1272,6 +1277,11 @@
       "source": "packages/proxies-go/internal/kimi/stage3_e2e_regressions_test.go",
       "path": "packages/proxies-go/internal/kimi/stage3_e2e_regressions_test.go",
       "sha256": "730c5ccab4879f2d2e02aa6101ddda5ff0608de44384abed0133f2affdbb7f33"
+    },
+    {
+      "source": "packages/proxies-go/internal/kimi/steer_error_test.go",
+      "path": "packages/proxies-go/internal/kimi/steer_error_test.go",
+      "sha256": "e8a40b6166b1defc2adbb5dc5efffe997c6dff3eb92a9337e8c93fd91d62d854"
     },
     {
       "source": "packages/proxies-go/internal/kimi/subagent.go",
@@ -5743,7 +5753,7 @@
     {
       "path": "packages/proxies-go/internal/grok/proxy.go",
       "mode": 420,
-      "sha256": "46c2e10aff29dac3dbe3bb17eebed931970059690e50cc90f2a1f671fd600d6e"
+      "sha256": "91c6c714a3d23c4227fc73b4d0db7e2d97d9def62a8c913950a79c5bd672ced1"
     },
     {
       "path": "packages/proxies-go/internal/grok/quota_resilience_test.go",
@@ -5764,6 +5774,11 @@
       "path": "packages/proxies-go/internal/grok/stage2b_parity_test.go",
       "mode": 420,
       "sha256": "6595c40bae4a2b0121a60324c77e887cf088acc93ceb2b5d8e782299fe3613cf"
+    },
+    {
+      "path": "packages/proxies-go/internal/grok/steer_error_test.go",
+      "mode": 420,
+      "sha256": "ed5ff00a78e7b70b25f095b64fd043575405d1e5a742be443db1ba450ce3ab9b"
     },
     {
       "path": "packages/proxies-go/internal/grok/wave3b_parity_test.go",
@@ -5818,7 +5833,7 @@
     {
       "path": "packages/proxies-go/internal/kimi/proxy.go",
       "mode": 420,
-      "sha256": "b92c97218bb20e4f11823def3882da36ff8eeb7855cb55528e921cc5bd73b97d"
+      "sha256": "68128c7f929f8683cd5a5b465ed64806c57aaff6294912bc195c756aee6d2c0a"
     },
     {
       "path": "packages/proxies-go/internal/kimi/quota_resilience_test.go",
@@ -5849,6 +5864,11 @@
       "path": "packages/proxies-go/internal/kimi/stage3_e2e_regressions_test.go",
       "mode": 420,
       "sha256": "730c5ccab4879f2d2e02aa6101ddda5ff0608de44384abed0133f2affdbb7f33"
+    },
+    {
+      "path": "packages/proxies-go/internal/kimi/steer_error_test.go",
+      "mode": 420,
+      "sha256": "e8a40b6166b1defc2adbb5dc5efffe997c6dff3eb92a9337e8c93fd91d62d854"
     },
     {
       "path": "packages/proxies-go/internal/kimi/subagent.go",

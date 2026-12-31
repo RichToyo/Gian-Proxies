@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -1486,22 +1488,135 @@ func mapKimiSteerErr(err error) error {
 	if err == nil {
 		return nil
 	}
+	var wireErr *proxysdk.WireRequestError
+	if errors.As(err, &wireErr) {
+		return wireErr
+	}
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		err = apiErr.ToDomainError()
+	}
 	var domErr *proxysdk.DomainError
 	if errors.As(err, &domErr) {
 		switch domErr.Code {
-		case proxysdk.DomainSessionBusy,
+		case proxysdk.DomainRuntimeUnavailable,
+			proxysdk.DomainSessionBusy,
 			proxysdk.DomainTurnNotFound,
 			proxysdk.DomainRuntimeAuthRequired,
 			proxysdk.DomainSessionNotFound,
 			proxysdk.DomainSessionStale,
+			proxysdk.DomainSessionClosed,
 			proxysdk.DomainConfigValueInvalid,
+			proxysdk.DomainCapabilityNotSupported,
+			proxysdk.DomainNativeSessionNotFound,
+			proxysdk.DomainConflict,
 			proxysdk.DomainCancelled:
 			return domErr
 		default:
-			return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, domErr.Message, true, domErr.Details)
+			if isKimiSteerTransportMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainRuntimeUnavailable, domErr.Message, true, domErr.Details)
+			}
+			if isKimiSteerAuthMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainRuntimeAuthRequired, domErr.Message, false, domErr.Details)
+			}
+			if isKimiSteerTurnEndedMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainTurnNotFound, domErr.Message, false, domErr.Details)
+			}
+			if isKimiSteerRefusedMsg(domErr.Message) {
+				return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, domErr.Message, true, domErr.Details)
+			}
+			return proxysdk.NewDomainError(proxysdk.DomainRuntimeUnavailable, domErr.Message, true, domErr.Details)
 		}
 	}
-	return proxysdk.ErrSessionBusy(err.Error(), true)
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, os.ErrClosed) {
+		return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
+	}
+	return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
+}
+
+func isKimiSteerTransportMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, needle := range []string{
+		"broken pipe",
+		"connection closed",
+		"connection reset",
+		"connection refused",
+		"use of closed network connection",
+		"file already closed",
+		"process exited",
+		"client closed",
+		"runtime closed",
+		"runtime stopped",
+		"runtime exited",
+		"server is not running",
+		"transport closed",
+		"pipe closed",
+		"unexpected eof",
+		"context deadline exceeded",
+		"context canceled",
+		"timed out",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func isKimiSteerAuthMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "authentication required") ||
+		strings.Contains(lower, "unauthorized") ||
+		strings.Contains(lower, "sign in") ||
+		strings.Contains(lower, "not logged in") ||
+		strings.Contains(lower, "kimi login")
+}
+
+func isKimiSteerTurnEndedMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, needle := range []string{
+		"no active turn",
+		"no active prompt",
+		"turn not found",
+		"turn already ended",
+		"already completed",
+		"not running",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func isKimiSteerRefusedMsg(msg string) bool {
+	lower := strings.ToLower(msg)
+	for _, needle := range []string{
+		"busy",
+		"cannot steer",
+		"can't steer",
+		"steer refused",
+		"steer rejected",
+		"steering refused",
+		"steering rejected",
+		"turn in progress",
+		"already steering",
+		"not ready for steer",
+		"queue full",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Proxy) rotateOpenContentForSteer(s *kimiSession, turn *kimiActiveTurn) {
