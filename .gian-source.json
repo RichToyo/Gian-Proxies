@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "7124d4e10a61a25d9030e68e4b5e4a63e93bb7a6",
+  "sourceCommit": "88d5d425571ad17121d9204d35f41c72b84cc0b7",
   "workingTree": false,
   "externalPackages": [
     {
@@ -4541,12 +4541,12 @@
     {
       "source": "pnpm-lock.yaml",
       "path": "pnpm-lock.yaml",
-      "sha256": "5c971f51bd2f9f4b91314c22d0cf9486a2154ec60c0847aa70ffc7121b4a98d9"
+      "sha256": "96aae4818127fdfdacc8bd978ee284c09b8dc81e278fc0a1da3e545490dfa84a"
     },
     {
       "source": "pnpm-workspace.yaml",
       "path": "pnpm-workspace.yaml",
-      "sha256": "d92b75462a0386e36d55e54be876e445e3959dccc8f592f186bda9b53856214d"
+      "sha256": "2eff6841c47cb2d4327ae9f75ba51d32d5c1e838313090e7d225cf949a0247a4"
     },
     {
       "source": "runtimes/deepseek-harness/package-lock.json",
@@ -9133,12 +9133,12 @@
     {
       "path": "pnpm-lock.yaml",
       "mode": 420,
-      "sha256": "406eb7c934ff9aa844a800ed0888d937c46cd5e3e6d8245124d35bf3bd3b206a"
+      "sha256": "58ea7406550418f9f7c4d488ddda1d96f97441cb32e13dfe89a04fea9e3995a3"
     },
     {
       "path": "pnpm-workspace.yaml",
       "mode": 420,
-      "sha256": "e50b7e46a5b563890ac7ecd39c747c7f63a75512c5cf4516362d7dedac731bf1"
+      "sha256": "02275fbc7389c519ccb74ed4a474832f494fec262e1b96c6f6f94252dce7f194"
     },
     {
       "path": "protocol-package.json",

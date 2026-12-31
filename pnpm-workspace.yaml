@@ -23,8 +23,8 @@
   "overrides": {
     "parse5": ">=8.1.1",
     "es-toolkit": ">=1.53.1",
-    "@hono/node-ws@1>ws": "8.23.2",
-    "ws": "8.23.2",
+    "@hono/node-ws@1>ws": "8.23.4",
+    "ws": "8.23.4",
     "cross-spawn": "7.1.2",
     "ajv@8>fast-uri": "3.1.8",
     "@deepseek-ai/dsh-mcp-client>@modelcontextprotocol/client": "2.3.1",
