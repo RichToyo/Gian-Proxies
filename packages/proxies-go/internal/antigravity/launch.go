@@ -24,7 +24,17 @@ const (
 	maxCustomArgs        = 128
 	maxCustomArgBytes    = 16 * 1024
 	maxUserMCPConfigSize = 4 * 1024 * 1024
+	hostOnlyAppDataName  = "antigravity-cli"
 )
+
+// hostOnlyAuthFiles is the strict allowlist of regular non-symlink auth files
+// from ~/.gemini/antigravity-cli that may be exposed via symlink inside a
+// host_only isolated app-data view for file-based OAuth fallback. User skills,
+// plugins, rules, hooks, settings, MCP configs, cache, and conversations are
+// intentionally excluded.
+var hostOnlyAuthFiles = []string{
+	"antigravity-oauth-token",
+}
 
 // ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
 // GIAN_AGENT_CUSTOM_ARGS (never passed through a shell). Invalid JSON,
@@ -63,14 +73,15 @@ func BuildACPArgs(managedArgs, extraArgs []string) []string {
 // PreparedLaunch holds the resolved `agy acp` CLI args and temporary filesystem
 // state (lane settings dir and/or isolated worker config root) to clean up on stop.
 type PreparedLaunch struct {
-	Args         []string
-	LaneDir      string
-	SettingsPath string
-	SettingsFP   helperFingerprint
-	HasFP        bool
-	ConfigRoot   string
-	StartedAt    time.Time
-	ExistingLogs map[string]helperFingerprint
+	Args            []string
+	LaneDir         string
+	SettingsPath    string
+	SettingsFP      helperFingerprint
+	HasFP           bool
+	ConfigRoot      string
+	IsolatedAppData string
+	StartedAt       time.Time
+	ExistingLogs    map[string]helperFingerprint
 }
 
 // SnapshotLogs captures pre-existing log files in `<LaneDir>/log` and the launch
@@ -192,15 +203,64 @@ func (pl *PreparedLaunch) Cleanup() {
 	}
 }
 
-// IsolatedWorkerDirArgs builds exact `--process-per-session` flags matching
-// a6d3a11:process-transport.ts:89-97 (`--gemini-dir` absolute, `--app-data-dir`
-// relative to `--gemini-dir`).
-func IsolatedWorkerDirArgs(configRoot, home string) ([]string, error) {
-	absRoot, err := filepath.Abs(configRoot)
+// canonicalLaunchPath resolves symlinks along the longest existing path prefix so
+// filepath.Rel between temp directories (e.g. /var/folders vs /private/var/folders
+// on macOS) and user paths never drifts in directory depth.
+func canonicalLaunchPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved, nil
+	}
+	var tail []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return resolved, nil
+		}
+	}
+}
+
+// prepareHostOnlyAppData constructs an isolated, session-scoped app-data view
+// under configRoot for host_only launches. It exposes ONLY allowlisted regular
+// auth files via read-only symlinks (never copying secrets or modifying the
+// user's real ~/.gemini/antigravity-cli) and excludes skills, plugins, rules,
+// hooks, settings, MCP configs, cache, and conversation state.
+func prepareHostOnlyAppData(configRoot, userAppData string) (string, error) {
+	isolatedAppData := filepath.Join(configRoot, hostOnlyAppDataName)
+	if err := os.MkdirAll(isolatedAppData, 0o700); err != nil {
+		return "", err
+	}
+	if userAppData != "" {
+		for _, name := range hostOnlyAuthFiles {
+			src := filepath.Join(userAppData, name)
+			info, err := os.Lstat(src)
+			if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+				continue
+			}
+			_ = os.Symlink(src, filepath.Join(isolatedAppData, name))
+		}
+	}
+	return isolatedAppData, nil
+}
+
+func isolatedWorkerDirArgsForAppData(configRoot, appData string) ([]string, error) {
+	absRoot, err := canonicalLaunchPath(configRoot)
 	if err != nil {
 		return nil, err
 	}
-	absAppData, err := filepath.Abs(filepath.Join(home, ".gemini", "antigravity-cli"))
+	absAppData, err := canonicalLaunchPath(appData)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +273,13 @@ func IsolatedWorkerDirArgs(configRoot, home string) ([]string, error) {
 		"--gemini-dir", absRoot,
 		"--app-data-dir", relAppData,
 	}, nil
+}
+
+// IsolatedWorkerDirArgs builds exact `--process-per-session` flags matching
+// a6d3a11:process-transport.ts:89-97 (`--gemini-dir` absolute, `--app-data-dir`
+// relative to `--gemini-dir`).
+func IsolatedWorkerDirArgs(configRoot, home string) ([]string, error) {
+	return isolatedWorkerDirArgsForAppData(configRoot, filepath.Join(home, ".gemini", "antigravity-cli"))
 }
 
 // PrepareLaunch enforces subscription-only credential checks, permission lane
@@ -245,10 +312,64 @@ func PrepareLaunch(
 		args = append([]string(nil), SubscriptionOnlyArgs...)
 	}
 
+	if profile.HostOnly {
+		if !cli || subOnly || !IsIsolatedWorkerBinary(binaryPath, qual) {
+			return nil, fmt.Errorf("host_only requires a qualified isolated worker")
+		}
+	}
+
 	out := &PreparedLaunch{}
+	var (
+		useIsolatedWorker = cli && !subOnly && IsIsolatedWorkerBinary(binaryPath, qual)
+		configRoot        string
+		effectiveAppData  string
+		userAppData       string
+	)
+	if home != "" && filepath.IsAbs(home) {
+		userAppData = filepath.Join(home, ".gemini", "antigravity-cli")
+		effectiveAppData = userAppData
+	}
+
+	if useIsolatedWorker {
+		resolvedHome := home
+		if resolvedHome == "" || !filepath.IsAbs(resolvedHome) {
+			resolvedHome, _ = os.UserHomeDir()
+		}
+		rawConfigRoot, err := os.MkdirTemp("", "gian-agy-config-")
+		if err != nil {
+			return nil, err
+		}
+		_ = os.Chmod(rawConfigRoot, 0o700)
+		configRoot, err = canonicalLaunchPath(rawConfigRoot)
+		if err != nil {
+			_ = os.RemoveAll(rawConfigRoot)
+			return nil, err
+		}
+		out.ConfigRoot = configRoot
+		if profile.HostOnly {
+			var srcAppData string
+			if resolvedHome != "" && filepath.IsAbs(resolvedHome) {
+				srcAppData = filepath.Join(resolvedHome, ".gemini", "antigravity-cli")
+			}
+			isolatedAppData, err := prepareHostOnlyAppData(configRoot, srcAppData)
+			if err != nil {
+				out.Cleanup()
+				return nil, err
+			}
+			out.IsolatedAppData = isolatedAppData
+			effectiveAppData = isolatedAppData
+		} else {
+			effectiveAppData = filepath.Join(resolvedHome, ".gemini", "antigravity-cli")
+			if envMap[envVarDisableUserMCP] != "1" {
+				materializeUserMCPConfig(resolvedHome, configRoot, profile.ExternalMCPNames)
+			}
+		}
+	}
+
 	hasLaunchOpts := profile.NeverAsk || len(profile.Settings) > 0
 	if hasLaunchOpts {
 		if !cli || subOnly {
+			out.Cleanup()
 			return nil, fmt.Errorf("this Antigravity runtime does not accept permission options")
 		}
 		if profile.NeverAsk {
@@ -256,51 +377,60 @@ func PrepareLaunch(
 		}
 		if len(profile.Settings) > 0 {
 			if laneRoot == "" || !filepath.IsAbs(laneRoot) || home == "" || !filepath.IsAbs(home) {
+				out.Cleanup()
 				return nil, fmt.Errorf("Antigravity permission options require an absolute laneRoot and HOME")
 			}
-			appData := filepath.Join(home, ".gemini", "antigravity-cli")
 			sum := sha256.Sum256([]byte(profile.Key()))
 			laneDir := filepath.Join(laneRoot, "lane-"+hex.EncodeToString(sum[:])[:16])
-			relDir, err := filepath.Rel(appData, laneDir)
-			if err != nil || relDir == "" || filepath.IsAbs(relDir) {
-				return nil, fmt.Errorf("lane directory cannot be reached from agy app data directory")
-			}
 			if err := os.MkdirAll(laneDir, 0o700); err != nil {
+				out.Cleanup()
 				return nil, err
+			}
+			canonAppData, err := canonicalLaunchPath(effectiveAppData)
+			if err != nil {
+				out.Cleanup()
+				return nil, err
+			}
+			canonLaneDir, err := canonicalLaunchPath(laneDir)
+			if err != nil {
+				out.Cleanup()
+				return nil, err
+			}
+			relDir, err := filepath.Rel(canonAppData, canonLaneDir)
+			if err != nil || relDir == "" || filepath.IsAbs(relDir) {
+				out.Cleanup()
+				return nil, fmt.Errorf("lane directory cannot be reached from agy app data directory")
 			}
 			pruneLaneLogs(filepath.Join(laneDir, "log"))
 
 			merged := map[string]any{}
-			if profile.HostOnly {
-				if !IsIsolatedWorkerBinary(binaryPath, qual) {
-					return nil, fmt.Errorf("host_only requires a qualified isolated worker")
-				}
-				if _, err := os.Lstat(filepath.Join(appData, "skills")); !os.IsNotExist(err) {
-					return nil, fmt.Errorf("host_only requires an empty Antigravity skills directory tree")
-				}
-			} else {
-				merged = readUserAgySettings(filepath.Join(appData, "settings.json"))
+			if !profile.HostOnly {
+				merged = readUserAgySettings(filepath.Join(userAppData, "settings.json"))
 			}
 			for k, v := range profile.Settings {
 				merged[k] = v
 			}
 			rawSettings, err := json.MarshalIndent(merged, "", "  ")
 			if err != nil {
+				out.Cleanup()
 				return nil, err
 			}
 			settingsPath := filepath.Join(laneDir, "settings.json")
 			tmp := fmt.Sprintf("%s.%d.tmp", settingsPath, os.Getpid())
 			if err := os.WriteFile(tmp, append(rawSettings, '\n'), 0o600); err != nil {
+				out.Cleanup()
 				return nil, err
 			}
 			if err := os.Rename(tmp, settingsPath); err != nil {
 				_ = os.Remove(tmp)
+				out.Cleanup()
 				return nil, err
 			}
 			// Fail closed if settings fingerprint acquisition fails (never allow unconditional cleanup).
 			fp, serr := statHelper(settingsPath)
 			if serr != nil {
 				_ = os.Remove(settingsPath)
+				out.Cleanup()
 				return nil, fmt.Errorf("stat materialized lane settings: %w", serr)
 			}
 			out.SettingsFP = fp
@@ -309,12 +439,14 @@ func PrepareLaunch(
 			out.SettingsPath = settingsPath
 			out.SnapshotLogs()
 
-			// Symlink cache back to user's agy cache if present.
-			ownCache := filepath.Join(laneDir, "cache")
-			userCache := filepath.Join(appData, "cache")
-			if _, err := os.Lstat(ownCache); os.IsNotExist(err) {
-				if info, serr := os.Stat(userCache); serr == nil && info.IsDir() {
-					_ = os.Symlink(userCache, ownCache)
+			// Symlink cache back to user's agy cache if present (never in host_only).
+			if !profile.HostOnly {
+				ownCache := filepath.Join(laneDir, "cache")
+				userCache := filepath.Join(userAppData, "cache")
+				if _, err := os.Lstat(ownCache); os.IsNotExist(err) {
+					if info, serr := os.Stat(userCache); serr == nil && info.IsDir() {
+						_ = os.Symlink(userCache, ownCache)
+					}
 				}
 			}
 
@@ -322,22 +454,9 @@ func PrepareLaunch(
 		}
 	}
 
-	if cli && !subOnly && IsIsolatedWorkerBinary(binaryPath, qual) {
-		if home == "" || !filepath.IsAbs(home) {
-			home, _ = os.UserHomeDir()
-		}
-		configRoot, err := os.MkdirTemp("", "gian-agy-config-")
+	if useIsolatedWorker {
+		workerArgs, err := isolatedWorkerDirArgsForAppData(configRoot, effectiveAppData)
 		if err != nil {
-			out.Cleanup()
-			return nil, err
-		}
-		_ = os.Chmod(configRoot, 0o700)
-		if !profile.HostOnly && envMap[envVarDisableUserMCP] != "1" {
-			materializeUserMCPConfig(home, configRoot, profile.ExternalMCPNames)
-		}
-		workerArgs, err := IsolatedWorkerDirArgs(configRoot, home)
-		if err != nil {
-			_ = os.RemoveAll(configRoot)
 			out.Cleanup()
 			return nil, err
 		}
@@ -352,7 +471,6 @@ func PrepareLaunch(
 			args = append(args, "--include-default-customizations=false")
 		}
 		args = append(args, workerArgs...)
-		out.ConfigRoot = configRoot
 	}
 
 	out.Args = args

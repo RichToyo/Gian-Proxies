@@ -205,6 +205,20 @@ async function waitForText(path: string): Promise<string> {
   }
 }
 
+async function waitForReport(path: string): Promise<CliReport> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      return await readReport(path);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      if (Date.now() - started > 2_000) throw new Error('timed out waiting for the fake CLI report');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
 test('production helper discovery is the user install, Homebrew, then /usr/local', () => {
   assert.deepEqual(antigravityCliHelperCandidates('/Users/owner'), [
     { path: '/Users/owner/.local/bin/agy', source: 'official-user' },
@@ -1137,8 +1151,8 @@ test('an injected timeout stays bounded and removes the private cwd', async () =
     }, { timeoutMs: 1_000, stopMs: 1_000 }));
     pending.catch(() => undefined);
     leader = Number(await waitForText(paths.pidPath));
-    queryCwd = (await readReport(paths.report)).cwd;
-    const report = await readReport(paths.report);
+    const report = await waitForReport(paths.report);
+    queryCwd = report.cwd;
     assert.equal(report.home, paths.home);
     assert.equal(report.geminiHome, gemini);
     assert.notEqual(queryCwd, paths.home);
@@ -1173,8 +1187,9 @@ test('stop removes the private cwd after the helper is reaped', { ...skipWindows
     const pending = catalog.list();
     pending.catch(() => undefined);
     leader = Number(await waitForText(paths.pidPath));
-    queryCwd = (await readReport(paths.report)).cwd;
-    assert.equal((await readReport(paths.report)).home, paths.home);
+    const report = await waitForReport(paths.report);
+    queryCwd = report.cwd;
+    assert.equal(report.home, paths.home);
     assert.notEqual(queryCwd, paths.home);
     assert.equal(processAlive(leader), true);
     await catalog.stop();

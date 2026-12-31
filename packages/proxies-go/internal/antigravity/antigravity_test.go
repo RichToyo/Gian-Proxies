@@ -73,17 +73,31 @@ func TestHelperProcess(t *testing.T) {
 		select {}
 	}
 
-	// R2-P0-2: Real agy 1.5.24+ writes a PID log under `<HOME>/.gemini/antigravity-cli/<--cli_dir_name>/log/agy-<pid>.log`.
+	// R2-P0-2: Real agy 1.5.24+ writes a PID log under `<effectiveAppData>/<--cli_dir_name>/log/agy-<pid>.log`,
+	// where effectiveAppData is `<--gemini-dir>/<--app-data-dir>` when provided or `<HOME>/.gemini/antigravity-cli`.
 	if os.Getenv("FAKE_AGY_IGNORE_CLI_DIR") != "1" {
+		var geminiDir, appDataDir, cliDirName string
 		for i := 0; i < len(cliArgs)-1; i++ {
-			if cliArgs[i] == "--cli_dir_name" {
-				home := os.Getenv("HOME")
-				if home != "" {
-					logDir := filepath.Join(home, ".gemini", "antigravity-cli", cliArgs[i+1], "log")
-					_ = os.MkdirAll(logDir, 0o700)
-					_ = os.WriteFile(filepath.Join(logDir, fmt.Sprintf("agy-%d.log", os.Getpid())), []byte("started\n"), 0o600)
-				}
-				break
+			switch cliArgs[i] {
+			case "--gemini-dir", "--gemini_dir":
+				geminiDir = cliArgs[i+1]
+			case "--app-data-dir", "--app_data_dir":
+				appDataDir = cliArgs[i+1]
+			case "--cli_dir_name":
+				cliDirName = cliArgs[i+1]
+			}
+		}
+		if cliDirName != "" {
+			var baseAppData string
+			if geminiDir != "" && appDataDir != "" {
+				baseAppData = filepath.Join(geminiDir, appDataDir)
+			} else if home := os.Getenv("HOME"); home != "" {
+				baseAppData = filepath.Join(home, ".gemini", "antigravity-cli")
+			}
+			if baseAppData != "" {
+				logDir := filepath.Join(baseAppData, cliDirName, "log")
+				_ = os.MkdirAll(logDir, 0o700)
+				_ = os.WriteFile(filepath.Join(logDir, fmt.Sprintf("agy-%d.log", os.Getpid())), []byte("started\n"), 0o600)
 			}
 		}
 	}

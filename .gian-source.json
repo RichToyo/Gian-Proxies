@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "9534ad9e034b6be6149ac564e65af06d31f03a5c",
+  "sourceCommit": "7124d4e10a61a25d9030e68e4b5e4a63e93bb7a6",
   "workingTree": false,
   "externalPackages": [
     {
@@ -661,7 +661,7 @@
     {
       "source": "packages/proxies-go/internal/antigravity/antigravity_test.go",
       "path": "packages/proxies-go/internal/antigravity/antigravity_test.go",
-      "sha256": "e5619833c21c98414dbab20c9e237f3fee3130e78047efb32303a66949489543"
+      "sha256": "d20ff2cceb541cb2314afb7746ae97d177c41756da966270c51cd2e74ec7db21"
     },
     {
       "source": "packages/proxies-go/internal/antigravity/catalog.go",
@@ -706,7 +706,7 @@
     {
       "source": "packages/proxies-go/internal/antigravity/launch.go",
       "path": "packages/proxies-go/internal/antigravity/launch.go",
-      "sha256": "ad59d55c4e0e6926fb7b9bd9538b4258dfe71d249777d507bcaf17778a5aa169"
+      "sha256": "3182213f22f54e5adab2d4e43b229afe41f842c9f64b77d85e7d2419c6bf0002"
     },
     {
       "source": "packages/proxies-go/internal/antigravity/lifecycle_test.go",
@@ -776,7 +776,7 @@
     {
       "source": "packages/proxies-go/internal/antigravity/tool_profile_test.go",
       "path": "packages/proxies-go/internal/antigravity/tool_profile_test.go",
-      "sha256": "8b9491e20a97da64f5a1da79cdb9d815ff29c82331409d2a7c3968dd852b6f0b"
+      "sha256": "1a298edc2fa5b165cc45a7426d47da8aba40257a902836b414b7bb6f12d48ef3"
     },
     {
       "source": "packages/proxies-go/internal/antigravity/wave3a_parity_test.go",
@@ -1901,7 +1901,7 @@
     {
       "source": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
-      "sha256": "f6e168856272c22f56c71a0b56f7ab2afeb16eda918db50cdeba2fd717e48210"
+      "sha256": "b9044dddb875da748750c14c8f152fd5bb41b16e2b9f57c6cd8ef19629fa71c9"
     },
     {
       "source": "packages/proxies/antigravity-proxy/test/runtime-cli-quota.test.ts",
@@ -5248,7 +5248,7 @@
     {
       "path": "packages/proxies-go/internal/antigravity/antigravity_test.go",
       "mode": 420,
-      "sha256": "e5619833c21c98414dbab20c9e237f3fee3130e78047efb32303a66949489543"
+      "sha256": "d20ff2cceb541cb2314afb7746ae97d177c41756da966270c51cd2e74ec7db21"
     },
     {
       "path": "packages/proxies-go/internal/antigravity/catalog_revision_test.go",
@@ -5293,7 +5293,7 @@
     {
       "path": "packages/proxies-go/internal/antigravity/launch.go",
       "mode": 420,
-      "sha256": "ad59d55c4e0e6926fb7b9bd9538b4258dfe71d249777d507bcaf17778a5aa169"
+      "sha256": "3182213f22f54e5adab2d4e43b229afe41f842c9f64b77d85e7d2419c6bf0002"
     },
     {
       "path": "packages/proxies-go/internal/antigravity/lifecycle_test.go",
@@ -5363,7 +5363,7 @@
     {
       "path": "packages/proxies-go/internal/antigravity/tool_profile_test.go",
       "mode": 420,
-      "sha256": "8b9491e20a97da64f5a1da79cdb9d815ff29c82331409d2a7c3968dd852b6f0b"
+      "sha256": "1a298edc2fa5b165cc45a7426d47da8aba40257a902836b414b7bb6f12d48ef3"
     },
     {
       "path": "packages/proxies-go/internal/antigravity/wave3a_parity_test.go",
@@ -6493,7 +6493,7 @@
     {
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-models.test.ts",
       "mode": 420,
-      "sha256": "f6e168856272c22f56c71a0b56f7ab2afeb16eda918db50cdeba2fd717e48210"
+      "sha256": "b9044dddb875da748750c14c8f152fd5bb41b16e2b9f57c6cd8ef19629fa71c9"
     },
     {
       "path": "packages/proxies/antigravity-proxy/test/runtime-cli-quota.test.ts",
