@@ -22,6 +22,7 @@ import (
 
 var (
 	helpChangelogRe = regexp.MustCompile(`(?m)^\s+changelog\s+`)
+	helpUsageRe     = regexp.MustCompile(`(?m)^\s+usage\s+`)
 	changelogVerRe  = regexp.MustCompile(`^(?:#{1,2}\s*)?v?(\d+)\.(\d+)\.(\d+)(?::|\s|$)`)
 	window5hRe      = regexp.MustCompile(`(?i)^(?:5h|5 hours)$`)
 	window7dRe      = regexp.MustCompile(`(?i)^(?:weekly|7d|7 days)$`)
@@ -116,9 +117,10 @@ type CLIQuotaReader struct {
 	env        []string
 	parentCtx  context.Context
 
-	mu       sync.Mutex
-	proven   *helperFingerprint
-	inflight *quotaFlight
+	mu             sync.Mutex
+	proven         *helperFingerprint
+	provenUsageCmd bool
+	inflight       *quotaFlight
 }
 
 // NewCLIQuotaReader constructs a quota reader bound to binaryPath.
@@ -154,6 +156,13 @@ func cliQuotaError(code string) proxysdk.QuotaReadResult {
 // Read performs the bounded 24s agy CLI quota check with default-HOME guard,
 // pre/post dev/ino helper fingerprint checks, and single-flight deduplication.
 func (q *CLIQuotaReader) Read(ctx context.Context) proxysdk.QuotaReadResult {
+	return q.ReadWithNonce(ctx, "")
+}
+
+// ReadWithNonce performs Read and binds a credential-safe AuthRevision to
+// identityNonce (using proxysdk.QuotaIdentity when a 64-char hex nonce is
+// provided, or a non-secret SHA-256 fingerprint otherwise).
+func (q *CLIQuotaReader) ReadWithNonce(ctx context.Context, identityNonce string) proxysdk.QuotaReadResult {
 	agentHome := q.getenv(proxysdk.AgentHomeEnv)
 	if agentHome == "" || !filepath.IsAbs(agentHome) {
 		return cliQuotaState("unsupported")
@@ -205,7 +214,11 @@ func (q *CLIQuotaReader) Read(ctx context.Context) proxysdk.QuotaReadResult {
 
 	select {
 	case <-flight.done:
-		return flight.result
+		res := flight.result
+		if res.Status == "ready" {
+			res.AuthRevision = q.computeAuthRevision(agentHome, identityNonce)
+		}
+		return res
 	case <-ctx.Done():
 		q.mu.Lock()
 		flight.waiters--
@@ -222,6 +235,55 @@ func (q *CLIQuotaReader) Read(ctx context.Context) proxysdk.QuotaReadResult {
 	case <-parent.Done():
 		return q.classifyErr(parent.Err(), "")
 	}
+}
+
+func (q *CLIQuotaReader) computeAuthRevision(agentHome, identityNonce string) *string {
+	canonHome, err := canonicalPath(agentHome)
+	if err != nil {
+		canonHome = filepath.Clean(agentHome)
+	}
+	home := q.getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		home = q.osUserHome
+	}
+	if home == "" {
+		home = defaultOSUserHome()
+	}
+	credDigest := antigravityCredentialDigest(home)
+	if identityNonce != "" {
+		if rev, err := proxysdk.QuotaIdentity([]any{"antigravity", canonHome, credDigest}, identityNonce); err == nil {
+			return &rev
+		}
+	}
+	sum := sha256.Sum256([]byte("antigravity\x00" + canonHome + "\x00" + credDigest))
+	rev := hex.EncodeToString(sum[:])
+	return &rev
+}
+
+// antigravityCredentialDigest hashes the local Antigravity OAuth token file
+// (one-way SHA-256, bounded read, symlink-refusing) so AuthRevision changes on
+// account switch/re-login without ever exposing credential bytes.
+func antigravityCredentialDigest(home string) string {
+	if home == "" || !filepath.IsAbs(home) {
+		return "none"
+	}
+	candidates := []string{
+		filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
+		filepath.Join(home, ".gemini", "antigravity", "antigravity-oauth-token"),
+	}
+	for _, p := range candidates {
+		info, err := os.Lstat(p)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 64*1024 {
+			continue
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		sum := sha256.Sum256(raw)
+		return "oauth:" + hex.EncodeToString(sum[:])
+	}
+	return "none"
 }
 
 func (q *CLIQuotaReader) readOnce(ctx context.Context) proxysdk.QuotaReadResult {
@@ -267,6 +329,7 @@ func (q *CLIQuotaReader) readOnce(ctx context.Context) proxysdk.QuotaReadResult 
 
 	q.mu.Lock()
 	alreadyProven := q.proven != nil && *q.proven == fp
+	hasUsageSubcmd := q.provenUsageCmd
 	q.mu.Unlock()
 
 	if !alreadyProven {
@@ -274,9 +337,11 @@ func (q *CLIQuotaReader) readOnce(ctx context.Context) proxysdk.QuotaReadResult 
 		if err != nil {
 			return q.classifyErr(err, helpRes.Stderr)
 		}
-		if !helpChangelogRe.MatchString(helpRes.Stdout + "\n" + helpRes.Stderr) {
+		helpText := helpRes.Stdout + "\n" + helpRes.Stderr
+		if !helpChangelogRe.MatchString(helpText) {
 			return cliQuotaState("unsupported")
 		}
+		hasUsageSubcmd = helpUsageRe.MatchString(helpText)
 
 		clRes, err := runChecked([]string{"changelog"}, 4*time.Second, 512*1024, fp)
 		if err != nil {
@@ -288,7 +353,52 @@ func (q *CLIQuotaReader) readOnce(ctx context.Context) proxysdk.QuotaReadResult 
 
 		q.mu.Lock()
 		q.proven = &fp
+		q.provenUsageCmd = hasUsageSubcmd
 		q.mu.Unlock()
+	}
+
+	// Prefer native `agy usage --json` when advertised in `--help`, falling back
+	// cleanly to `--output-format json --print /usage` if an older CLI rejects
+	// the subcommand or `--json` flag.
+	if hasUsageSubcmd {
+		jsonRes, err := runChecked([]string{"usage", "--json"}, 20*time.Second, 256*1024, fp)
+		if err != nil {
+			if err.Error() == "helper_changed" || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return q.classifyErr(err, jsonRes.Stderr)
+			}
+			var bErr *proxysdk.BoundedCommandError
+			if errors.As(err, &bErr) {
+				if authErrRe.MatchString(bErr.Stderr) || bErr.TimedOut {
+					return q.classifyErr(err, jsonRes.Stderr)
+				}
+			} else if authErrRe.MatchString(jsonRes.Stderr) {
+				return cliQuotaState("auth_required")
+			}
+			// Non-auth, non-timeout failure (e.g. unsupported --json flag): fall through to --print /usage.
+		} else {
+			if authErrRe.MatchString(jsonRes.Stderr) {
+				return cliQuotaState("auth_required")
+			}
+			windows, normErr := NormalizeCLIUsageJSON(jsonRes.Stdout)
+			if normErr == nil {
+				return proxysdk.QuotaReadResult{
+					Source:       "cli",
+					Status:       "ready",
+					AuthRevision: nil,
+					Error:        nil,
+					Windows:      windows,
+					Balances:     []proxysdk.QuotaBalance{},
+				}
+			}
+			if normErr.Error() == "unsupported" {
+				return cliQuotaState("unsupported")
+			}
+			// If stdout was valid JSON with a usage command payload, surface invalid_response
+			// rather than masking a malformed quota payload; only fall back on non-JSON output.
+			if isJSONObject(jsonRes.Stdout) {
+				return cliQuotaError("invalid_response")
+			}
+		}
 	}
 
 	usageArgs := []string{"--output-format", "json", "--print", "/usage", "--print-timeout", "20s", "--disable-slash-commands=false"}
@@ -322,6 +432,7 @@ func (q *CLIQuotaReader) classifyErr(err error, stderr string) proxysdk.QuotaRea
 	if err.Error() == "helper_changed" {
 		q.mu.Lock()
 		q.proven = nil
+		q.provenUsageCmd = false
 		q.mu.Unlock()
 		return cliQuotaError("unavailable")
 	}
@@ -361,6 +472,33 @@ func SupportsCLIQuota(changelog string) bool {
 	return major == 1 && (minor > 1 || (minor == 1 && patch >= 11))
 }
 
+func isJSONObject(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var m map[string]any
+	return json.Unmarshal([]byte(trimmed), &m) == nil && m != nil
+}
+
+// NormalizeCLIUsageJSON parses and strictly validates `agy usage --json` stdout.
+// It accepts both the standard agy CLI command envelope (command.name=="usage")
+// and a direct structured quota object ({"groups":[...]} or {"quota":{"groups":[...]}}).
+func NormalizeCLIUsageJSON(stdout string) ([]proxysdk.QuotaWindow, error) {
+	if windows, err := NormalizeCLIQuota(stdout); err == nil || err.Error() == "unsupported" {
+		return windows, err
+	}
+	var direct map[string]any
+	if err := json.Unmarshal([]byte(stdout), &direct); err != nil || direct == nil {
+		return nil, errors.New("invalid_response")
+	}
+	if _, hasCmd := direct["command"]; hasCmd {
+		// Standard command envelope already failed strict validation above.
+		return nil, errors.New("invalid_response")
+	}
+	return normalizeQuotaDataObject(direct)
+}
+
 // NormalizeCLIQuota parses and strictly validates `agy --output-format json --print /usage` stdout.
 func NormalizeCLIQuota(stdout string) ([]proxysdk.QuotaWindow, error) {
 	var raw struct {
@@ -386,8 +524,10 @@ func NormalizeCLIQuota(stdout string) ([]proxysdk.QuotaWindow, error) {
 			}
 		}
 	}
+	return normalizeQuotaDataObject(raw.Command.Data)
+}
 
-	data := raw.Command.Data
+func normalizeQuotaDataObject(data map[string]any) ([]proxysdk.QuotaWindow, error) {
 	if data == nil {
 		return nil, errors.New("invalid_response")
 	}

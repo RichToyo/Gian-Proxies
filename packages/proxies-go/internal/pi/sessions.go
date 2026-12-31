@@ -6,33 +6,48 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	sdk "github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
 type session struct {
-	mu         sync.Mutex
-	info       sdk.Session
-	client     *rpc
-	cwd        string
-	notify     *sdk.Notifier
-	active     *turn
-	head       string
-	boundaries map[string]boundary
-	replay     sdk.SessionReplayResult
-	initial    state
-	legacyEnd  bool
+	mu            sync.Mutex
+	info          sdk.Session
+	client        *rpc
+	clientIgnored *atomic.Bool
+	bin           string
+	launchArgs    []string
+	cwd           string
+	notify        *sdk.Notifier
+	active        *turn
+	head          string
+	boundaries    map[string]boundary
+	replay        sdk.SessionReplayResult
+	initial       state
+	hasModel      bool
+	legacyEnd     bool
+	contextWindow int64
+	mcpDir        string
+	mcpCleanup    sync.Once
+	closeCtx      context.Context
+	closeCancel   context.CancelFunc
+	statsWg       sync.WaitGroup
 }
 
 type boundary struct {
 	count int
 	last  string
 }
-type model struct{ Provider, ID, Name string }
+type model struct {
+	Provider, ID, Name string
+	ContextWindow      int64 `json:"contextWindow"`
+}
 type state struct {
 	SessionFile, SessionID, ThinkingLevel string
 	Model                                 model
@@ -82,26 +97,198 @@ func (s *session) snapshot() sdk.Session {
 	return s.info
 }
 
+func (s *session) cleanupMCP() {
+	s.mcpCleanup.Do(func() {
+		if s.mcpDir != "" {
+			_ = os.RemoveAll(s.mcpDir)
+		}
+	})
+}
+
+func modelConfirmed(m model) bool {
+	return strings.TrimSpace(m.Provider) != "" && strings.TrimSpace(m.ID) != ""
+}
+
+func (s *session) hasConfirmedModel() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hasModel
+}
+
+func (s *session) startClient() (*rpc, *atomic.Bool, error) {
+	ignored := &atomic.Bool{}
+	client, err := launchWithArgs(s.bin, s.cwd, slices.Clone(s.launchArgs), s.event, func() {
+		if ignored.Load() {
+			return
+		}
+		s.exited()
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, ignored, nil
+}
+
+// restartForLogin restarts the Pi RPC subprocess when a session was opened
+// without a confirmed model (e.g., while signed out). A long-lived Pi RPC
+// process retains its startup model/auth state and rejects set_model even
+// after the user signs in externally.
+func (s *session) restartForLogin(ctx context.Context) error {
+	s.mu.Lock()
+	if s.hasModel || s.info.State != "idle" || s.active != nil {
+		s.mu.Unlock()
+		return nil
+	}
+	oldClient := s.client
+	oldIgnored := s.clientIgnored
+	prevInitial := s.initial
+	s.mu.Unlock()
+
+	if oldClient == nil || oldClient.exited() {
+		return sdk.ErrSessionStale("Pi RPC exited.")
+	}
+
+	if oldIgnored != nil {
+		oldIgnored.Store(true)
+	}
+	_ = oldClient.close()
+
+	newClient, newIgnored, err := s.startClient()
+	if err != nil {
+		s.mu.Lock()
+		if s.info.State != "closed" {
+			s.info.State = "error"
+		}
+		s.mu.Unlock()
+		s.cleanupMCP()
+		return err
+	}
+
+	cleanupNew := true
+	defer func() {
+		if cleanupNew {
+			newIgnored.Store(true)
+			_ = newClient.close()
+			s.mu.Lock()
+			if s.info.State != "closed" {
+				s.info.State = "error"
+			}
+			s.mu.Unlock()
+			s.cleanupMCP()
+		}
+	}()
+
+	reattached := false
+	if filepath.IsAbs(prevInitial.SessionFile) {
+		if info, statErr := os.Lstat(prevInitial.SessionFile); statErr == nil && info.Mode().IsRegular() {
+			var data struct{ Cancelled bool }
+			if err := newClient.call(ctx, "switch_session", object{"sessionPath": prevInitial.SessionFile}, &data); err != nil {
+				return err
+			}
+			if data.Cancelled {
+				return sdk.ErrCancelled("Pi cancelled switch_session.")
+			}
+			reattached = true
+		}
+	}
+	if !reattached {
+		var data struct{ Cancelled bool }
+		if err := newClient.call(ctx, "new_session", object{}, &data); err != nil {
+			return err
+		}
+		if data.Cancelled {
+			return sdk.ErrCancelled("Pi cancelled new_session.")
+		}
+	}
+
+	var current state
+	if err := newClient.call(ctx, "get_state", nil, &current); err != nil {
+		return err
+	}
+	cat, catErr := readCatalog(ctx, newClient, current)
+
+	var updatedNative *sdk.NativeSessionID
+	var scope sdk.SessionScope
+	s.mu.Lock()
+	if s.info.State != "idle" {
+		s.mu.Unlock()
+		return sdk.ErrRuntimeUnavailable("Pi exited during restart.", true)
+	}
+	s.client = newClient
+	s.clientIgnored = newIgnored
+	s.initial = current
+	s.hasModel = modelConfirmed(current.Model)
+	if current.Model.ContextWindow > 0 {
+		s.contextWindow = current.Model.ContextWindow
+	}
+	if id := s.native(current); id != nil {
+		if s.info.NativeSession == nil || s.info.NativeSession.ID != id.ID {
+			s.info.NativeSession = id
+			updatedNative = id
+			scope = sdk.SessionScope{SessionID: s.info.ID, StreamID: s.info.StreamID}
+		}
+	}
+	if catErr == nil && len(cat.ConfigOptions) > 0 {
+		s.info.TurnConfigOptions = cat.ConfigOptions
+		s.info.TurnConfigRevision = cat.CatalogRevision
+	}
+	s.mu.Unlock()
+
+	cleanupNew = false
+	if updatedNative != nil {
+		s.notify.SessionUpdated(scope, sdk.SessionUpdatedData{NativeSession: updatedNative})
+	}
+	return nil
+}
+
 func (s *session) close() error {
 	s.mu.Lock()
 	if s.active != nil {
 		s.finish("cancelled", "")
 	}
 	s.info.State = "closed"
+	cancel := s.closeCancel
+	client := s.client
 	s.mu.Unlock()
-	return s.client.close()
+	if cancel != nil {
+		cancel()
+	}
+	var err error
+	if client != nil {
+		err = client.close()
+	}
+	s.statsWg.Wait()
+	s.cleanupMCP()
+	return err
+}
+
+func (s *session) rename(ctx context.Context, name string) (any, error) {
+	clean := sanitizeSessionName(name)
+	if clean == "" {
+		return nil, invalid()
+	}
+	if err := s.client.call(ctx, "set_session_name", object{"name": clean}, nil); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.info.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	s.mu.Unlock()
+	return sdk.OKResult{OK: true}, nil
 }
 
 func (s *session) exited() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.info.State == "closed" {
+		s.mu.Unlock()
+		s.cleanupMCP()
 		return
 	}
 	if s.active != nil {
 		s.finish("", "Pi RPC exited during the turn.")
 	}
 	s.info.State = "error"
+	s.mu.Unlock()
+	s.cleanupMCP()
 }
 
 func (s *session) change(ctx context.Context, command string, fields object) error {
@@ -120,6 +307,8 @@ type openParams struct {
 	branch, entry           string
 	config                  sdk.ConfigMap
 	replay                  bool
+	toolProfile             sdk.ToolProfile
+	hostServices            []sdk.HostServiceDescriptor
 }
 
 func (p *Proxy) open(ctx context.Context, params openParams) (*session, error) {
@@ -131,19 +320,37 @@ func (p *Proxy) open(ctx context.Context, params openParams) (*session, error) {
 	if !filepath.IsAbs(cwd) || native != "" && parent != "" {
 		return nil, invalid()
 	}
+	if err := validatePiHostServices(params.hostServices); err != nil {
+		return nil, err
+	}
 	cwd, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
 		return nil, invalid()
 	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	s := &session{
-		legacyEnd: p.legacyEnd,
-		info:      sdk.Session{ID: id, StreamID: sdk.NewUUID(), State: "idle", SessionConfig: sdk.ConfigMap{}, CreatedAt: now, UpdatedAt: now},
-		cwd:       cwd, notify: p.notify, boundaries: map[string]boundary{},
-		replay: sdk.SessionReplayResult{ReplayStreamID: sdk.NewUUID(), Events: []sdk.ReplayEvent{}},
-	}
-	s.client, err = launch(p.bin, cwd, s.event, s.exited)
+	mcpDir, mcpExtPath, err := writePiMCPExtension(params.hostServices)
 	if err != nil {
+		return nil, err
+	}
+	closeCtx, closeCancel := context.WithCancel(context.Background())
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	launchArgs := buildPiLaunchArgs(params.toolProfile, params.hostServices, mcpExtPath)
+	s := &session{
+		legacyEnd:   p.legacyEnd,
+		info:        sdk.Session{ToolProfile: params.toolProfile, ID: id, StreamID: sdk.NewUUID(), State: "idle", SessionConfig: sdk.ConfigMap{}, CreatedAt: now, UpdatedAt: now},
+		bin:         p.bin,
+		launchArgs:  launchArgs,
+		cwd:         cwd,
+		notify:      p.notify,
+		boundaries:  map[string]boundary{},
+		replay:      sdk.SessionReplayResult{ReplayStreamID: sdk.NewUUID(), Events: []sdk.ReplayEvent{}},
+		mcpDir:      mcpDir,
+		closeCtx:    closeCtx,
+		closeCancel: closeCancel,
+	}
+	s.client, s.clientIgnored, err = s.startClient()
+	if err != nil {
+		closeCancel()
+		s.cleanupMCP()
 		return nil, err
 	}
 	defer func() {
@@ -189,7 +396,7 @@ func (p *Proxy) open(ctx context.Context, params openParams) (*session, error) {
 			return nil, err
 		}
 	}
-	if err := configure(ctx, s.client, params.config); err != nil {
+	if _, err := configure(ctx, s.client, params.config); err != nil {
 		return nil, err
 	}
 	var current state
@@ -199,26 +406,25 @@ func (p *Proxy) open(ctx context.Context, params openParams) (*session, error) {
 	if branch != "" && (current.SessionFile == source.Path || current.SessionID == source.ID) {
 		return nil, sdk.ErrForkBoundaryUnavailable("Pi did not create an independent session.")
 	}
+	var initialStats piSessionStats
+	var hasInitialStats bool
 	if native != "" {
 		// Read history through Pi only. Do not duplicate a persisted Host log.
 		var history struct{ Messages []historyMessage }
-		var stats struct {
-			SessionID     string
-			TotalMessages int
-		}
 		if params.replay || branch != "" {
 			if err := s.client.call(ctx, "get_messages", nil, &history); err != nil {
 				return nil, err
 			}
 			s.captureHistory(history.Messages)
 		}
-		if err := s.client.call(ctx, "get_session_stats", nil, &stats); err != nil {
+		if err := s.client.call(ctx, "get_session_stats", nil, &initialStats); err != nil {
 			return nil, err
 		}
-		if stats.SessionID != "" && stats.SessionID != current.SessionID {
+		hasInitialStats = true
+		if initialStats.SessionID != "" && initialStats.SessionID != current.SessionID {
 			return nil, sdk.ErrSessionStale("Pi history belongs to a different session.")
 		}
-		if branch != "" && (len(history.Messages) == 0 || stats.TotalMessages == 0) {
+		if branch != "" && (len(history.Messages) == 0 || initialStats.TotalMessages == 0) {
 			return nil, sdk.ErrForkBoundaryUnavailable("Pi fork has no history.")
 		}
 	}
@@ -227,25 +433,44 @@ func (p *Proxy) open(ctx context.Context, params openParams) (*session, error) {
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.info.State != "idle" {
+		s.mu.Unlock()
 		return nil, sdk.ErrRuntimeUnavailable("Pi exited during startup.", true)
 	}
 	s.initial = current
+	s.hasModel = modelConfirmed(current.Model)
+	if current.Model.ContextWindow > 0 {
+		s.contextWindow = current.Model.ContextWindow
+	}
 	s.info.NativeSession = s.native(current)
 	if native != "" && s.info.NativeSession == nil {
+		s.mu.Unlock()
 		return nil, sdk.ErrSessionError("Pi did not persist the session file.")
 	}
 	if len(cat.ConfigOptions) > 0 {
 		s.info.TurnConfigOptions = cat.ConfigOptions
 		s.info.TurnConfigRevision = cat.CatalogRevision
 	}
+	scope := sdk.SessionScope{SessionID: s.info.ID, StreamID: s.info.StreamID}
 	p.sessions[id] = s
+	s.mu.Unlock()
+	if hasInitialStats {
+		if usageData, ok := buildPiSessionStatsUsage(initialStats); ok {
+			s.notify.SessionUsageUpdated(scope, usageData)
+		}
+	}
 	return s, nil
 }
 
 func (p *Proxy) create(ctx context.Context, args sdk.SessionCreateParams, parent string) (any, error) {
-	params := openParams{id: args.SessionID, cwd: args.Workspace.CWD, parent: parent, config: args.Config}
+	params := openParams{
+		id:           args.SessionID,
+		cwd:          args.Workspace.CWD,
+		parent:       parent,
+		config:       args.Config,
+		toolProfile:  args.ToolProfile,
+		hostServices: args.HostServices,
+	}
 	if args.NativeSession != nil {
 		params.replay = args.NativeSession.History == "replay"
 		params.native = args.NativeSession.ID
@@ -317,7 +542,14 @@ func (p *Proxy) fork(ctx context.Context, args sdk.SessionForkParams) (any, erro
 	if head == "" || info.NativeSession == nil {
 		return nil, sdk.ErrForkBoundaryUnavailable("No live Pi turn to fork.")
 	}
-	child, err := p.open(ctx, openParams{id: args.SessionID, cwd: src.cwd, native: info.NativeSession.ID, branch: command, entry: entry})
+	child, err := p.open(ctx, openParams{
+		id:           args.SessionID,
+		cwd:          src.cwd,
+		native:       info.NativeSession.ID,
+		branch:       command,
+		entry:        entry,
+		hostServices: args.HostServices,
+	})
 	if err != nil {
 		return nil, err
 	}

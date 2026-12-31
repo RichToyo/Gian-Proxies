@@ -51,6 +51,11 @@ type agentActivityMeta struct {
 	agentType string
 }
 
+type claudePendingEdit struct {
+	toolName string
+	input    map[string]any
+}
+
 type claudeDeferredPerm struct {
 	scope proxysdk.TurnScope
 	intID string
@@ -68,6 +73,7 @@ type activeTurn struct {
 	contentJSONLen         map[string]int    // active contentId -> JSON-encoded string bytes
 	contentSeg             map[string]int    // base itemID -> current segment ordinal (0=base, 1=:2, ...)
 	toolOpen               map[string]string // callId -> toolName
+	toolEdits              map[string]claudePendingEdit
 	agentOpen              map[string]agentActivityMeta
 	interactions           map[string]*pendingInteraction
 	conversationDeltaSteps map[string]bool
@@ -366,6 +372,8 @@ func (p *Proxy) handleInitialize(raw json.RawMessage) (proxysdk.InitializeResult
 		proxysdk.CapInteraction:              1,
 		proxysdk.CapTurnSteer:                1,
 		proxysdk.CapEventReasoning:           1,
+		proxysdk.CapEventPlan:                1,
+		proxysdk.CapEventDiff:                1,
 		proxysdk.CapEventUsage:               1,
 	}
 	if ver == proxysdk.ProtocolV22 || ver == proxysdk.ProtocolV23 {
@@ -1149,40 +1157,11 @@ func (p *Proxy) handleSessionReplay(raw json.RawMessage) (proxysdk.SessionReplay
 }
 
 func buildPromptFromInput(items []proxysdk.InputItem, cwd string) (string, error) {
-	if len(items) == 0 {
-		return "", &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "input must be a non-empty array."}
+	built, err := buildClaudePrompt(items, cwd)
+	if err != nil {
+		return "", err
 	}
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		switch item.Type {
-		case "text":
-			if strings.TrimSpace(item.Text) == "" {
-				return "", &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "text input items require non-empty text."}
-			}
-			parts = append(parts, item.Text)
-		case "localImage":
-			if strings.TrimSpace(item.Path) == "" {
-				return "", &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "localImage items require a path."}
-			}
-			abs := item.Path
-			if !filepath.IsAbs(abs) {
-				abs = filepath.Join(cwd, abs)
-			}
-			parts = append(parts, fmt.Sprintf("[Attached image: %s]", abs))
-		case "localFile":
-			if strings.TrimSpace(item.Path) == "" {
-				return "", &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "localFile items require a path."}
-			}
-			abs := item.Path
-			if !filepath.IsAbs(abs) {
-				abs = filepath.Join(cwd, abs)
-			}
-			parts = append(parts, fmt.Sprintf("[Attached file: %s]", abs))
-		default:
-			return "", &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: fmt.Sprintf("Unsupported input item type %q.", item.Type)}
-		}
-	}
-	return strings.Join(parts, "\n\n"), nil
+	return built.TextSummary, nil
 }
 
 func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxysdk.AcceptedTurnResult, error) {
@@ -1194,10 +1173,11 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 	if err != nil {
 		return proxysdk.AcceptedTurnResult{}, err
 	}
-	promptText, err := buildPromptFromInput(params.Input, s.cwd)
+	builtPrompt, err := buildClaudePrompt(params.Input, s.cwd)
 	if err != nil {
 		return proxysdk.AcceptedTurnResult{}, err
 	}
+	promptText := builtPrompt.TextSummary
 
 	// Validate turn config against current catalog (including enabledWhen).
 	caps := p.ensureCapabilities(ctx)
@@ -1350,6 +1330,7 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		contentOpen:     make(map[string]string),
 		contentText:     make(map[string]string),
 		toolOpen:        make(map[string]string),
+		toolEdits:       make(map[string]claudePendingEdit),
 		agentOpen:       make(map[string]agentActivityMeta),
 		interactions:    make(map[string]*pendingInteraction),
 		publishingStart: true,
@@ -1371,6 +1352,7 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		watcher.Pause()
 	}
 
+	proc.SetForwardSubagentText(caps.SupportsForwardSubagentText)
 	if err := proc.EnsureRunning(ctx, nativeID, resume, cliModel, permMode, effort, extraDirs, mcpServers, dn); err != nil {
 		p.mu.Lock()
 		turn.publishingStart = false
@@ -1494,7 +1476,7 @@ func (p *Proxy) handleTurnStart(ctx context.Context, raw json.RawMessage) (proxy
 		}
 	}
 
-	if err := proc.SendPrompt(promptText); err != nil {
+	if err := proc.SendPromptContent(builtPrompt.WireContent); err != nil {
 		p.finishTurnFailed(s, turn, err.Error(), true)
 		return proxysdk.AcceptedTurnResult{}, err
 	}
@@ -1513,7 +1495,7 @@ func (p *Proxy) handleTurnSteer(raw json.RawMessage) (proxysdk.AcceptedTurnResul
 	if err != nil {
 		return proxysdk.AcceptedTurnResult{}, err
 	}
-	text, err := buildPromptFromInput(params.Input, s.cwd)
+	builtSteer, err := buildClaudePrompt(params.Input, s.cwd)
 	if err != nil {
 		return proxysdk.AcceptedTurnResult{}, err
 	}
@@ -1526,7 +1508,7 @@ func (p *Proxy) handleTurnSteer(raw json.RawMessage) (proxysdk.AcceptedTurnResul
 	if !active {
 		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrTurnNotFound("No active turn to steer.")
 	}
-	if err := proc.Steer(text); err != nil {
+	if err := proc.SteerContent(builtSteer.WireContent); err != nil {
 		return proxysdk.AcceptedTurnResult{}, err
 	}
 	return proxysdk.AcceptedTurnResult{Accepted: true, TurnID: params.TurnID}, nil
@@ -1702,8 +1684,10 @@ func (p *Proxy) handleInteractionRespond(raw json.RawMessage) (proxysdk.Interact
 	}
 
 	behavior := "deny"
-	if params.ActionID == "allow_once" || params.ActionID == "approve" || params.ActionID == "submit" {
+	allowSession := false
+	if params.ActionID == "allow_once" || params.ActionID == "allow_session" || params.ActionID == "approve" || params.ActionID == "submit" {
 		behavior = "allow"
+		allowSession = params.ActionID == "allow_session"
 	}
 	answers := flattenInteractionValues(params.Values, inputKeyMap, choiceValMap)
 	resolvedData := proxysdk.InteractionResolvedData{
@@ -1739,7 +1723,7 @@ func (p *Proxy) handleInteractionRespond(raw json.RawMessage) (proxysdk.Interact
 	p.orderedSink.WaitPublished(s.streamID)
 	p.releaseClaudePublishFence(s, turn)
 	if proc != nil {
-		_ = proc.RespondPermission(reqID, behavior, answers, "The user declined this action.")
+		_ = proc.RespondPermissionWithScope(reqID, behavior, allowSession, answers, "The user declined this action.")
 	}
 	return proxysdk.InteractionRespondResult{Accepted: true, InteractionID: params.InteractionID, ResponseID: params.ResponseID}, nil
 }
@@ -2207,8 +2191,14 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 		OnToolUse: func(callID, toolName string, input map[string]any) {
 			p.onToolUse(s, callID, toolName, input)
 		},
+		OnToolProgress: func(update ToolProgressUpdate) {
+			p.onToolProgress(s, update)
+		},
 		OnToolResult: func(callID string, output any, isError bool) {
-			p.onToolResult(s, callID, output, isError)
+			p.onToolResultWithMeta(s, callID, output, isError, nil)
+		},
+		OnToolResultMeta: func(callID string, output any, isError bool, toolUseResult any) {
+			p.onToolResultWithMeta(s, callID, output, isError, toolUseResult)
 		},
 		OnAgentTask: func(update AgentTaskUpdate) {
 			p.onAgentTask(s, update)
@@ -2223,7 +2213,10 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 			p.onAutoCircuitBreaker(s, trigger, consecutive, total)
 		},
 		OnPermissionRequest: func(reqID, toolName, description string, input map[string]any) {
-			p.onPermissionRequest(s, reqID, toolName, description, input)
+			p.onPermissionRequestWithMeta(s, reqID, toolName, description, input, nil, false)
+		},
+		OnPermissionRequestMeta: func(reqID, toolName, description string, input map[string]any, suggestions []any, managedRulesOnly bool) {
+			p.onPermissionRequestWithMeta(s, reqID, toolName, description, input, suggestions, managedRulesOnly)
 		},
 		OnPermissionCancelled: func(reqID string) {
 			p.onPermissionCancelled(s, reqID)
@@ -2290,10 +2283,15 @@ func (p *Proxy) onAgentTask(s *claudeSession, update AgentTaskUpdate) {
 		state = "interrupted"
 		actStatus = "cancelled"
 	}
-	title := update.Description
-	if title == "" {
+	safeDesc := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.Description), eventorder.MaxWireLabelBytes)
+	title := safeDesc
+	if strings.TrimSpace(title) == "" {
 		title = "Agent"
 	}
+	safeAgentType := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.AgentType), eventorder.MaxWireLabelBytes)
+	safeSummary := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.Summary), eventorder.MaxWireDescBytes)
+	safeText := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.Text), eventorder.MaxWireDescBytes)
+	safeLastTool := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.LastToolName), eventorder.MaxWireLabelBytes)
 	p.mu.Lock()
 	turn := s.activeTurn
 	if turn == nil || turn.finished {
@@ -2303,8 +2301,16 @@ func (p *Proxy) onAgentTask(s *claudeSession, update AgentTaskUpdate) {
 	if turn.agentOpen == nil {
 		turn.agentOpen = make(map[string]agentActivityMeta)
 	}
+	if prev, ok := turn.agentOpen[update.TaskID]; ok {
+		if title == "Agent" && prev.title != "" {
+			title = prev.title
+		}
+		if safeAgentType == "" && prev.agentType != "" {
+			safeAgentType = prev.agentType
+		}
+	}
 	if state == "running" {
-		turn.agentOpen[update.TaskID] = agentActivityMeta{title: title, agentType: update.AgentType}
+		turn.agentOpen[update.TaskID] = agentActivityMeta{title: title, agentType: safeAgentType}
 	} else {
 		delete(turn.agentOpen, update.TaskID)
 	}
@@ -2315,20 +2321,37 @@ func (p *Proxy) onAgentTask(s *claudeSession, update AgentTaskUpdate) {
 		"agentId": update.TaskID,
 		"state":   state,
 	}
-	if update.AgentType != "" {
-		data["displayName"] = update.AgentType
+	if safeAgentType != "" {
+		data["displayName"] = safeAgentType
 	}
-	if update.Summary != "" {
-		data["output"] = update.Summary
+	output := safeSummary
+	if output == "" {
+		output = safeText
+	}
+	if output != "" {
+		data["output"] = output
+	}
+	if safeLastTool != "" {
+		data["lastToolName"] = safeLastTool
+	}
+	if len(update.Usage) > 0 {
+		data["usage"] = proxysdk.RedactToolValue(update.Usage)
+	}
+	actSummary := safeSummary
+	if actSummary == "" && safeLastTool != "" {
+		actSummary = "Running " + safeLastTool
+	} else if actSummary == "" && safeText != "" {
+		actSummary = safeText
 	}
 	p.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
 		ActivityID: update.TaskID,
 		Kind:       "agent",
 		Title:      title,
 		Status:     actStatus,
+		Summary:    actSummary,
 		Presentation: proxysdk.ActivityPresentation{
 			Type: "agent",
-			Data: data,
+			Data: proxysdk.BoundPresentationData("agent", data, proxysdk.MaxActivityJSONBytes),
 		},
 	})
 }
@@ -2518,6 +2541,13 @@ func (p *Proxy) onToolUse(s *claudeSession, callID, toolName string, input map[s
 		return
 	}
 	turn.toolOpen[wireCallID] = safeTool
+	if isClaudeFileEditTool(toolName) {
+		if turn.toolEdits == nil {
+			turn.toolEdits = make(map[string]claudePendingEdit)
+		}
+		turn.toolEdits[wireCallID] = claudePendingEdit{toolName: toolName, input: input}
+	}
+	nativeSessionID := s.nativeSessionID
 	scope := proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
 	p.mu.Unlock()
 
@@ -2531,9 +2561,81 @@ func (p *Proxy) onToolUse(s *claudeSession, callID, toolName string, input map[s
 			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": safeTool, "input": safeInput}, proxysdk.MaxActivityJSONBytes),
 		},
 	})
+	if planData, ok := extractClaudePlanUpdate(nativeSessionID, toolName, input); ok {
+		p.notifier.PlanUpdated(scope, planData)
+	}
+}
+
+func (p *Proxy) onToolProgress(s *claudeSession, update ToolProgressUpdate) {
+	if update.ToolUseID == "" {
+		return
+	}
+	wireCallID := eventorder.EncodeDisjointWireID("cc-tc", update.ToolUseID)
+	safeTool := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.ToolName), eventorder.MaxWireLabelBytes)
+	safeDesc := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.Description), eventorder.MaxWireDescBytes)
+	safeText := eventorder.BoundWireStringJSON(proxysdk.RedactToolText(update.Text), eventorder.MaxWireDescBytes)
+
+	p.mu.Lock()
+	turn := s.activeTurn
+	if turn == nil || turn.finished {
+		p.mu.Unlock()
+		return
+	}
+	existingName, tracked := turn.toolOpen[wireCallID]
+	// Ignore empty no-op heartbeats for untracked tool IDs so subagent or
+	// placeholder heartbeats never create orphaned unnamed tool rows.
+	if !tracked && safeTool == "" && safeDesc == "" && safeText == "" && !update.HasElapsed {
+		p.mu.Unlock()
+		return
+	}
+	title := existingName
+	if title == "" {
+		title = safeTool
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "Tool"
+	}
+	if !tracked {
+		turn.toolOpen[wireCallID] = title
+	}
+	scope := proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
+	p.mu.Unlock()
+
+	summary := safeText
+	if summary == "" {
+		summary = safeDesc
+	}
+	if summary == "" && update.HasElapsed {
+		summary = fmt.Sprintf("Running (%ds)", update.ElapsedTimeSeconds)
+	}
+	data := map[string]any{"name": title}
+	if summary != "" {
+		data["progress"] = summary
+	}
+	if update.HasElapsed {
+		data["elapsedSeconds"] = update.ElapsedTimeSeconds
+	}
+	if update.Heartbeat {
+		data["heartbeat"] = true
+	}
+	p.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
+		ActivityID: wireCallID,
+		Kind:       "tool",
+		Title:      title,
+		Status:     "running",
+		Summary:    summary,
+		Presentation: proxysdk.ActivityPresentation{
+			Type: "tool",
+			Data: proxysdk.BoundPresentationData("tool", data, proxysdk.MaxActivityJSONBytes),
+		},
+	})
 }
 
 func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isError bool) {
+	p.onToolResultWithMeta(s, callID, output, isError, nil)
+}
+
+func (p *Proxy) onToolResultWithMeta(s *claudeSession, callID string, output any, isError bool, toolUseResult any) {
 	wireCallID := eventorder.EncodeDisjointWireID("cc-tc", callID)
 	p.mu.Lock()
 	turn := s.activeTurn
@@ -2543,6 +2645,8 @@ func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isErro
 	}
 	toolName, tracked := turn.toolOpen[wireCallID]
 	delete(turn.toolOpen, wireCallID)
+	pendingEdit, hasEdit := turn.toolEdits[wireCallID]
+	delete(turn.toolEdits, wireCallID)
 	scope := proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
 	p.mu.Unlock()
 	if !tracked {
@@ -2563,9 +2667,19 @@ func (p *Proxy) onToolResult(s *claudeSession, callID string, output any, isErro
 			Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": toolName, "output": safeOutput}, proxysdk.MaxActivityJSONBytes),
 		},
 	})
+	if !isError && hasEdit {
+		if diffData, ok := buildClaudeDiffUpdate(callID, pendingEdit.toolName, pendingEdit.input, toolUseResult); ok {
+			p.notifier.DiffUpdated(scope, diffData)
+		}
+	}
 }
 
 func (p *Proxy) onPermissionRequest(s *claudeSession, reqID, toolName, description string, input map[string]any) {
+	p.onPermissionRequestWithMeta(s, reqID, toolName, description, input, nil, false)
+}
+
+func (p *Proxy) onPermissionRequestWithMeta(s *claudeSession, reqID, toolName, description string, input map[string]any, suggestions []any, managedRulesOnly bool) {
+	_ = suggestions
 	// R13-P1-2 & R13-P1-3: Use disjoint tagged wire ID for interactionId.
 	interactionID := eventorder.EncodeDisjointWireID("cc-int", reqID)
 
@@ -2585,9 +2699,15 @@ func (p *Proxy) onPermissionRequest(s *claudeSession, reqID, toolName, descripti
 			{ID: "allow_once", Label: "Submit", Style: "primary"},
 			{ID: "reject_once", Label: "Cancel", Style: "danger"},
 		}
+	} else if managedRulesOnly {
+		actions = []proxysdk.InteractionAction{
+			{ID: "allow_once", Label: "Allow once", Style: "primary"},
+			{ID: "reject_once", Label: "Reject", Style: "danger"},
+		}
 	} else {
 		actions = []proxysdk.InteractionAction{
 			{ID: "allow_once", Label: "Allow once", Style: "primary"},
+			{ID: "allow_session", Label: "Allow for this session", Style: "secondary"},
 			{ID: "reject_once", Label: "Reject", Style: "danger"},
 		}
 	}
@@ -3380,7 +3500,7 @@ func extraDirectories(cwd string, roots []string, items []proxysdk.InputItem) []
 		add(r)
 	}
 	for _, item := range items {
-		if item.Type != "localFile" || strings.TrimSpace(item.Path) == "" {
+		if (item.Type != "localFile" && item.Type != "localImage") || strings.TrimSpace(item.Path) == "" {
 			continue
 		}
 		abs := item.Path

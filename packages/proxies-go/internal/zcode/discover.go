@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -144,31 +145,7 @@ func Probe(ctx context.Context, path string, getenv func(string) string) (proxys
 	readiness := RuntimeLayoutIssue(path, version)
 	sourceMatches := readiness == nil
 	if sourceMatches {
-		skipOfficialLogin := strings.TrimSpace(getenv("ZCODE_SKIP_OFFICIAL_LOGIN")) == "1"
-		hasOpenAIKey := strings.TrimSpace(getenv("OPENAI_API_KEY")) != ""
-		configPaths := []string{
-			filepath.Join(configHome, "v2", "provider_config.json"),
-			filepath.Join(configHome, "cli", "config.json"),
-		}
-		if explicit := strings.TrimSpace(getenv("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE")); explicit != "" {
-			configPaths = append(configPaths, explicit)
-		}
-		if dataBaseDir := strings.TrimSpace(getenv("ZCODE_DATA_BASE_DIR")); dataBaseDir != "" {
-			configPaths = append(configPaths,
-				filepath.Join(dataBaseDir, ".zcode", "v2", "provider_config.json"),
-				filepath.Join(dataBaseDir, ".zcode", "cli", "config.json"),
-			)
-		}
-		configured := skipOfficialLogin || hasOpenAIKey
-		if !configured {
-			for _, cp := range configPaths {
-				if info, err := os.Stat(cp); err == nil && info.Mode().IsRegular() {
-					configured = true
-					break
-				}
-			}
-		}
-		if !configured {
+		if !IsSignedInOrConfigured(configHome, getenv) {
 			issue := CLIConfigReadinessIssue
 			readiness = &issue
 		}
@@ -249,6 +226,180 @@ func checkCertifiedProvenance(runtimeRoot, version string) bool {
 		integration.UpstreamEntrypointSHA256 == CertifiedSource.ProtocolEntrypointSHA256 &&
 		sha64Re.MatchString(integration.IntegratedEntrypointSHA256) &&
 		sha64Re.MatchString(integration.CatalogProjectionSHA256)
+}
+
+const maxProbeConfigBytes = 4 * 1024 * 1024
+
+// IsSignedInOrConfigured reports whether the ZCode home has an active sign-in
+// credential or an active custom/API-key provider configuration. It never
+// accesses OS keychains, performs network I/O, or exposes credential values.
+// Unlike a bare file-existence check, leftover post-logout config files (such
+// as v2/provider_config.json with empty providerRules and no active tokens in
+// v2/credentials.json) accurately report signed-out (false).
+func IsSignedInOrConfigured(configHome string, getenv func(string) string) bool {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if strings.TrimSpace(getenv("ZCODE_SKIP_OFFICIAL_LOGIN")) == "1" {
+		return true
+	}
+	if strings.TrimSpace(getenv("OPENAI_API_KEY")) != "" {
+		return true
+	}
+	if explicit := strings.TrimSpace(getenv("ZCODE_PERSONAL_PROVIDER_CONFIG_FILE")); explicit != "" {
+		if hasActiveProviderConfigFile(explicit) {
+			return true
+		}
+	}
+
+	zcodeDirs := []string{configHome}
+	if dataBaseDir := strings.TrimSpace(getenv("ZCODE_DATA_BASE_DIR")); dataBaseDir != "" {
+		zcodeDirs = append(zcodeDirs, filepath.Join(dataBaseDir, ".zcode"))
+	}
+	for _, dir := range zcodeDirs {
+		if dir == "" {
+			continue
+		}
+		if hasActiveZCodeCredentials(filepath.Join(dir, "v2", "credentials.json")) {
+			return true
+		}
+		if hasActiveProviderConfigFile(filepath.Join(dir, "v2", "provider_config.json")) {
+			return true
+		}
+		if hasActiveCLIConfigProvider(filepath.Join(dir, "cli", "config.json")) {
+			return true
+		}
+	}
+	return false
+}
+
+func readBoundedRegularJSON(path string) (map[string]any, bool) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxProbeConfigBytes {
+		return nil, false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(f, maxProbeConfigBytes+1))
+	_ = f.Close()
+	if rerr != nil || len(raw) == 0 || len(raw) > maxProbeConfigBytes {
+		return nil, false
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil || doc == nil {
+		return nil, false
+	}
+	return doc, true
+}
+
+// hasActiveZCodeCredentials checks v2/credentials.json for active official
+// login tokens (zcodejwttoken, oauth:*:access_token/refresh_token, or
+// account-provider:*:api-key/token) without decrypting or logging values.
+func hasActiveZCodeCredentials(path string) bool {
+	doc, ok := readBoundedRegularJSON(path)
+	if !ok {
+		return false
+	}
+	for k, v := range doc {
+		s, ok := v.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			continue
+		}
+		low := strings.ToLower(strings.TrimSpace(k))
+		if low == "zcodejwttoken" {
+			return true
+		}
+		if strings.HasPrefix(low, "oauth:") && (strings.HasSuffix(low, ":access_token") || strings.HasSuffix(low, ":refresh_token")) {
+			return true
+		}
+		if strings.HasPrefix(low, "account-provider:") && (strings.HasSuffix(low, ":api-key") || strings.HasSuffix(low, ":token")) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasActiveProviderConfigFile checks v2/provider_config.json (or an explicit
+// ZCODE_PERSONAL_PROVIDER_CONFIG_FILE) for at least one enabled custom provider
+// rule. Official login also writes v2/provider_config.json to remember
+// defaultModelSelection with empty providerRules, so existence alone does NOT
+// indicate signed-in state after `zcode logout`.
+func hasActiveProviderConfigFile(path string) bool {
+	doc, ok := readBoundedRegularJSON(path)
+	if !ok {
+		return false
+	}
+	cfg, _ := doc["config"].(map[string]any)
+	if cfg == nil {
+		return false
+	}
+	pcr, _ := cfg["providerConfigRules"].(map[string]any)
+	if pcr == nil {
+		return false
+	}
+	rules, _ := pcr["providerRules"].([]any)
+	for _, rawRule := range rules {
+		rule, ok := rawRule.(map[string]any)
+		if !ok {
+			continue
+		}
+		pid, _ := rule["providerId"].(string)
+		if strings.TrimSpace(pid) == "" {
+			continue
+		}
+		if dis, ok := rule["disabled"].(bool); ok && dis {
+			continue
+		}
+		if en, ok := rule["enabled"].(bool); ok && !en {
+			continue
+		}
+		if rcfg, ok := rule["config"].(map[string]any); ok {
+			if access, ok := rcfg["access"].(map[string]any); ok {
+				if atype, _ := access["type"].(string); atype == "api-key" {
+					key, _ := access["apiKey"].(string)
+					if strings.TrimSpace(key) == "" {
+						continue
+					}
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// hasActiveCLIConfigProvider checks cli/config.json for at least one provider
+// entry with a non-empty API key (or an explicit keyless baseURL endpoint).
+func hasActiveCLIConfigProvider(path string) bool {
+	doc, ok := readBoundedRegularJSON(path)
+	if !ok {
+		return false
+	}
+	providers, _ := doc["provider"].(map[string]any)
+	for _, rawProv := range providers {
+		pm, ok := rawProv.(map[string]any)
+		if !ok {
+			continue
+		}
+		if key, _ := pm["apiKey"].(string); strings.TrimSpace(key) != "" {
+			return true
+		}
+		opts, _ := pm["options"].(map[string]any)
+		if opts == nil {
+			continue
+		}
+		if key, _ := opts["apiKey"].(string); strings.TrimSpace(key) != "" {
+			return true
+		}
+		if req, ok := opts["apiKeyRequired"].(bool); ok && !req {
+			if baseURL, _ := opts["baseURL"].(string); strings.TrimSpace(baseURL) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isNodeScript(path string) bool {

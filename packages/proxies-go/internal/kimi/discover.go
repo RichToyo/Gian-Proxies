@@ -17,7 +17,7 @@ import (
 const (
 	PluginID           = "kimi"
 	PluginName         = "Kimi Code"
-	PluginVersion      = "0.8.2"
+	PluginVersion      = "0.8.3"
 	RuntimeID          = "kimi"
 	ManagedKimiVersion = "2.12.0"
 	MinKimiVersion     = "2.7.1"

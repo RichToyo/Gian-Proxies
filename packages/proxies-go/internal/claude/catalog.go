@@ -33,9 +33,10 @@ type ModelInfo struct {
 
 // DiscoveredCapabilities holds billing-safe capability probe results.
 type DiscoveredCapabilities struct {
-	Models                []ModelInfo
-	PermissionModes       []string
-	BuiltinFallbackActive bool
+	Models                      []ModelInfo
+	PermissionModes             []string
+	BuiltinFallbackActive       bool
+	SupportsForwardSubagentText bool
 }
 
 const (
@@ -133,6 +134,7 @@ func DiscoverCapabilities(ctx context.Context, binaryPath string, env []string, 
 	}
 	helpEfforts := ParseEffortLevelsFromHelp(helpText)
 	permModes := ParsePermissionModesFromHelp(helpText)
+	supportsForwardSubagentText := ParseForwardSubagentTextFromHelp(helpText)
 
 	var settingsModels []string
 	var gatewayModels []claudeGatewayModel
@@ -296,9 +298,10 @@ func DiscoverCapabilities(ctx context.Context, binaryPath string, env []string, 
 			})
 		}
 		return DiscoveredCapabilities{
-			Models:                models,
-			PermissionModes:       permModes,
-			BuiltinFallbackActive: false,
+			Models:                      models,
+			PermissionModes:             permModes,
+			BuiltinFallbackActive:       false,
+			SupportsForwardSubagentText: supportsForwardSubagentText,
 		}
 	}
 
@@ -327,8 +330,9 @@ func DiscoverCapabilities(ctx context.Context, binaryPath string, env []string, 
 				SupportedEfforts: append([]string(nil), helpEfforts...),
 			},
 		},
-		PermissionModes:       permModes,
-		BuiltinFallbackActive: true,
+		PermissionModes:             permModes,
+		BuiltinFallbackActive:       true,
+		SupportsForwardSubagentText: supportsForwardSubagentText,
 	}
 }
 

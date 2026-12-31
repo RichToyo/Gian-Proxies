@@ -103,6 +103,7 @@ func BuildCatalog(ctx context.Context, client *AppServerClient, firstCWD string)
 
 	input := []proxysdk.InputDescriptor{
 		{Type: "text"},
+		{Type: "localFile"},
 		{Type: "localImage"},
 		{Type: "skill"},
 	}
@@ -220,6 +221,8 @@ func BuildCatalog(ctx context.Context, client *AppServerClient, firstCWD string)
 		Choices: []proxysdk.ConfigChoice{
 			{Value: "ask", DisplayName: "Ask for approval", Description: "Always ask to edit external files and use the internet."},
 			{Value: "auto", DisplayName: "Approve for me", Description: "Let Codex review approval requests automatically."},
+			{Value: "plan", DisplayName: "Plan (read-only)", Description: "Inspect the workspace in read-only sandbox mode without editing files."},
+			{Value: "read-only", DisplayName: "Read-only", Description: "Run in Codex's read-only sandbox policy."},
 			{Value: "full-access", DisplayName: "Full access", Description: "Run without sandbox restrictions or approval prompts."},
 			{Value: "custom", DisplayName: "Custom (config.toml)", Description: "Use the permission configuration loaded from config.toml."},
 		},
@@ -445,6 +448,8 @@ func defaultCatalogOptions() []proxysdk.ConfigOption {
 			Choices: []proxysdk.ConfigChoice{
 				{Value: "ask", DisplayName: "Ask for approval", Description: "Always ask to edit external files and use the internet."},
 				{Value: "auto", DisplayName: "Approve for me", Description: "Let Codex review approval requests automatically."},
+				{Value: "plan", DisplayName: "Plan (read-only)", Description: "Inspect the workspace in read-only sandbox mode without editing files."},
+				{Value: "read-only", DisplayName: "Read-only", Description: "Run in Codex's read-only sandbox policy."},
 				{Value: "full-access", DisplayName: "Full access", Description: "Run without sandbox restrictions or approval prompts."},
 				{Value: "custom", DisplayName: "Custom (config.toml)", Description: "Use the permission configuration loaded from config.toml."},
 			},

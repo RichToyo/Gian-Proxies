@@ -25,7 +25,11 @@ func TestCodexNotificationTrace(t *testing.T) {
 }
 
 func TestCodexInputParity(t *testing.T) {
-	got, err := mapCodexInput([]proxysdk.InputItem{{Type: "localImage", Path: " a.png "}, {Type: "skill", Name: " test ", Path: " /p "}})
+	got, err := mapCodexInput([]proxysdk.InputItem{
+		{Type: "localImage", Path: " a.png "},
+		{Type: "skill", Name: " test ", Path: " /p "},
+		{Type: "localFile", Path: " docs/readme.md "},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +37,17 @@ func TestCodexInputParity(t *testing.T) {
 	if got[0]["path"] != "/work/a.png" || got[1]["name"] != "test" || got[1]["path"] != "/p" {
 		t.Fatal(got)
 	}
-	for _, item := range []proxysdk.InputItem{{Type: "text", Text: " "}, {Type: "skill", Name: "x"}, {Type: "localImage"}, {Type: "localFile", Path: "a"}} {
+	if got[2]["type"] != "mention" || got[2]["name"] != "readme.md" || got[2]["path"] != "/work/docs/readme.md" {
+		t.Fatalf("unexpected localFile projection: %+v", got[2])
+	}
+	for _, item := range []proxysdk.InputItem{
+		{Type: "text", Text: " "},
+		{Type: "skill", Name: "x"},
+		{Type: "localImage"},
+		{Type: "localFile"},
+		{Type: "localFile", Path: "   "},
+		{Type: "localFile", Path: "bad\x00path"},
+	} {
 		if _, err := mapCodexInput([]proxysdk.InputItem{item}); err == nil {
 			t.Fatal(item)
 		}

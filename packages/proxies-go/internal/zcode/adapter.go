@@ -1390,12 +1390,16 @@ func (a *ZcodeAdapter) modelVocabulary(providerID, modelID string) ([]string, st
 	return nil, "", false
 }
 
+func hasConfirmedModel(m *ConfirmedModelRef) bool {
+	return m != nil && m.ProviderID != "" && m.ModelID != "" && m.ProviderID != "zcode-unconfigured"
+}
+
 func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, cfg map[string]any) (ConfirmedNativeSettings, error) {
 	prev := rec.ConfirmedNativeSettings.Clone()
 	confirmed := prev.Clone()
 
 	restore := func() {
-		if prev.Model != nil {
+		if hasConfirmedModel(prev.Model) {
 			m := map[string]any{
 				"providerId": prev.Model.ProviderID,
 				"modelId":    prev.Model.ModelID,
@@ -1418,7 +1422,38 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 
 	rawModel, hasModel := cfg["model"]
 	rawThink, hasThink := cfg["thinking"]
-	if hasModel || hasThink {
+	fallbackApplied := false
+
+	// Audit #1 (Signed-out session post-login recovery): if the session was opened
+	// while signed out (so it has no confirmed model) and this turn did not pass
+	// an explicit model, refresh/query the live model catalog and fall back to its
+	// default model so session/setModel and sendText options succeed after login.
+	if !hasModel && !hasConfirmedModel(confirmed.Model) {
+		catState := a.effectiveCatalogModelState()
+		if catState == nil || len(availableModelsFrom(catState.Settings)) == 0 {
+			if loaded, lerr := a.readModelCatalog(ctx); lerr == nil && loaded != nil && len(availableModelsFrom(loaded.Settings)) > 0 {
+				a.mu.Lock()
+				a.catalogModelState = loaded
+				a.mu.Unlock()
+				if a.opts.ModelFacts != nil {
+					a.opts.ModelFacts.Update(loaded.Settings)
+				}
+				catState = loaded
+			}
+		}
+		if catState != nil && len(availableModelsFrom(catState.Settings)) > 0 {
+			reqProv, _ := cfg["provider"].(string)
+			if _, chosen, serr := selectCatalogModel(catState.Settings, CatalogSelection{ProviderID: reqProv}); serr == nil && chosen.Ref != nil {
+				confirmed.Model = &ConfirmedModelRef{
+					ProviderID: chosen.Ref.ProviderID,
+					ModelID:    chosen.Ref.ModelID,
+				}
+				fallbackApplied = true
+			}
+		}
+	}
+
+	if hasModel || hasThink || fallbackApplied {
 		var modelStr string
 		if hasModel {
 			s, ok := rawModel.(string)
@@ -1447,7 +1482,7 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 			a.mu.Lock()
 			catState := a.catalogModelState
 			a.mu.Unlock()
-			if catState == nil {
+			if catState == nil || len(availableModelsFrom(catState.Settings)) == 0 {
 				loaded, lerr := a.readModelCatalog(ctx)
 				if lerr != nil {
 					return ConfirmedNativeSettings{}, lerr
@@ -1455,6 +1490,9 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 				a.mu.Lock()
 				a.catalogModelState = loaded
 				a.mu.Unlock()
+				if a.opts.ModelFacts != nil {
+					a.opts.ModelFacts.Update(loaded.Settings)
+				}
 				catState = loaded
 			}
 			known := false
@@ -1473,7 +1511,7 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 			confirmed.Model = &ConfirmedModelRef{ProviderID: pid, ModelID: mid}
 		}
 
-		if confirmed.Model == nil {
+		if !hasConfirmedModel(confirmed.Model) {
 			return ConfirmedNativeSettings{}, &ServiceError{
 				DomainCode: string(proxysdk.DomainConfigValueInvalid),
 				Message:    "thinking was requested but the runtime has no current model; send model and thinking together.",
@@ -1491,7 +1529,7 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 				Message:    fmt.Sprintf(`Reasoning level "%s" is not supported by %s/%s.`, thinkStr, confirmed.Model.ProviderID, confirmed.Model.ModelID),
 			}
 		}
-		if thinkStr == "" && hasModel && effectiveLevel != "" && hasVocab && !slices.Contains(levels, effectiveLevel) {
+		if thinkStr == "" && (hasModel || fallbackApplied) && effectiveLevel != "" && hasVocab && !slices.Contains(levels, effectiveLevel) {
 			effectiveLevel = defLevel
 		}
 		if effectiveLevel == "" && hasVocab && len(levels) > 0 && defLevel != "" {
@@ -1511,7 +1549,7 @@ func (a *ZcodeAdapter) applyTurnConfig(ctx context.Context, rec *SessionRecord, 
 		if effectiveLevel != "" {
 			selection["options"] = map[string]any{"reasoningLevel": effectiveLevel}
 		}
-		unchanged := prev.Model != nil &&
+		unchanged := hasConfirmedModel(prev.Model) &&
 			prev.Model.ProviderID == confirmed.Model.ProviderID &&
 			prev.Model.ModelID == confirmed.Model.ModelID &&
 			prev.ThoughtLevel == effectiveLevel
@@ -3092,7 +3130,7 @@ func confirmedSettingsFrom(rs *InnerReadState) ConfirmedNativeSettings {
 	}
 	if rs.Settings.Model != nil && rs.Settings.Model.Current != nil {
 		c := rs.Settings.Model.Current
-		if c.ProviderID != "" && c.ModelID != "" {
+		if c.ProviderID != "" && c.ModelID != "" && c.ProviderID != "zcode-unconfigured" {
 			ref := &ConfirmedModelRef{ProviderID: c.ProviderID, ModelID: c.ModelID}
 			if c.Options != nil && c.Options.ReasoningLevel != "" {
 				ref.ReasoningLevel = c.Options.ReasoningLevel

@@ -1524,12 +1524,13 @@ func TestAntigravityProxyEndToEnd(t *testing.T) {
 		}
 	}
 
-	// 7. account.quota.read (verifies source="cli", authRevision=null, epoch placeholder resetAt=null)
+	// 7. account.quota.read (verifies source="cli", non-empty HMAC authRevision, epoch placeholder resetAt=null)
 	nonce := hex.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
 	quotaRes := tc.call("12", proxysdk.MethodAccountQuotaRead, map[string]any{
 		"model": nil, "provider": nil, "identityNonce": nonce,
 	})
-	if quotaRes["source"] != "cli" || quotaRes["status"] != "ready" || quotaRes["authRevision"] != nil {
+	authRev, _ := quotaRes["authRevision"].(string)
+	if quotaRes["source"] != "cli" || quotaRes["status"] != "ready" || len(authRev) != 64 {
 		t.Fatalf("unexpected quota result: %v", quotaRes)
 	}
 	wins := quotaRes["windows"].([]any)

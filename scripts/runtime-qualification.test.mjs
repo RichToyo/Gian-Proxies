@@ -35,7 +35,7 @@ test('the real standalone verifier imports without Host and retains the package-
   assert.ok(existsSync(new URL('./build-antigravity-runtime.mjs', builderUrl)));
 });
 
-test('Catalog 96 selects six upgrades and three additions against signed Catalog 95', () => {
+test('Catalog 97 selects all nine proxies at 0.8.3/0.1.1 against signed Catalog 96', () => {
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
   const cliVersions = {
     antigravity: '1.6.6',
@@ -51,7 +51,7 @@ test('Catalog 96 selects six upgrades and three additions against signed Catalog
   const providers = Object.keys(cliVersions);
   assert.deepEqual(selection, {
     schema: 1, providers,
-    baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.95.0',
+    baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.96.0',
   });
   const selected = selectReleaseDefinitions(proxyDefinitions, selection);
   assert.deepEqual(selected.map(item => item.id), providers);
@@ -63,9 +63,9 @@ test('Catalog 96 selects six upgrades and three additions against signed Catalog
   assert.deepEqual(selected.filter(item => !active.includes(item.pluginId)).map(item => item.id),
     ['minimax', 'pi', 'zcode']);
   for (const item of selected) {
-    const firstRelease = ['minimax', 'pi'].includes(item.id);
-    assert.equal(item.pluginVersion, firstRelease ? '0.1.0' : '0.8.2', item.id);
-    assert.equal(item.goOnly, firstRelease, item.id);
+    const goOnlyPair = ['minimax', 'pi'].includes(item.id);
+    assert.equal(item.pluginVersion, goOnlyPair ? '0.1.1' : '0.8.3', item.id);
+    assert.equal(item.goOnly, goOnlyPair, item.id);
     const directory = new URL(`../catalog/official-source/plugins/${item.pluginId}/`, builderUrl);
     const entry = JSON.parse(readFileSync(new URL('entry.json', directory)));
     assert.equal(entry.channels.stable.pluginVersion, item.pluginVersion, item.id);
@@ -79,7 +79,7 @@ test('ZCode qualifies independently with the pinned CLI and build toolchain', as
   const item = proxyDefinitions.find(definition => definition.id === 'zcode');
   assert.equal(item.pluginId, 'com.zhipu.zcode');
   assert.equal(item.shipping, true);
-  assert.equal(item.pluginVersion, '0.8.2');
+  assert.equal(item.pluginVersion, '0.8.3');
   assert.deepEqual(item.runtime.verifiedCliVersions, [source.cliVersion]);
   assert.deepEqual(selectRuntimeProviders(['zcode']), ['zcode']);
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
@@ -110,7 +110,7 @@ test('Runtime publication derives its URL and preserves actual candidate digest/
   } };
   const result = withPublishedRuntimeAsset(candidate);
   const repository = standalone ? 'RichToyo/Gian-Proxies' : 'RichToyo/Gian';
-  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.8.2/runtime-fixture.tar.gz`);
+  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.8.3/runtime-fixture.tar.gz`);
   assert.equal(result.asset.publish, true);
   assert.equal(result.asset.sha256, candidate.asset.sha256);
   assert.equal(result.asset.size, candidate.asset.size);

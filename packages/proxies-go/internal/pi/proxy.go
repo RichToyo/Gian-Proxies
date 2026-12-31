@@ -73,7 +73,9 @@ func (p *Proxy) handle(ctx context.Context, req sdk.WireRequest) (any, error) {
 			Capabilities: map[string]int{
 				sdk.CapInputLocalImage: 1, sdk.CapCatalogResolve: 1,
 				sdk.CapRuntimeDiscover: 1, sdk.CapRuntimeProbe: 1,
-				sdk.CapTurnSteer: 1, sdk.CapInteraction: 1, sdk.CapEventReasoning: 1,
+				sdk.CapTurnSteer: 1, sdk.CapInteraction: 1,
+				sdk.CapEventReasoning: 1, sdk.CapEventUsage: 1, sdk.CapEventDiff: 1,
+				sdk.CapIntegrationMCPStreamable: 1, sdk.CapSessionRename: 1,
 				sdk.CapSessionReplay: 1, sdk.CapSessionFork: 1, sdk.CapSessionForkAtTurn: 1,
 			},
 		}, nil
@@ -118,7 +120,10 @@ func (p *Proxy) handle(ctx context.Context, req sdk.WireRequest) (any, error) {
 		return p.catalog(ctx, args, req.Method == sdk.MethodCatalogResolve)
 	case sdk.MethodSessionCreate:
 		var args sdk.SessionCreateParams
-		if json.Unmarshal(req.Params, &args) != nil || args.SessionID == "" {
+		if err := sdk.DecodeSessionCreate(req.Params, &args); err != nil {
+			return nil, err
+		}
+		if args.SessionID == "" {
 			return nil, invalid()
 		}
 		return p.create(ctx, args, opts.ParentSession)
@@ -128,7 +133,7 @@ func (p *Proxy) handle(ctx context.Context, req sdk.WireRequest) (any, error) {
 			return nil, invalid()
 		}
 		return p.fork(ctx, args)
-	case sdk.MethodSessionGet, sdk.MethodSessionClose, sdk.MethodSessionReplay,
+	case sdk.MethodSessionGet, sdk.MethodSessionClose, sdk.MethodSessionRename, sdk.MethodSessionReplay,
 		sdk.MethodTurnStart, sdk.MethodTurnSteer, sdk.MethodTurnInterrupt, sdk.MethodInteractionRespond:
 		var args sdk.TurnStartParams
 		if json.Unmarshal(req.Params, &args) != nil {
@@ -145,6 +150,12 @@ func (p *Proxy) handle(ctx context.Context, req sdk.WireRequest) (any, error) {
 			return nil, sdk.ErrSessionStale("Stale Pi session stream.")
 		}
 		switch req.Method {
+		case sdk.MethodSessionRename:
+			var a sdk.SessionRenameParams
+			if json.Unmarshal(req.Params, &a) != nil {
+				return nil, invalid()
+			}
+			return s.rename(ctx, a.Name)
 		case sdk.MethodSessionReplay:
 			var a sdk.SessionReplayParams
 			if json.Unmarshal(req.Params, &a) != nil {
@@ -244,8 +255,26 @@ func (s *session) submit(ctx context.Context, args sdk.TurnStartParams, behavior
 	if behavior != "" {
 		fields["streamingBehavior"] = behavior
 	}
-	if err := configure(ctx, s.client, args.Config); err != nil {
+	if !s.hasConfirmedModel() {
+		if err := s.restartForLogin(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if modelWindow, err := configure(ctx, s.client, args.Config); err != nil {
+		if domain, ok := err.(*sdk.DomainError); ok && domain.Code == sdk.DomainRuntimeError &&
+			!s.hasConfirmedModel() && detectPiAuthState(piConfigHome(os.Getenv), os.Getenv) == piAuthSignedOut {
+			return nil, sdk.ErrRuntimeAuthRequired(piAuthHint)
+		}
 		return nil, err
+	} else {
+		s.mu.Lock()
+		if modelWindow > 0 {
+			s.contextWindow = modelWindow
+		}
+		if value := args.Config["model"]; value != nil && value != "" {
+			s.hasModel = true
+		}
+		s.mu.Unlock()
 	}
 	s.recordBoundary(ctx)
 	s.mu.Lock()
@@ -265,6 +294,7 @@ func (s *session) submit(ctx context.Context, args sdk.TurnStartParams, behavior
 	s.notify.TurnStarted(t.scope)
 	promptCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.cancel = cancel
+	promptClient := s.client
 	go func() {
 		var data struct{ Disposition string }
 		err := wait(promptCtx, &data)
@@ -276,7 +306,7 @@ func (s *session) submit(ctx context.Context, args sdk.TurnStartParams, behavior
 		if promptCtx.Err() != nil {
 			s.finish("", "Pi prompt acknowledgement timed out.")
 			s.info.State = "error"
-			go s.client.close()
+			go promptClient.close()
 		} else if err != nil {
 			s.finish("", "Pi rejected the prompt or did not respond.")
 		} else if data.Disposition == "handled" {

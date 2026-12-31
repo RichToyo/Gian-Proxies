@@ -2,7 +2,7 @@
   "schemaVersion": 4,
   "id": "works.earendil.pi",
   "displayName": "Pi",
-  "pluginVersion": "0.1.0",
+  "pluginVersion": "0.1.1",
   "entry": "pi-proxy",
   "protocol": {
     "name": "gian.proxy",

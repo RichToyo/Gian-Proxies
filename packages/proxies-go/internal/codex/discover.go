@@ -18,7 +18,7 @@ import (
 const (
 	PluginID           = "codex"
 	PluginName         = "Codex"
-	PluginVersion      = "0.8.2"
+	PluginVersion      = "0.8.3"
 	RuntimeID          = "codex"
 	RuntimeDisplayName = "Codex CLI"
 )

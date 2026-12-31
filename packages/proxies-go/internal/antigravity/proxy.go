@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/RichToyo/gian-proxies-go/internal/customscan"
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
@@ -90,13 +91,15 @@ type promptOutcome struct {
 }
 
 type agyToolActivity struct {
-	activityID   string
-	toolKind     string
-	title        string
-	status       string
-	summary      string
-	presentation proxysdk.ActivityPresentation
-	details      map[string]any
+	activityID    string
+	activityKind  string
+	agentToolName string
+	toolKind      string
+	title         string
+	status        string
+	summary       string
+	presentation  proxysdk.ActivityPresentation
+	details       map[string]any
 }
 
 type agyActiveTurn struct {
@@ -453,6 +456,7 @@ type agySession struct {
 	replayLog         []proxysdk.ReplayEvent
 	replayPages       map[string][]proxysdk.ReplayEvent
 	replayStreamID    string
+	slashCommands     []proxysdk.SlashCommand
 	hostClosed        bool
 	retired           bool
 }
@@ -487,6 +491,7 @@ type Proxy struct {
 	seqs                  *proxysdk.StreamSequencer
 	sidechat              *proxysdk.OpaqueSidechatResumeStore
 	quota                 *CLIQuotaReader
+	customizations        *CustomizationScanner
 	helperCtx             context.Context
 	helperCancel          context.CancelFunc
 	modelsFlightMu        sync.Mutex
@@ -527,6 +532,7 @@ type Proxy struct {
 	liveMode        *ACPConfigOption
 	coldCatalog     *warmCatalogEntry
 	warmCatalog     *warmCatalogEntry
+	slashCommands   []proxysdk.SlashCommand
 	relaySeq        int
 }
 
@@ -608,6 +614,7 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 		seqs:                  seqs,
 		sidechat:              store,
 		quota:                 qr,
+		customizations:        NewCustomizationScanner(getenv, customscan.DefaultLimits()),
 		helperCtx:             helperCtx,
 		helperCancel:          helperCancel,
 		maxNative:             maxNative,
@@ -790,8 +797,28 @@ func (p *Proxy) handle(ctx context.Context, req proxysdk.WireRequest) (any, erro
 		if err := validateQuotaReadParams(req.Params); err != nil {
 			return nil, err
 		}
-		return p.quota.Read(ctx), nil
-	case proxysdk.MethodCustomizationList, proxysdk.MethodCustomizationDetail, proxysdk.MethodSessionRename, proxysdk.MethodSessionNativeDelete:
+		var params proxysdk.QuotaReadParams
+		_ = json.Unmarshal(req.Params, &params)
+		return p.quota.ReadWithNonce(ctx, params.IdentityNonce), nil
+	case proxysdk.MethodCustomizationList:
+		if ver != proxysdk.ProtocolV23 {
+			return nil, proxysdk.ErrCapabilityNotSupported("customization.list requires gian.proxy/2.3.")
+		}
+		var params proxysdk.CustomizationListParams
+		if err := json.Unmarshal(req.Params, &params); err != nil || params.Kind == "" {
+			return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid customization.list params."}
+		}
+		return p.customizations.List(ctx, params, p.isHostOnlyForCustomization(params.CWD)), nil
+	case proxysdk.MethodCustomizationDetail:
+		if ver != proxysdk.ProtocolV23 {
+			return nil, proxysdk.ErrCapabilityNotSupported("customization.detail requires gian.proxy/2.3.")
+		}
+		var params proxysdk.CustomizationDetailParams
+		if err := json.Unmarshal(req.Params, &params); err != nil || params.Kind == "" || params.ID == "" {
+			return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "Invalid customization.detail params."}
+		}
+		return p.customizations.Detail(ctx, params, p.isHostOnlyForCustomization(params.CWD))
+	case proxysdk.MethodSessionRename, proxysdk.MethodSessionNativeDelete:
 		return nil, proxysdk.ErrCapabilityNotSupported(fmt.Sprintf("%s is not supported by antigravity-proxy.", req.Method))
 	default:
 		return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeMethodNotFound, Message: fmt.Sprintf("Method %q not found.", req.Method)}
@@ -894,6 +921,7 @@ func (p *Proxy) handleInitialize(ctx context.Context, raw json.RawMessage) (prox
 	}
 	if ver == proxysdk.ProtocolV23 {
 		caps[proxysdk.CapAccountQuotaRead] = 1
+		caps[proxysdk.CapCustomizationList] = 1
 	}
 	if p.nativeHttpAllowedLocked() || p.canRelayLocked() {
 		caps[proxysdk.CapIntegrationMCPStreamable] = 1
@@ -1048,12 +1076,49 @@ func (p *Proxy) getColdNativeOptions(ctx context.Context) ([]ACPConfigOption, er
 	return native, nil
 }
 
+func (p *Proxy) isHostOnlyForCustomization(cwd string) bool {
+	if strings.TrimSpace(p.getenv("GIAN_AGENT_TOOL_PROFILE")) == string(proxysdk.HostOnly) {
+		return true
+	}
+	cleanCWD := ""
+	if p := strings.TrimSpace(cwd); p != "" && filepath.IsAbs(p) {
+		cleanCWD = filepath.Clean(p)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	activeCount := 0
+	hostOnlyCount := 0
+	cwdHasHostOnly := false
+	cwdHasFull := false
+	for _, s := range p.sessions {
+		if s == nil || s.hostClosed || s.retired {
+			continue
+		}
+		activeCount++
+		if s.toolProfile == proxysdk.HostOnly {
+			hostOnlyCount++
+			if cleanCWD != "" && filepath.Clean(s.cwd) == cleanCWD {
+				cwdHasHostOnly = true
+			}
+		} else if cleanCWD != "" && filepath.Clean(s.cwd) == cleanCWD {
+			cwdHasFull = true
+		}
+	}
+	if cwdHasHostOnly && !cwdHasFull {
+		return true
+	}
+	return activeCount > 0 && activeCount == hostOnlyCount
+}
+
 func (p *Proxy) handleCatalogList(ctx context.Context) (proxysdk.CatalogResult, error) {
 	native, err := p.getColdNativeOptions(ctx)
 	if err != nil {
 		return proxysdk.CatalogResult{}, err
 	}
-	return ProjectCatalog(native, nil, p.permissionOptionsEnabled(), p.supportsImage(), p.supportsFork()), nil
+	p.mu.Lock()
+	cmds := append([]proxysdk.SlashCommand(nil), p.slashCommands...)
+	p.mu.Unlock()
+	return WithSlashCommands(ProjectCatalog(native, nil, p.permissionOptionsEnabled(), p.supportsImage(), p.supportsFork()), cmds), nil
 }
 
 func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (proxysdk.CatalogResolveResult, error) {
@@ -1078,14 +1143,16 @@ func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (
 		native     []ACPConfigOption
 		coldNative []ACPConfigOption
 		coldRev    string
+		cmds       []proxysdk.SlashCommand
 	)
 	p.mu.Lock()
 	if p.coldCatalog != nil {
 		coldNative = append([]ACPConfigOption(nil), p.coldCatalog.native...)
 	}
+	cmds = append([]proxysdk.SlashCommand(nil), p.slashCommands...)
 	p.mu.Unlock()
 	if len(coldNative) > 0 {
-		coldRev = ProjectCatalog(coldNative, nil, includePerms, supportsImg, supportsFk).CatalogRevision
+		coldRev = WithSlashCommands(ProjectCatalog(coldNative, nil, includePerms, supportsImg, supportsFk), cmds).CatalogRevision
 	}
 
 	if params.SessionID != "" {
@@ -1096,11 +1163,14 @@ func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (
 			return proxysdk.CatalogResolveResult{}, proxysdk.ErrSessionNotFound("")
 		}
 		native = append([]ACPConfigOption(nil), sess.nativeOptions...)
+		if len(sess.slashCommands) > 0 {
+			cmds = append([]proxysdk.SlashCommand(nil), sess.slashCommands...)
+		}
 		p.mu.Unlock()
 		if len(coldNative) == 0 {
 			if fetched, ferr := p.getColdNativeOptions(ctx); ferr == nil && len(fetched) > 0 {
 				coldNative = fetched
-				coldRev = ProjectCatalog(coldNative, nil, includePerms, supportsImg, supportsFk).CatalogRevision
+				coldRev = WithSlashCommands(ProjectCatalog(coldNative, nil, includePerms, supportsImg, supportsFk), cmds).CatalogRevision
 			}
 		}
 	} else {
@@ -1114,7 +1184,7 @@ func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (
 	// P1-5: Hash the exact same catalog representation (with includePerms) as
 	// session snapshots AND accept the latest cold catalog revision when resolving
 	// against a live session!
-	baseCat := ProjectCatalog(native, nil, includePerms, supportsImg, supportsFk)
+	baseCat := WithSlashCommands(ProjectCatalog(native, nil, includePerms, supportsImg, supportsFk), cmds)
 	if params.CatalogRevision != baseCat.CatalogRevision && (params.SessionID == "" || coldRev == "" || params.CatalogRevision != coldRev) {
 		return proxysdk.CatalogResolveResult{}, proxysdk.ErrConflict("Catalog revision does not match current catalog.")
 	}
@@ -1134,7 +1204,7 @@ func (p *Proxy) handleCatalogResolve(ctx context.Context, raw json.RawMessage) (
 	if params.SessionID != "" && len(coldNative) > 0 {
 		effectiveNative = WithTargetThinking(native, coldNative, merged)
 	}
-	cat := ProjectCatalog(effectiveNative, merged, includePerms, supportsImg, supportsFk)
+	cat := WithSlashCommands(ProjectCatalog(effectiveNative, merged, includePerms, supportsImg, supportsFk), cmds)
 	// R2-P1-4: Preserve original native catalogRevision after projecting dependent target-model choices
 	// (matching TS a6d3a11:v2-adapter.ts:940) so reusing the returned revision never causes CONFLICT.
 	cat.CatalogRevision = baseCat.CatalogRevision
@@ -5466,6 +5536,19 @@ func (p *Proxy) onSessionUpdate(laneKey string, n ACPSessionNotification) {
 			}
 		}
 	}
+	// Capture ACP available_commands_update even before session attachment completes
+	// so catalog.list / catalog.resolve immediately surface advertised slash commands.
+	if kind == "available_commands_update" {
+		if rawCmds, ok := upd["availableCommands"].([]any); ok {
+			cmds := ParseAvailableCommands(rawCmds)
+			p.slashCommands = cmds
+			if s := p.byNative[nk]; s != nil && !s.hostClosed && !s.retired && (s.slot == nil || n.Generation <= 0 || s.slot.gen <= 0 || s.slot.gen == n.Generation) {
+				s.slashCommands = cmds
+			}
+		}
+		p.mu.Unlock()
+		return
+	}
 	// P1-11 & R2-P1-1: Capture load-time history updates keyed by (laneKey, nativeID)!
 	if hc, loading := p.loadingHistory[nk]; loading {
 		hc.recordUpdate(upd)
@@ -5749,14 +5832,28 @@ func (p *Proxy) closeTurnResources(
 	sort.Strings(actIDs)
 	for _, aid := range actIDs {
 		title := openActs[aid]
+		actKind := "tool"
 		pres := proxysdk.ActivityPresentation{Type: "generic"}
 		var details any
 		if prev := activities[aid]; prev != nil {
+			if prev.activityKind != "" {
+				actKind = prev.activityKind
+			}
 			if prev.title != "" {
 				title = prev.title
 			}
 			if prev.presentation.Type != "" {
 				pres = prev.presentation
+				if actKind == "agent" {
+					if dm, ok := pres.Data.(map[string]any); ok {
+						cloned := make(map[string]any, len(dm))
+						for k, v := range dm {
+							cloned[k] = v
+						}
+						cloned["state"] = mapAgentState(actStatus)
+						pres.Data = proxysdk.BoundPresentationData("agent", cloned, proxysdk.MaxActivityJSONBytes)
+					}
+				}
 			}
 			if len(prev.details) > 0 {
 				details = proxysdk.BoundJSONField(prev.details, proxysdk.MaxActivityJSONBytes)
@@ -5764,7 +5861,7 @@ func (p *Proxy) closeTurnResources(
 		}
 		p.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
 			ActivityID:   aid,
-			Kind:         "tool",
+			Kind:         actKind,
 			Title:        title,
 			Status:       actStatus,
 			Summary:      summary,
@@ -6466,9 +6563,135 @@ func buildACPActivityPresentation(toolKind, title string, locations, rawInput an
 	return proxysdk.ActivityPresentation{Type: "tool", Data: map[string]any{"name": name}}
 }
 
+func normalizeAgentToolName(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	lower = strings.TrimPrefix(lower, "default_api:")
+	lower = strings.TrimPrefix(lower, "tools:")
+	for _, prefix := range []string{"invoke_subagent", "invoke subagent", "swarm"} {
+		if lower == prefix {
+			if prefix == "swarm" {
+				return "swarm"
+			}
+			return "invoke_subagent"
+		}
+		if strings.HasPrefix(lower, prefix) {
+			next := lower[len(prefix)]
+			if next == ' ' || next == ':' || next == '(' || next == '[' || next == '/' || next == '-' {
+				if prefix == "swarm" {
+					return "swarm"
+				}
+				return "invoke_subagent"
+			}
+		}
+	}
+	return ""
+}
+
+func detectAgentToolCall(upd map[string]any, rawTitle string, rawInput any, prev *agyToolActivity) (string, bool) {
+	if prev != nil && prev.activityKind == "agent" {
+		if prev.agentToolName != "" {
+			return prev.agentToolName, true
+		}
+		return "invoke_subagent", true
+	}
+	if meta, ok := upd["_meta"].(map[string]any); ok {
+		for _, k := range []string{agyToolNameMetaKey, "toolName", "name", "antigravity.google/toolName"} {
+			if s, ok := meta[k].(string); ok {
+				if name := normalizeAgentToolName(s); name != "" {
+					return name, true
+				}
+			}
+		}
+	}
+	for _, k := range []string{"toolName", "name"} {
+		if s, ok := upd[k].(string); ok {
+			if name := normalizeAgentToolName(s); name != "" {
+				return name, true
+			}
+		}
+	}
+	if inMap, ok := rawInput.(map[string]any); ok {
+		for _, k := range []string{"toolName", "tool", "name"} {
+			if s, ok := inMap[k].(string); ok {
+				if name := normalizeAgentToolName(s); name != "" {
+					return name, true
+				}
+			}
+		}
+	}
+	if name := normalizeAgentToolName(rawTitle); name != "" {
+		return name, true
+	}
+	return "", false
+}
+
+func mapAgentState(status string) string {
+	switch status {
+	case "succeeded":
+		return "completed"
+	case "failed":
+		return "failed"
+	case "cancelled":
+		return "cancelled"
+	default:
+		return "running"
+	}
+}
+
+func buildAgentActivityPresentation(
+	agentTool, callID, title, status string,
+	redactedInput, redactedOutput any,
+	summary string,
+) proxysdk.ActivityPresentation {
+	args := extractArgMap(redactedInput)
+	outMap, _ := redactedOutput.(map[string]any)
+
+	agentID := firstNonEmptyString(outMap, "conversationId", "conversation_id", "agentId", "agent_id", "id")
+	if agentID == "" {
+		agentID = firstNonEmptyString(args, "name", "Role", "role", "TypeName", "typeName")
+	}
+	if agentID == "" {
+		agentID = callID
+	}
+	displayName := firstNonEmptyString(args, "Role", "role", "name", "TypeName", "typeName", "action", "title")
+	if displayName == "" && title != "" {
+		displayName = title
+	}
+	model := firstNonEmptyString(args, "Model", "model")
+
+	data := map[string]any{
+		"agentId": proxysdk.TruncateUTF8Bytes(proxysdk.RedactToolText(agentID), 256),
+		"state":   mapAgentState(status),
+		"tool":    agentTool,
+	}
+	if displayName != "" {
+		data["displayName"] = proxysdk.TruncateUTF8Bytes(proxysdk.RedactToolText(displayName), 256)
+	}
+	if model != "" {
+		data["model"] = proxysdk.TruncateUTF8Bytes(proxysdk.RedactToolText(model), 128)
+	}
+	if redactedInput != nil {
+		data["input"] = proxysdk.BoundJSONField(redactedInput, proxysdk.MaxActivityJSONBytes/2)
+	}
+	if redactedOutput != nil {
+		data["output"] = proxysdk.BoundJSONField(redactedOutput, proxysdk.MaxActivityJSONBytes/2)
+	} else if summary != "" {
+		data["output"] = proxysdk.TruncateUTF8Bytes(proxysdk.RedactToolText(summary), proxysdk.MaxActivityJSONBytes/2)
+	}
+	return proxysdk.ActivityPresentation{
+		Type: "agent",
+		Data: proxysdk.BoundPresentationData("agent", data, proxysdk.MaxActivityJSONBytes),
+	}
+}
+
 // projectToolActivity projects an ACP tool_call or tool_call_update into a
-// canonical Gian `activity.updated` payload (kind="tool", workspaceTitle,
-// preserved summary/locations/details, sticky-fail status; AGY-P1-8 / TS events.ts).
+// canonical Gian `activity.updated` payload (kind="tool" or kind="agent" for
+// invoke_subagent/swarm calls, workspaceTitle, preserved summary/locations/details,
+// sticky-fail status; AGY-P1-8 / TS events.ts).
 func projectToolActivity(
 	activities map[string]*agyToolActivity,
 	upd map[string]any,
@@ -6516,10 +6739,10 @@ func projectToolActivity(
 	}
 	_, hasRawInput := upd["rawInput"]
 	if hasRawInput && upd["rawInput"] != nil {
-		details["input"] = proxysdk.RedactSensitiveValue(upd["rawInput"])
+		details["input"] = proxysdk.RedactToolValue(upd["rawInput"])
 	}
 	if hasRawOutput && upd["rawOutput"] != nil {
-		details["output"] = proxysdk.RedactSensitiveValue(upd["rawOutput"])
+		details["output"] = proxysdk.RedactToolValue(upd["rawOutput"])
 	}
 	_, hasLocations := upd["locations"]
 	if hasLocations && upd["locations"] != nil {
@@ -6530,7 +6753,7 @@ func projectToolActivity(
 		if contentVal == nil {
 			delete(details, "content")
 		} else {
-			details["content"] = proxysdk.RedactSensitiveValue(contentVal)
+			details["content"] = proxysdk.RedactToolValue(contentVal)
 		}
 	}
 
@@ -6558,20 +6781,13 @@ func projectToolActivity(
 		toolKind = prev.toolKind
 	}
 
-	var pres proxysdk.ActivityPresentation
-	if rawKind != "" || hasLocations || hasRawInput || prev == nil || prev.presentation.Type == "" {
-		pres = buildACPActivityPresentation(toolKind, title, effLocations, effInput)
-	} else {
-		pres = prev.presentation
-	}
-
 	summary := ""
 	if hasContentKey {
 		if contentVal == nil {
 			summary = ""
 		} else if _, isArr := contentVal.([]any); isArr {
 			if rawSum := summaryFromToolContent(contentVal); rawSum != "" {
-				summary = proxysdk.RedactSensitiveText(rawSum)
+				summary = proxysdk.RedactToolText(rawSum)
 			}
 		} else if prev != nil {
 			summary = prev.summary
@@ -6580,24 +6796,39 @@ func projectToolActivity(
 		summary = prev.summary
 	}
 
+	agentTool, isAgent := detectAgentToolCall(upd, rawTitle, effInput, prev)
+	activityKind := "tool"
+	var pres proxysdk.ActivityPresentation
+	if isAgent {
+		activityKind = "agent"
+		title = proxysdk.RedactToolText(title)
+		pres = buildAgentActivityPresentation(agentTool, callID, title, status, details["input"], details["output"], summary)
+	} else if rawKind != "" || hasLocations || hasRawInput || prev == nil || prev.presentation.Type == "" {
+		pres = buildACPActivityPresentation(toolKind, title, effLocations, effInput)
+	} else {
+		pres = prev.presentation
+	}
+
 	var boundedDetails any
 	if len(details) > 0 {
 		boundedDetails = proxysdk.BoundJSONField(details, proxysdk.MaxActivityJSONBytes)
 	}
 
 	activities[callID] = &agyToolActivity{
-		activityID:   callID,
-		toolKind:     toolKind,
-		title:        title,
-		status:       status,
-		summary:      summary,
-		presentation: pres,
-		details:      details,
+		activityID:    callID,
+		activityKind:  activityKind,
+		agentToolName: agentTool,
+		toolKind:      toolKind,
+		title:         title,
+		status:        status,
+		summary:       summary,
+		presentation:  pres,
+		details:       details,
 	}
 
 	return proxysdk.ActivityUpdatedData{
 		ActivityID:   callID,
-		Kind:         "tool",
+		Kind:         activityKind,
 		Title:        title,
 		Status:       status,
 		Summary:      summary,

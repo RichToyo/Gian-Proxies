@@ -39,6 +39,23 @@ func (c *connection) extension(method string) bool {
 	return slices.Contains(methods, any(method))
 }
 
+func (c *connection) supportsImage() bool {
+	return c != nil && c.info != nil && c.info.AgentCapabilities != nil &&
+		c.info.AgentCapabilities.PromptCapabilities != nil &&
+		c.info.AgentCapabilities.PromptCapabilities.Image
+}
+
+func (c *connection) supportsLoadSession() bool {
+	return c != nil && c.info != nil && c.info.AgentCapabilities != nil &&
+		c.info.AgentCapabilities.LoadSession
+}
+
+func (c *connection) supportsFork() bool {
+	return c != nil && c.info != nil && c.info.AgentCapabilities != nil &&
+		c.info.AgentCapabilities.SessionCapabilities != nil &&
+		c.info.AgentCapabilities.SessionCapabilities.Fork != nil
+}
+
 func launch(ctx context.Context, path, cwd string, env func(string) string, p *Proxy) (*connection, error) {
 	home := configHome(env)
 	if !filepath.IsAbs(home) {

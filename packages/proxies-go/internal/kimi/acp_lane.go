@@ -1124,7 +1124,7 @@ func (l *ACPLane) StartTurn(ctx context.Context, params proxysdk.TurnStartParams
 		am = "manual"
 	}
 	if am != "" {
-		modeMap := map[string]string{"manual": "default", "auto": "auto", "yolo": "yolo"}
+		modeMap := map[string]string{"manual": "default", "auto": "auto", "yolo": "yolo", "plan": "plan"}
 		modeID, valid := modeMap[am]
 		if !valid {
 			return proxysdk.ErrConfigValueInvalid("Unknown approval mode " + am)
@@ -1356,6 +1356,7 @@ func (l *ACPLane) runPromptLoop(cli *acp.Client, cliGen int64, s *acpSession, tu
 			l.notifier.TurnUsageUpdated(scope, proxysdk.UsageUpdatedData{Conversation: usage})
 		}
 		if len(nextSteer) > 0 {
+			l.rotateOpenContentForSteer(s, turn)
 			nextCh, err := cli.DispatchLongOnGeneration(context.Background(), cliGen, "session/prompt", map[string]any{
 				"sessionId": s.nativeSessionID,
 				"prompt":    nextSteer,
@@ -1508,19 +1509,74 @@ func (l *ACPLane) SteerTurn(params proxysdk.TurnSteerParams) error {
 		return err
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	s, ok := l.sessions[params.SessionID]
 	if !ok {
+		l.mu.Unlock()
 		return proxysdk.ErrSessionNotFound("Session is not attached.")
 	}
 	if s.streamID != params.StreamID {
+		l.mu.Unlock()
 		return proxysdk.ErrSessionStale("Stream is no longer active.")
 	}
 	if s.turn == nil || s.turn.finished || s.turn.turnID != params.TurnID {
+		l.mu.Unlock()
 		return proxysdk.ErrTurnNotFound("No active turn to steer.")
 	}
+	turn := s.turn
 	s.steers = append(s.steers, blocks)
+	l.mu.Unlock()
+
+	l.rotateOpenContentForSteer(s, turn)
 	return nil
+}
+
+func (l *ACPLane) rotateOpenContentForSteer(s *acpSession, turn *acpTurn) {
+	type closedSeg struct {
+		cid  string
+		kind string
+		text string
+	}
+	var (
+		toClose []closedSeg
+		scope   proxysdk.TurnScope
+	)
+	l.mu.Lock()
+	if s.turn != turn || turn.finished {
+		l.mu.Unlock()
+		return
+	}
+	scope = proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.sourceTurnID}
+	cids := make([]string, 0, len(turn.contentOpen))
+	for cid := range turn.contentOpen {
+		cids = append(cids, cid)
+	}
+	slices.Sort(cids)
+	for _, cid := range cids {
+		kind := turn.contentOpen[cid]
+		text := turn.contentText[cid]
+		delete(turn.contentOpen, cid)
+		delete(turn.contentText, cid)
+		delete(turn.contentJSONLen, cid)
+		if turn.contentSeg == nil {
+			turn.contentSeg = make(map[string]int)
+		}
+		baseCID := "msg-" + turn.turnID
+		if kind == "reasoning" {
+			baseCID = "thought-" + turn.turnID
+		}
+		turn.contentSeg[baseCID]++
+		toClose = append(toClose, closedSeg{cid: cid, kind: kind, text: text})
+	}
+	l.mu.Unlock()
+
+	for _, item := range toClose {
+		l.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
+			ContentID: item.cid, Kind: item.kind, Format: kimiContentFormat(item.kind), Content: item.text,
+		})
+	}
+	if len(toClose) > 0 {
+		l.orderedSink.WaitPublished(s.streamID)
+	}
 }
 
 func (l *ACPLane) InterruptTurn(params proxysdk.TurnInterruptParams) error {
@@ -1888,6 +1944,15 @@ func (l *ACPLane) publishTurnUpdate(s *acpSession, turn *acpTurn, upd map[string
 				Status:       st,
 				Presentation: proxysdk.ActivityPresentation{Type: "tool", Data: proxysdk.BoundPresentationData("tool", presData, proxysdk.MaxActivityJSONBytes)},
 			})
+			if st == "succeeded" {
+				if diffText, truncated := extractKimiACPToolDiff(upd); diffText != "" {
+					l.notifier.DiffUpdated(scope, proxysdk.DiffUpdatedData{
+						DiffID:    eventorder.EncodeDisjointWireID("kimi-acp-diff", rawTCID),
+						Diff:      diffText,
+						Truncated: truncated,
+					})
+				}
+			}
 		}
 	default:
 		l.mu.Unlock()

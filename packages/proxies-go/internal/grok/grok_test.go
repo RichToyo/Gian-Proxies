@@ -159,6 +159,63 @@ func runFakeGrokACP(args []string) {
 			stateMu.Lock()
 			yoloSeen = true
 			stateMu.Unlock()
+			if modeLog := os.Getenv("FAKE_GROK_MODE_LOG_FILE"); modeLog != "" {
+				if lineBytes, merr := json.Marshal(map[string]any{"method": "_x.ai/yolo_mode_changed", "params": params}); merr == nil {
+					if f, oerr := os.OpenFile(modeLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); oerr == nil {
+						_, _ = f.Write(append(lineBytes, '\n'))
+						_ = f.Close()
+					}
+				}
+			}
+
+		case "session/set_mode":
+			if modeLog := os.Getenv("FAKE_GROK_MODE_LOG_FILE"); modeLog != "" {
+				if lineBytes, merr := json.Marshal(map[string]any{"method": "session/set_mode", "params": params}); merr == nil {
+					if f, oerr := os.OpenFile(modeLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); oerr == nil {
+						_, _ = f.Write(append(lineBytes, '\n'))
+						_ = f.Close()
+					}
+				}
+			}
+			send(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{}})
+
+		case "_x.ai/session/rename":
+			if os.Getenv("FAKE_GROK_ENABLE_LIFECYCLE") != "1" {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+				continue
+			}
+			sid, _ := params["sessionId"].(string)
+			title, _ := params["title"].(string)
+			if strings.TrimSpace(title) == "" {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32600, "message": "Invalid request", "data": "title must not be blank"}})
+				continue
+			}
+			stateMu.Lock()
+			sessMap, exists := sessions[sid]
+			if exists {
+				sessMap["title"] = title
+			}
+			stateMu.Unlock()
+			if !exists {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32600, "message": "Invalid request", "data": "session not found: " + sid}})
+				continue
+			}
+			send(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"ok": true}})
+
+		case "_x.ai/session/delete":
+			if os.Getenv("FAKE_GROK_ENABLE_LIFECYCLE") != "1" {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32601, "message": "Method not found"}})
+				continue
+			}
+			sid, _ := params["sessionId"].(string)
+			if sid == "" {
+				send(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32602, "message": "Invalid params", "data": "invalid params: missing field `sessionId`"}})
+				continue
+			}
+			stateMu.Lock()
+			delete(sessions, sid)
+			stateMu.Unlock()
+			send(map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{"success": true}})
 
 		case "_x.ai/interject":
 			sid, _ := params["sessionId"].(string)
@@ -176,6 +233,22 @@ func runFakeGrokACP(args []string) {
 					"jsonrpc": "2.0",
 					"id":      id,
 					"error":   map[string]any{"code": -32602, "message": "Session not found"},
+				})
+				continue
+			}
+			if os.Getenv("FAKE_GROK_STEER_BUSY") == "1" {
+				send(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      id,
+					"error":   map[string]any{"code": -32000, "message": "interject refused: agent is busy"},
+				})
+				continue
+			}
+			if os.Getenv("FAKE_GROK_STEER_REJECTED") == "1" {
+				send(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      id,
+					"result":  map[string]any{"status": "rejected"},
 				})
 				continue
 			}
@@ -1066,7 +1139,7 @@ func TestGrokProxyEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(initRaw, &initRes); err != nil {
 		t.Fatalf("unmarshal init: %v", err)
 	}
-	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.2" {
+	if initRes.Plugin.ID != "grok" || initRes.Plugin.Version != "0.8.3" {
 		t.Fatalf("unexpected plugin identity: %+v", initRes.Plugin)
 	}
 	if initRes.Capabilities[proxysdk.CapTurnSteer] != 1 {
@@ -1932,7 +2005,7 @@ func TestGrokSelfTestManifest(t *testing.T) {
 	if err := json.Unmarshal(out, &m); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, string(out))
 	}
-	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.2" || m["ok"] != true {
+	if m["schemaVersion"] != float64(4) || m["id"] != "grok" || m["pluginVersion"] != "0.8.3" || m["ok"] != true {
 		t.Fatalf("unexpected manifest v4: %s", string(out))
 	}
 }

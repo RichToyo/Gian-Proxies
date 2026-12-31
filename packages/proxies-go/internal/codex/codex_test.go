@@ -671,9 +671,26 @@ func TestHelperProcess(t *testing.T) {
 					"nextCursor": nil,
 				},
 			})
-		case "thread/name/set", "thread/unsubscribe", "thread/archive":
+		case "thread/name/set", "thread/unsubscribe":
+			writeJSON(map[string]any{"id": parsedID, "result": map[string]any{"ok": true}})
+		case "thread/archive":
+			if recPath := os.Getenv("FAKE_CODEX_RECORD_ARCHIVE"); recPath != "" {
+				b, _ := json.Marshal(msg.Params)
+				_ = os.WriteFile(recPath, b, 0600)
+			}
+			if os.Getenv("FAKE_CODEX_ARCHIVE_NOT_FOUND") == "1" {
+				writeJSON(map[string]any{"id": parsedID, "error": map[string]any{"code": 404, "message": "thread not found"}})
+				continue
+			}
 			writeJSON(map[string]any{"id": parsedID, "result": map[string]any{"ok": true}})
 		case "turn/steer":
+			if os.Getenv("FAKE_CODEX_STEER_BUSY") == "1" {
+				writeJSON(map[string]any{
+					"id":    parsedID,
+					"error": map[string]any{"code": -32000, "message": "turn/steer refused: turn is busy"},
+				})
+				continue
+			}
 			threadID, _ := msg.Params["threadId"].(string)
 			writeJSON(map[string]any{"id": parsedID, "result": map[string]any{"ok": true}})
 			writeJSON(map[string]any{
@@ -708,6 +725,10 @@ func TestHelperProcess(t *testing.T) {
 				close(ch)
 			}
 		case "turn/start":
+			if recPath := os.Getenv("FAKE_CODEX_RECORD_TURN"); recPath != "" {
+				b, _ := json.Marshal(msg.Params)
+				_ = os.WriteFile(recPath, b, 0600)
+			}
 			threadID, _ := msg.Params["threadId"].(string)
 			var promptText string
 			if arr, ok := msg.Params["input"].([]any); ok && len(arr) > 0 {

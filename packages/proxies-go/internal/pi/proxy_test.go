@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 			fmt.Println(os.Getenv("PI_FAKE_VERSION"))
 			return
 		}
-		if !slices.Equal(os.Args[1:], []string{"--mode", "rpc"}) {
+		if len(os.Args) < 3 || os.Args[1] != "--mode" || os.Args[2] != "rpc" {
 			panic("unexpected Pi flags")
 		}
 		fakeCLI()
@@ -59,10 +59,32 @@ func fakeCLI() {
 		send(object{"type": "message_update", "assistantMessageEvent": object{"type": kind + "_delta", "delta": "value"}})
 	}
 	model := object{"provider": "local", "id": "family/model"}
+	if os.Getenv("PI_FAKE_CONTEXT_WINDOW") == "1" {
+		model["contextWindow"] = 200000
+	}
+	authGated := os.Getenv("PI_FAKE_AUTH_GATE") == "1"
+	signedInAtStart := true
+	if authGated {
+		signedInAtStart = detectPiAuthState(piConfigHome(os.Getenv), os.Getenv) == piAuthSignedIn
+		if !signedInAtStart {
+			model = object{}
+		}
+	}
+	if pidLog := os.Getenv("PI_FAKE_PID_LOG"); pidLog != "" {
+		if f, err := os.OpenFile(pidLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			_, _ = fmt.Fprintf(f, "%d\n", os.Getpid())
+			_ = f.Close()
+		}
+	}
 	var held string
 	var prompts []object
 	var queue []string
+	var sessionName string
 	configured := false
+	if dumpPath := os.Getenv("PI_FAKE_ARGS_DUMP"); dumpPath != "" {
+		rawArgs, _ := json.Marshal(os.Args[1:])
+		_ = os.WriteFile(dumpPath, rawArgs, 0600)
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var req object
@@ -76,13 +98,34 @@ func fakeCLI() {
 		case "get_state":
 			send(object{"type": "fork.ready", "id": 42, "data": []int{1, 2}})
 			data = object{"model": model, "sessionFile": file, "sessionId": id, "thinkingLevel": "off"}
+			if sessionName != "" {
+				data["sessionName"] = sessionName
+			}
+		case "set_session_name":
+			name, _ := req["name"].(string)
+			if strings.TrimSpace(name) == "" {
+				send(object{"type": "response", "id": rid, "command": kind, "success": false, "error": "empty name"})
+				continue
+			}
+			sessionName = name
+			if dumpPath := os.Getenv("PI_FAKE_RENAME_DUMP"); dumpPath != "" {
+				_ = os.WriteFile(dumpPath, []byte(name), 0600)
+			}
 		case "get_available_models":
-			data["models"] = []object{model, {"provider": "other", "id": "family/model"}}
+			if !signedInAtStart {
+				data["models"] = []object{}
+			} else {
+				data["models"] = []object{model, {"provider": "other", "id": "family/model"}}
+			}
 		case "get_available_thinking_levels":
 			data["levels"] = []string{"off", "high"}
 		case "get_commands":
 			data["commands"] = []object{{"name": "skill:demo", "sourceInfo": object{"scope": "project"}}}
 		case "set_model":
+			if !signedInAtStart {
+				send(object{"type": "response", "id": rid, "command": kind, "success": false, "error": "not authenticated"})
+				continue
+			}
 			if req["provider"] != "other" || req["modelId"] != "family/model" {
 				panic("lost provider")
 			}
@@ -122,6 +165,13 @@ func fakeCLI() {
 			}
 		case "get_session_stats":
 			data = object{"totalMessages": 1, "sessionId": id}
+			if os.Getenv("PI_FAKE_STATS") == "1" {
+				data["tokens"] = object{"input": 500, "output": 120, "cacheRead": 200, "cacheWrite": 50, "total": 870}
+				data["contextUsage"] = object{"tokens": 750, "contextWindow": 200000, "percent": 0.375}
+			} else if os.Getenv("PI_FAKE_STATS") == "null_context" {
+				data["tokens"] = object{"input": 100, "output": 20, "cacheRead": 0, "cacheWrite": 0, "total": 120}
+				data["contextUsage"] = object{"tokens": nil, "contextWindow": 200000, "percent": nil}
+			}
 		case "prompt":
 			prompts = append(prompts, object{"entryId": fmt.Sprintf("e%d", len(prompts)+1)})
 			data["disposition"] = "started"
@@ -186,6 +236,63 @@ func fakeCLI() {
 				held = rid
 				emit("agent_start")
 				continue
+			case "usage_and_diffs":
+				emit("agent_start")
+				emit("turn_start")
+				emit("message_start")
+				send(object{
+					"type":  "message_update",
+					"usage": object{"input": 100, "output": 10, "cacheRead": 40, "cacheWrite": 20, "totalTokens": 170},
+					"assistantMessageEvent": object{"type": "text_delta", "delta": "part1 "},
+				})
+				send(object{
+					"type":  "message_update",
+					"usage": object{"input": 100, "output": 25, "cacheRead": 40, "cacheWrite": 20, "totalTokens": 185},
+					"assistantMessageEvent": object{"type": "text_delta", "delta": "part2"},
+				})
+				send(object{
+					"type": "message_end",
+					"message": object{
+						"role":       "assistant",
+						"stopReason": "toolUse",
+						"usage":      object{"input": 100, "output": 25, "cacheRead": 40, "cacheWrite": 20, "totalTokens": 185},
+					},
+				})
+				// Edit tool with result.details.patch containing a secret.
+				send(object{"type": "tool_execution_start", "toolCallId": "tc-edit", "toolName": "edit", "args": object{"path": "config.go", "edits": []object{{"oldText": "a", "newText": "b"}}}})
+				send(object{
+					"type":       "tool_execution_end",
+					"toolCallId": "tc-edit",
+					"toolName":   "edit",
+					"isError":    false,
+					"result": object{
+						"content": []object{{"type": "text", "text": "Successfully replaced 1 block(s) in config.go."}},
+						"details": object{
+							"patch": "--- config.go\n+++ config.go\n@@ -1,1 +1,1 @@\n-old\n+Authorization: Bearer pi_diff_secret_12345678\n",
+							"diff":  "- 1 old\n+ 1 Authorization: Bearer pi_diff_secret_12345678",
+						},
+					},
+				})
+				// Write tool (details is null in Pi) containing a secret.
+				send(object{"type": "tool_execution_start", "toolCallId": "tc-write", "toolName": "write", "args": object{"path": "env.txt", "content": "TOKEN=sk-pisecret1234567890abcdef\nOK=1\n"}})
+				send(object{
+					"type":       "tool_execution_end",
+					"toolCallId": "tc-write",
+					"toolName":   "write",
+					"isError":    false,
+					"result":     object{"content": []object{{"type": "text", "text": "Successfully wrote to env.txt"}}},
+				})
+				// Failed edit must NOT emit diff.updated.
+				send(object{"type": "tool_execution_start", "toolCallId": "tc-edit-err", "toolName": "edit", "args": object{"path": "bad.go", "edits": []object{{"oldText": "x", "newText": "y"}}}})
+				send(object{
+					"type":       "tool_execution_end",
+					"toolCallId": "tc-edit-err",
+					"toolName":   "edit",
+					"isError":    true,
+					"result":     object{"content": []object{{"type": "text", "text": "not found"}}},
+				})
+				end("stop")
+				emit("agent_settled")
 			case "exit":
 				return
 			default:
@@ -298,7 +405,9 @@ func setupVersion(t *testing.T, version string) *fixture {
 		}
 	})
 	init := f.call("initialize", object{"protocol": object{"name": "gian.proxy", "versions": []string{"2.2"}}}).(sdk.InitializeResult)
-	if init.Capabilities[sdk.CapIntegrationMCPStreamable] != 0 || init.Process.Scope != "session" ||
+	if init.Capabilities[sdk.CapIntegrationMCPStreamable] != 1 || init.Capabilities[sdk.CapEventUsage] != 1 ||
+		init.Capabilities[sdk.CapEventDiff] != 1 || init.Capabilities[sdk.CapSessionRename] != 1 ||
+		init.Process.Scope != "session" ||
 		init.Capabilities[sdk.CapSessionFork] != 1 || init.Capabilities[sdk.CapSessionReplay] != 1 {
 		t.Fatal(init)
 	}

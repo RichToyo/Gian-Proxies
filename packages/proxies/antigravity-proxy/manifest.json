@@ -2,15 +2,22 @@
   "schemaVersion": 4,
   "id": "io.gian.antigravity",
   "displayName": "Antigravity",
-  "pluginVersion": "0.8.2",
+  "pluginVersion": "0.8.3",
   "entry": "proxy.mjs",
-  "protocol": { "name": "gian.proxy", "range": ">=2.2 <3.0" },
-  "process": { "scope": "shared" },
+  "protocol": {
+    "name": "gian.proxy",
+    "range": ">=2.2 <3.0"
+  },
+  "process": {
+    "scope": "shared"
+  },
   "runtime": {
     "kind": "external",
     "id": "antigravity-acp",
     "displayName": "Antigravity ACP Server",
-    "verifiedVersions": ["1.6.6"]
+    "verifiedVersions": [
+      "1.6.6"
+    ]
   },
   "branding": {
     "logo": {

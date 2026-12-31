@@ -2,15 +2,22 @@
   "schemaVersion": 4,
   "id": "works.earendil.pi",
   "displayName": "Pi",
-  "pluginVersion": "0.1.0",
+  "pluginVersion": "0.1.1",
   "entry": "pi-proxy",
-  "protocol": { "name": "gian.proxy", "range": ">=2.2 <3.0" },
-  "process": { "scope": "session" },
+  "protocol": {
+    "name": "gian.proxy",
+    "range": ">=2.2 <3.0"
+  },
+  "process": {
+    "scope": "session"
+  },
   "runtime": {
     "kind": "external",
     "id": "pi",
     "displayName": "Pi CLI",
-    "verifiedVersions": ["1.12.0"]
+    "verifiedVersions": [
+      "1.12.0"
+    ]
   },
   "branding": {
     "logo": {

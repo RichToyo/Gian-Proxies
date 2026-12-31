@@ -119,8 +119,9 @@ type kimiActiveTurn struct {
 	contentText         map[string]string
 	contentJSONLen      map[string]int
 	contentSeg          map[string]int
-	contentDeltaEmitted map[string]bool // contentIds that actually emitted content.delta on wire
-	rejectedContent     map[string]bool // contentIds invalidated by divergence / cross-kind mismatch
+	contentItemByCID    map[string]string // wire contentId -> native item_id
+	contentDeltaEmitted map[string]bool   // contentIds that actually emitted content.delta on wire
+	rejectedContent     map[string]bool   // contentIds invalidated by divergence / cross-kind mismatch
 	nativeItemType      map[string]string
 	itemKind            map[string]string
 	itemText            map[string]string
@@ -129,6 +130,8 @@ type kimiActiveTurn struct {
 	toolItems           map[string]map[string]any
 	toolWireIDs         map[string]string // native tool item_id -> emitted wire activityId
 	activityOpen        map[string]string // wire activityId -> title
+	subagents           map[string]*kimiSubagentState
+	subagentOpen        map[string]string // wire activityId -> title
 	interactions        map[string]*kimiPendingInteraction
 	wireByNativeInt     map[string]string // native interaction_id -> wire interactionId
 	interruptPending    bool
@@ -140,6 +143,14 @@ type kimiActiveTurn struct {
 	lastOutcome         string
 	lastEndReason       string
 	finished            bool
+}
+
+type kimiSubagentState struct {
+	actID   string
+	title   string
+	status  string
+	summary string
+	output  string
 }
 
 type kimiSession struct {
@@ -553,6 +564,7 @@ func (p *Proxy) buildCatalog(ctx context.Context, turnDraft proxysdk.ConfigMap) 
 			{Value: "manual", DisplayName: "Manual"},
 			{Value: "yolo", DisplayName: "Yolo"},
 			{Value: "auto", DisplayName: "Auto"},
+			{Value: "plan", DisplayName: "Plan"},
 		},
 	})
 
@@ -1434,7 +1446,7 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 			subResp.Status = "queued"
 		} else {
 			withdrawSteer()
-			return proxysdk.AcceptedTurnResult{}, err
+			return proxysdk.AcceptedTurnResult{}, mapKimiSteerErr(err)
 		}
 	} else {
 		_ = json.Unmarshal(rawSub, &subResp)
@@ -1444,8 +1456,9 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 		withdrawSteer()
 		if subResp.Status == "running" {
 			_, _ = p.web.Request(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(nativeID)+"/prompts/"+url.PathEscape(steerPromptID)+":abort", nil, map[string]any{}, 5*time.Second)
+			return proxysdk.AcceptedTurnResult{}, proxysdk.ErrTurnNotFound("The Kimi session has no active prompt to steer into.")
 		}
-		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrRuntimeError("The Kimi session has no active prompt to steer into.", false)
+		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrSessionBusy("Kimi refused to queue the steer while the session is busy.", true)
 	}
 	rawSteer, err := p.web.Request(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(nativeID)+"/prompts:steer", nil, map[string]any{
 		"prompt_ids": []string{steerPromptID},
@@ -1453,7 +1466,7 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 	if err != nil {
 		_, _ = p.web.Request(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(nativeID)+"/prompts/"+url.PathEscape(steerPromptID)+":abort", nil, map[string]any{}, 5*time.Second)
 		withdrawSteer()
-		return proxysdk.AcceptedTurnResult{}, err
+		return proxysdk.AcceptedTurnResult{}, mapKimiSteerErr(err)
 	}
 	var steerResp struct {
 		Steered bool `json:"steered"`
@@ -1463,9 +1476,93 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 	if !steerResp.Steered {
 		_, _ = p.web.Request(ctx, http.MethodPost, "/api/v1/sessions/"+url.PathEscape(nativeID)+"/prompts/"+url.PathEscape(steerPromptID)+":abort", nil, map[string]any{}, 5*time.Second)
 		withdrawSteer()
-		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrRuntimeError("Kimi did not confirm steering into the active turn.", false)
+		return proxysdk.AcceptedTurnResult{}, proxysdk.ErrSessionBusy("Kimi refused steering while the session is busy.", true)
 	}
+	p.rotateOpenContentForSteer(s, turn)
 	return proxysdk.AcceptedTurnResult{Accepted: true, TurnID: params.TurnID}, nil
+}
+
+func mapKimiSteerErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var domErr *proxysdk.DomainError
+	if errors.As(err, &domErr) {
+		switch domErr.Code {
+		case proxysdk.DomainSessionBusy,
+			proxysdk.DomainTurnNotFound,
+			proxysdk.DomainRuntimeAuthRequired,
+			proxysdk.DomainSessionNotFound,
+			proxysdk.DomainSessionStale,
+			proxysdk.DomainConfigValueInvalid,
+			proxysdk.DomainCancelled:
+			return domErr
+		default:
+			return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, domErr.Message, true, domErr.Details)
+		}
+	}
+	return proxysdk.ErrSessionBusy(err.Error(), true)
+}
+
+func (p *Proxy) rotateOpenContentForSteer(s *kimiSession, turn *kimiActiveTurn) {
+	type closedSeg struct {
+		cid  string
+		kind string
+		text string
+	}
+	var (
+		toClose []closedSeg
+		scope   proxysdk.TurnScope
+	)
+	p.mu.Lock()
+	if s.activeTurn != turn || turn.finished {
+		p.mu.Unlock()
+		return
+	}
+	scope = proxysdk.TurnScope{SessionID: s.id, StreamID: s.streamID, TurnID: turn.turnID, SourceTurnID: turn.promptID}
+	cids := make([]string, 0, len(turn.contentOpen))
+	for cid := range turn.contentOpen {
+		cids = append(cids, cid)
+	}
+	slices.Sort(cids)
+	for _, cid := range cids {
+		kind := turn.contentOpen[cid]
+		text := turn.contentText[cid]
+		emitted := turn.contentDeltaEmitted != nil && turn.contentDeltaEmitted[cid]
+		rejected := turn.rejectedContent != nil && turn.rejectedContent[cid]
+		delete(turn.contentOpen, cid)
+		delete(turn.contentText, cid)
+		delete(turn.contentJSONLen, cid)
+		if turn.contentDone == nil {
+			turn.contentDone = make(map[string]bool)
+		}
+		turn.contentDone[cid] = true
+		if turn.contentItemByCID != nil {
+			if itemID := turn.contentItemByCID[cid]; itemID != "" {
+				if turn.contentSeg == nil {
+					turn.contentSeg = make(map[string]int)
+				}
+				turn.contentSeg[itemID]++
+			}
+			delete(turn.contentItemByCID, cid)
+		}
+		if emitted {
+			if rejected {
+				text = ""
+			}
+			toClose = append(toClose, closedSeg{cid: cid, kind: kind, text: text})
+		}
+	}
+	p.mu.Unlock()
+
+	for _, item := range toClose {
+		p.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
+			ContentID: item.cid, Kind: item.kind, Format: kimiContentFormat(item.kind), Content: item.text,
+		})
+	}
+	if len(toClose) > 0 {
+		p.orderedSink.WaitPublished(s.streamID)
+	}
 }
 
 func (p *Proxy) handleTurnInterrupt(ctx context.Context, raw json.RawMessage) (proxysdk.AcceptedTurnResult, error) {
@@ -2267,6 +2364,7 @@ func (p *Proxy) processWebFrame(frame map[string]any) {
 	}
 	ft, _ := frame["type"].(string)
 	if agentID, hasAgent := frame["agent_id"].(string); hasAgent && agentID != "" && ft != "session" && agentID != "main" {
+		p.processSubagentWebFrame(frame, nativeID, agentID, ft)
 		return
 	}
 
@@ -3573,17 +3671,25 @@ func (p *Proxy) deliverBoundWebFrame(s *kimiSession, turn *kimiActiveTurn, scope
 				seg = turn.contentSeg[itemID]
 			}
 			cid := kimiWebSegmentCID(turn.promptID, itemID, seg)
+			_, stillOpen := turn.contentOpen[cid]
 			segText := turn.contentText[cid]
 			delete(turn.contentOpen, cid)
 			delete(turn.contentText, cid)
 			delete(turn.contentJSONLen, cid)
-			if turn.contentDone != nil {
-				turn.contentDone[cid] = true
+			if turn.contentItemByCID != nil {
+				delete(turn.contentItemByCID, cid)
 			}
+			if turn.contentDone == nil {
+				turn.contentDone = make(map[string]bool)
+			}
+			alreadyDone := turn.contentDone[cid]
+			turn.contentDone[cid] = true
 			p.mu.Unlock()
-			p.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
-				ContentID: cid, Kind: cKind, Format: kimiContentFormat(cKind), Content: segText,
-			})
+			if stillOpen || (seg == 0 && !alreadyDone) {
+				p.notifier.ContentCompleted(scope, proxysdk.ContentCompletedData{
+					ContentID: cid, Kind: cKind, Format: kimiContentFormat(cKind), Content: segText,
+				})
+			}
 		case "tool_call":
 			cloned := cloneMap(im)
 			p.mu.Lock()
@@ -3615,6 +3721,15 @@ func (p *Proxy) deliverBoundWebFrame(s *kimiSession, turn *kimiActiveTurn, scope
 			p.associateOwnedToolAndFlush(s, turn, scope, itemID, cloned)
 			if ok {
 				p.notifier.ActivityUpdated(scope, act)
+				if act.Status == "succeeded" {
+					if diffText, truncated := extractKimiWebToolDiff(cloned); diffText != "" {
+						p.notifier.DiffUpdated(scope, proxysdk.DiffUpdatedData{
+							DiffID:    eventorder.EncodeDisjointWireID("kimi-diff", kimiWebActivityID("kimi", turn.promptID, itemID)),
+							Diff:      diffText,
+							Truncated: truncated,
+						})
+					}
+				}
 			}
 		case "notification", "system":
 			if act, ok := projectKimiNoticeItem(turn.promptID, im); ok {
@@ -3708,10 +3823,14 @@ func (p *Proxy) appendWebContentDelta(s *kimiSession, turn *kimiActiveTurn, scop
 		if turn.contentDeltaEmitted == nil {
 			turn.contentDeltaEmitted = make(map[string]bool)
 		}
+		if turn.contentItemByCID == nil {
+			turn.contentItemByCID = make(map[string]string)
+		}
 		turn.itemKind[itemID] = cKind
 		turn.itemText[itemID] += chunk
 		turn.contentOpen[cid] = cKind
 		turn.contentText[cid] += chunk
+		turn.contentItemByCID[cid] = itemID
 		turn.contentDeltaEmitted[cid] = true
 		if curJSON == 0 {
 			turn.contentJSONLen[cid] = chunkJSON
@@ -4107,6 +4226,7 @@ func (p *Proxy) finishWebTurn(s *kimiSession, turn *kimiActiveTurn, stopReason s
 	deltaEmitted := turn.contentDeltaEmitted
 	rejectedContent := turn.rejectedContent
 	openAct := turn.activityOpen
+	openSubagents := turn.subagentOpen
 	var unresolvedInteractions []string
 	for id, pi := range turn.interactions {
 		if !pi.resolved {
@@ -4170,6 +4290,23 @@ func (p *Proxy) finishWebTurn(s *kimiSession, turn *kimiActiveTurn, stopReason s
 			Title:        safeTitle,
 			Status:       actTermStatus,
 			Presentation: proxysdk.ActivityPresentation{Type: "tool", Data: map[string]any{"name": safeTitle}},
+		})
+	}
+	for aid, title := range openSubagents {
+		safeTitle := eventorder.BoundWireString(title, eventorder.MaxWireLabelBytes)
+		if strings.TrimSpace(safeTitle) == "" {
+			safeTitle = "Subagent"
+		}
+		agentState := "failed"
+		if actTermStatus == "cancelled" {
+			agentState = "cancelled"
+		}
+		p.notifier.ActivityUpdated(scope, proxysdk.ActivityUpdatedData{
+			ActivityID:   aid,
+			Kind:         "agent",
+			Title:        safeTitle,
+			Status:       actTermStatus,
+			Presentation: proxysdk.ActivityPresentation{Type: "agent", Data: map[string]any{"state": agentState}},
 		})
 	}
 

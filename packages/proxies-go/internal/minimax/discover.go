@@ -11,7 +11,7 @@ import (
 
 const (
 	PluginID       = "io.minimax.code"
-	PluginVersion  = "0.1.0"
+	PluginVersion  = "0.1.1"
 	PluginName     = "MiniMax Code"
 	RuntimeID      = "minimax-code"
 	RuntimeDisplay = "MiniMax Code CLI"

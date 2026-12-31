@@ -36,13 +36,36 @@ func idleTimeoutFromEnv(getenv func(string) string) time.Duration {
 
 // AgentTaskUpdate describes a Claude Code native subagent task lifecycle event.
 type AgentTaskUpdate struct {
-	TaskID      string
-	ToolUseID   string
-	Status      string // "running", "done", "error"
-	Description string
-	AgentType   string
-	Summary     string
-	OutputFile  string
+	TaskID       string
+	ToolUseID    string
+	Status       string // "running", "done", "error"
+	Description  string
+	AgentType    string
+	Summary      string
+	OutputFile   string
+	LastToolName string
+	Usage        map[string]any
+	Text         string
+}
+
+// ToolProgressUpdate describes a streaming `tool_progress` update from Claude CLI.
+type ToolProgressUpdate struct {
+	ToolUseID          string
+	ParentToolUseID    string
+	ToolName           string
+	TaskID             string
+	Description        string
+	Text               string
+	ElapsedTimeSeconds int64
+	HasElapsed         bool
+	Heartbeat          bool
+}
+
+type pendingPermission struct {
+	toolName              string
+	input                 map[string]any
+	permissionSuggestions []any
+	managedRulesOnly      bool
 }
 
 type agentTaskMeta struct {
@@ -60,16 +83,17 @@ type MCPServer struct {
 
 // StreamArgsSpec describes the CLI flags for spawning `claude -p --input-format stream-json`.
 type StreamArgsSpec struct {
-	HostOnly        bool
-	ClaudeSessionID string
-	Resume          bool
-	Model           string
-	PermissionMode  string
-	Effort          string
-	Directories     []string
-	MCPConfigPath   string
-	DisplayName     string
-	CustomArgs      []string
+	HostOnly            bool
+	ClaudeSessionID     string
+	Resume              bool
+	Model               string
+	PermissionMode      string
+	Effort              string
+	Directories         []string
+	MCPConfigPath       string
+	DisplayName         string
+	ForwardSubagentText bool
+	CustomArgs          []string
 }
 
 // ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
@@ -104,11 +128,15 @@ func BuildStreamArgs(spec StreamArgsSpec) []string {
 		spec.Directories = nil
 		spec.PermissionMode = "default"
 		spec.Resume = false
+		spec.ForwardSubagentText = false
 		args = append(args,
 			"--tools", "", "--settings", `{"disableAllHooks":true}`,
 			"--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
 			"--system-prompt", "Use only the tools provided by the Host.",
 		)
+	}
+	if !spec.HostOnly && spec.ForwardSubagentText {
+		args = append(args, "--forward-subagent-text")
 	}
 	if len(spec.Directories) > 0 {
 		args = append(args, "--add-dir")
@@ -151,23 +179,26 @@ func BuildStreamArgs(spec StreamArgsSpec) []string {
 
 // StreamCallbacks receives parsed events from a supervised Claude CLI process.
 type StreamCallbacks struct {
-	OnToolReport           func(*[]string)
-	OnTextDelta            func(itemID, delta string)
-	OnReasoningDelta       func(itemID, delta string)
-	OnToolUse              func(callID, toolName string, input map[string]any)
-	OnToolResult           func(callID string, output any, isError bool)
-	OnAgentTask            func(update AgentTaskUpdate)
-	OnUnknownEvent         func(ev map[string]any)
-	OnAutoClassifierDenied func(action, reason string, consecutive, total int)
-	OnAutoCircuitBreaker   func(trigger string, consecutive, total int)
-	OnPermissionRequest    func(reqID, toolName, description string, input map[string]any)
-	OnPermissionCancelled  func(reqID string)
-	OnUsage                func(usage proxysdk.UsageUpdatedData)
-	OnTurnCompleted        func(finalText string)
-	OnTurnFailed           func(errMsg string, retryable bool)
-	OnDetectedModel        func(modelID string)
-	OnProcessExit          func(err error)
-	OnDebug                func(msg string)
+	OnToolReport            func(*[]string)
+	OnTextDelta             func(itemID, delta string)
+	OnReasoningDelta        func(itemID, delta string)
+	OnToolUse               func(callID, toolName string, input map[string]any)
+	OnToolProgress          func(update ToolProgressUpdate)
+	OnToolResult            func(callID string, output any, isError bool)
+	OnToolResultMeta        func(callID string, output any, isError bool, toolUseResult any)
+	OnAgentTask             func(update AgentTaskUpdate)
+	OnUnknownEvent          func(ev map[string]any)
+	OnAutoClassifierDenied  func(action, reason string, consecutive, total int)
+	OnAutoCircuitBreaker    func(trigger string, consecutive, total int)
+	OnPermissionRequest     func(reqID, toolName, description string, input map[string]any)
+	OnPermissionRequestMeta func(reqID, toolName, description string, input map[string]any, suggestions []any, managedRulesOnly bool)
+	OnPermissionCancelled   func(reqID string)
+	OnUsage                 func(usage proxysdk.UsageUpdatedData)
+	OnTurnCompleted         func(finalText string)
+	OnTurnFailed            func(errMsg string, retryable bool)
+	OnDetectedModel         func(modelID string)
+	OnProcessExit           func(err error)
+	OnDebug                 func(msg string)
 }
 
 type pendingControl struct {
@@ -251,14 +282,15 @@ func (cp *claudePipe) enqueue(ctx context.Context, frame []byte) error {
 // StreamProcess supervises one long-lived `claude -p --input-format stream-json`
 // subprocess for a Claude session with bidirectional control_request/control_response.
 type StreamProcess struct {
-	hostOnly    bool
-	hostServers []MCPServer
-	binaryPath  string
-	cwd         string
-	env         []string
-	getenv      func(string) string
-	customArgs  []string
-	callbacks   StreamCallbacks
+	hostOnly            bool
+	hostServers         []MCPServer
+	forwardSubagentText bool
+	binaryPath          string
+	cwd                 string
+	env                 []string
+	getenv              func(string) string
+	customArgs          []string
+	callbacks           StreamCallbacks
 
 	mu              sync.Mutex
 	pipe            *claudePipe
@@ -270,7 +302,7 @@ type StreamProcess struct {
 	detectedModel   string
 	usageBaseline   map[string]map[string]int64
 	controls        map[string]*pendingControl
-	permissions     map[string]map[string]any // reqID -> original tool input
+	permissions     map[string]pendingPermission // reqID -> original tool permission metadata
 	backgroundTasks map[string]bool
 	turn            *activeStreamTurn
 	idleTimeout     time.Duration
@@ -293,10 +325,18 @@ func NewStreamProcess(binaryPath, cwd string, env []string, getenv func(string) 
 		customArgs:      ParseCustomArgsEnv(getenv),
 		callbacks:       cb,
 		controls:        make(map[string]*pendingControl),
-		permissions:     make(map[string]map[string]any),
+		permissions:     make(map[string]pendingPermission),
 		backgroundTasks: make(map[string]bool),
 		idleTimeout:     idleTimeoutFromEnv(getenv),
 	}
+}
+
+// SetForwardSubagentText enables or disables --forward-subagent-text and
+// subagent progress summaries on newly spawned standard (non-host_only) sessions.
+func (sp *StreamProcess) SetForwardSubagentText(enabled bool) {
+	sp.mu.Lock()
+	sp.forwardSubagentText = enabled
+	sp.mu.Unlock()
 }
 
 // SetCustomArgs overrides the per-agent custom CLI arguments appended to BuildStreamArgs.
@@ -507,19 +547,21 @@ func (sp *StreamProcess) EnsureRunning(
 
 	sp.mu.Lock()
 	customArgs := slices.Clone(sp.customArgs)
+	forwardSubagent := !sp.hostOnly && sp.forwardSubagentText
 	sp.mu.Unlock()
 
 	args := BuildStreamArgs(StreamArgsSpec{
-		HostOnly:        sp.hostOnly,
-		ClaudeSessionID: claudeSessionID,
-		Resume:          resume,
-		Model:           model,
-		PermissionMode:  permissionMode,
-		Effort:          effort,
-		Directories:     directories,
-		MCPConfigPath:   mcpPath,
-		DisplayName:     displayName,
-		CustomArgs:      customArgs,
+		HostOnly:            sp.hostOnly,
+		ClaudeSessionID:     claudeSessionID,
+		Resume:              resume,
+		Model:               model,
+		PermissionMode:      permissionMode,
+		Effort:              effort,
+		Directories:         directories,
+		MCPConfigPath:       mcpPath,
+		DisplayName:         displayName,
+		ForwardSubagentText: forwardSubagent,
+		CustomArgs:          customArgs,
 	})
 
 	child, err := proxysdk.StartProcess(proxysdk.ProcessSpec{
@@ -583,7 +625,12 @@ func (sp *StreamProcess) EnsureRunning(
 	go sp.writeLoop(cp)
 	go sp.readLoop(cp)
 
-	if _, err := sp.Control(ctx, map[string]any{"subtype": "initialize", "hooks": map[string]any{}}, 30*time.Second); err != nil {
+	initReq := map[string]any{"subtype": "initialize", "hooks": map[string]any{}}
+	if forwardSubagent {
+		initReq["forwardSubagentText"] = true
+		initReq["agentProgressSummaries"] = true
+	}
+	if _, err := sp.Control(ctx, initReq, 30*time.Second); err != nil {
 		_ = sp.stopPipe(cp)
 		return err
 	}
@@ -606,8 +653,14 @@ func (sp *StreamProcess) writeLoop(cp *claudePipe) {
 	}
 }
 
-// SendPrompt begins a turn by sending a user frame with a fresh UUID.
+// SendPrompt begins a turn by sending a text user frame with a fresh UUID.
 func (sp *StreamProcess) SendPrompt(content string) error {
+	return sp.SendPromptContent(content)
+}
+
+// SendPromptContent begins a turn by sending a string or Anthropic content-block
+// array user frame with a fresh UUID.
+func (sp *StreamProcess) SendPromptContent(content any) error {
 	if err := sp.WaitPendingInterrupt(context.Background()); err != nil {
 		return err
 	}
@@ -630,8 +683,13 @@ func (sp *StreamProcess) SendPrompt(content string) error {
 	return sp.writeUserFrame(cp, content, uuid)
 }
 
-// Steer sends an in-turn user message on stdin.
+// Steer sends an in-turn text user message on stdin.
 func (sp *StreamProcess) Steer(content string) error {
+	return sp.SteerContent(content)
+}
+
+// SteerContent sends an in-turn string or multimodal content-block array on stdin.
+func (sp *StreamProcess) SteerContent(content any) error {
 	uuid := proxysdk.NewUUID()
 	sp.mu.Lock()
 	cp := sp.pipe
@@ -659,7 +717,7 @@ func (sp *StreamProcess) claimTurnFinalizeLocked(turn *activeStreamTurn) bool {
 	turn.finalized = true
 	if sp.turn == turn {
 		sp.turn = nil
-		sp.permissions = make(map[string]map[string]any)
+		sp.permissions = make(map[string]pendingPermission)
 		sp.armIdleTimerLocked()
 	}
 	return true
@@ -678,7 +736,7 @@ func (sp *StreamProcess) Interrupt(ctx context.Context) error {
 		return proxysdk.ErrTurnNotFound("No active turn to interrupt.")
 	}
 	turn.interrupted = true
-	sp.permissions = make(map[string]map[string]any)
+	sp.permissions = make(map[string]pendingPermission)
 	done := make(chan struct{})
 	cp.pendingInterrupt = done
 	sp.mu.Unlock()
@@ -721,8 +779,14 @@ func (sp *StreamProcess) Interrupt(ctx context.Context) error {
 
 // RespondPermission replies to a pending `can_use_tool` control_request.
 func (sp *StreamProcess) RespondPermission(reqID, behavior string, answers map[string]string, denyMsg string) error {
+	return sp.RespondPermissionWithScope(reqID, behavior, false, answers, denyMsg)
+}
+
+// RespondPermissionWithScope replies to a pending `can_use_tool` control_request,
+// optionally attaching session-scoped `updatedPermissions` when allowSession is true.
+func (sp *StreamProcess) RespondPermissionWithScope(reqID, behavior string, allowSession bool, answers map[string]string, denyMsg string) error {
 	sp.mu.Lock()
-	origInput, ok := sp.permissions[reqID]
+	pending, ok := sp.permissions[reqID]
 	delete(sp.permissions, reqID)
 	cp := sp.pipe
 	sp.mu.Unlock()
@@ -731,8 +795,8 @@ func (sp *StreamProcess) RespondPermission(reqID, behavior string, answers map[s
 	}
 	var resp map[string]any
 	if behavior == "allow" {
-		updated := make(map[string]any, len(origInput)+1)
-		for k, v := range origInput {
+		updated := make(map[string]any, len(pending.input)+1)
+		for k, v := range pending.input {
 			updated[k] = v
 		}
 		if len(answers) > 0 {
@@ -741,6 +805,11 @@ func (sp *StreamProcess) RespondPermission(reqID, behavior string, answers map[s
 		resp = map[string]any{
 			"behavior":     "allow",
 			"updatedInput": updated,
+		}
+		if allowSession && !pending.managedRulesOnly {
+			if perms := buildClaudeSessionPermissions(pending.toolName, pending.permissionSuggestions); len(perms) > 0 {
+				resp["updatedPermissions"] = perms
+			}
 		}
 	} else {
 		if denyMsg == "" {
@@ -823,7 +892,7 @@ func (sp *StreamProcess) stopPipe(target *claudePipe) error {
 	}
 	controls := sp.controls
 	sp.controls = make(map[string]*pendingControl)
-	sp.permissions = make(map[string]map[string]any)
+	sp.permissions = make(map[string]pendingPermission)
 	sp.backgroundTasks = make(map[string]bool)
 	sp.usageBaseline = nil
 	sp.turn = nil
@@ -842,7 +911,7 @@ func (sp *StreamProcess) stopPipe(target *claudePipe) error {
 	return nil
 }
 
-func (sp *StreamProcess) writeUserFrame(cp *claudePipe, content, uuid string) error {
+func (sp *StreamProcess) writeUserFrame(cp *claudePipe, content any, uuid string) error {
 	return sp.writeJSON(context.Background(), cp, map[string]any{
 		"type":               "user",
 		"session_id":         "",
@@ -927,7 +996,7 @@ func (sp *StreamProcess) handleExit(cp *claudePipe, waitErr error) {
 		wonFinalize = sp.claimTurnFinalizeLocked(turn)
 	} else {
 		sp.turn = nil
-		sp.permissions = make(map[string]map[string]any)
+		sp.permissions = make(map[string]pendingPermission)
 	}
 	sp.mu.Unlock()
 
@@ -1103,8 +1172,16 @@ func (sp *StreamProcess) handleLine(cp *claudePipe, line string) {
 	case "stream_event":
 		inner, _ := ev["event"].(map[string]any)
 		if inner != nil {
-			sp.handlePartial(turn, inner)
+			if parentToolUseID, _ := ev["parent_tool_use_id"].(string); parentToolUseID != "" {
+				sp.handleSubagentPartial(cp, parentToolUseID, inner)
+			} else {
+				sp.handlePartial(turn, inner)
+			}
 		}
+		return
+
+	case "tool_progress":
+		sp.handleToolProgress(ev)
 		return
 
 	case "system":
@@ -1135,6 +1212,48 @@ func (sp *StreamProcess) handleLine(cp *claudePipe, line string) {
 						AgentType:   agentType,
 					})
 				}
+			}
+		case "task_progress":
+			taskID, _ := ev["task_id"].(string)
+			toolUseID, _ := ev["tool_use_id"].(string)
+			desc, _ := ev["description"].(string)
+			agentType, _ := ev["subagent_type"].(string)
+			summary, _ := ev["summary"].(string)
+			lastTool, _ := ev["last_tool_name"].(string)
+			usageMap, _ := ev["usage"].(map[string]any)
+			sp.mu.Lock()
+			known := cp.agentTasks[taskID]
+			if toolUseID == "" {
+				toolUseID = known.toolUseID
+			}
+			if desc == "" {
+				desc = known.description
+			}
+			if agentType == "" {
+				agentType = known.agentType
+			}
+			if taskID != "" {
+				if cp.agentTasks == nil {
+					cp.agentTasks = make(map[string]agentTaskMeta)
+				}
+				cp.agentTasks[taskID] = agentTaskMeta{
+					toolUseID:   toolUseID,
+					description: desc,
+					agentType:   agentType,
+				}
+			}
+			sp.mu.Unlock()
+			if taskID != "" && sp.callbacks.OnAgentTask != nil {
+				sp.callbacks.OnAgentTask(AgentTaskUpdate{
+					TaskID:       taskID,
+					ToolUseID:    toolUseID,
+					Status:       "running",
+					Description:  desc,
+					AgentType:    agentType,
+					Summary:      summary,
+					LastToolName: lastTool,
+					Usage:        usageMap,
+				})
 			}
 		case "task_notification":
 			taskID, _ := ev["task_id"].(string)
@@ -1184,9 +1303,17 @@ func (sp *StreamProcess) handleLine(cp *claudePipe, line string) {
 		sp.emitAutoCircuitBreaker(ev)
 
 	case "assistant":
-		sp.handleAssistant(turn, ev)
+		if parentToolUseID, _ := ev["parent_tool_use_id"].(string); parentToolUseID != "" {
+			sp.handleSubagentAssistant(cp, parentToolUseID, ev)
+		} else {
+			sp.handleAssistant(turn, ev)
+		}
 
 	case "user":
+		if parentToolUseID, _ := ev["parent_tool_use_id"].(string); parentToolUseID != "" {
+			return
+		}
+		toolUseResult := ev["tool_use_result"]
 		msg, _ := ev["message"].(map[string]any)
 		blocks, _ := msg["content"].([]any)
 		for _, rb := range blocks {
@@ -1199,7 +1326,9 @@ func (sp *StreamProcess) handleLine(cp *claudePipe, line string) {
 				continue
 			}
 			isErr, _ := b["is_error"].(bool)
-			if sp.callbacks.OnToolResult != nil {
+			if sp.callbacks.OnToolResultMeta != nil {
+				sp.callbacks.OnToolResultMeta(callID, b["content"], isErr, toolUseResult)
+			} else if sp.callbacks.OnToolResult != nil {
 				sp.callbacks.OnToolResult(callID, b["content"], isErr)
 			}
 		}
@@ -1249,6 +1378,7 @@ var (
 		"user":                   true,
 		"result":                 true,
 		"stream_event":           true,
+		"tool_progress":          true,
 		"control_request":        true,
 		"control_response":       true,
 		"control_cancel_request": true,
@@ -1258,17 +1388,15 @@ var (
 	handledSystemSubtypes = map[string]bool{
 		"init":                   true,
 		"task_started":           true,
+		"task_progress":          true,
 		"task_notification":      true,
 		"compact_boundary":       true,
 		"auto_classifier_denied": true,
 		"auto_circuit_breaker":   true,
 	}
-	ignoredStreamEventTypes = map[string]bool{
-		"tool_progress": true,
-	}
-	ignoredSystemSubtypes = map[string]bool{
+	ignoredStreamEventTypes = map[string]bool{}
+	ignoredSystemSubtypes   = map[string]bool{
 		"thinking_tokens":          true,
-		"task_progress":            true,
 		"task_updated":             true,
 		"background_tasks_changed": true,
 		"vcs_state_changed":        true,
@@ -1344,11 +1472,18 @@ func (sp *StreamProcess) handleControlRequest(cp *claudePipe, ev map[string]any)
 		if desc == "" {
 			desc = fmt.Sprintf("Tool %s requires permission.", toolName)
 		}
+		suggestions, _ := req["permission_suggestions"].([]any)
+		managedRulesOnly, _ := req["allow_managed_permission_rules_only"].(bool)
 
 		sp.mu.Lock()
 		active := sp.turn != nil && !sp.turn.interrupted
 		if active {
-			sp.permissions[reqID] = input
+			sp.permissions[reqID] = pendingPermission{
+				toolName:              toolName,
+				input:                 input,
+				permissionSuggestions: suggestions,
+				managedRulesOnly:      managedRulesOnly,
+			}
 		}
 		sp.mu.Unlock()
 
@@ -1377,7 +1512,9 @@ func (sp *StreamProcess) handleControlRequest(cp *claudePipe, ev map[string]any)
 			_ = sp.RespondPermission(reqID, behavior, nil, "Only Host MCP tools are permitted.")
 			return
 		}
-		if sp.callbacks.OnPermissionRequest != nil {
+		if sp.callbacks.OnPermissionRequestMeta != nil {
+			sp.callbacks.OnPermissionRequestMeta(reqID, toolName, desc, input, suggestions, managedRulesOnly)
+		} else if sp.callbacks.OnPermissionRequest != nil {
 			sp.callbacks.OnPermissionRequest(reqID, toolName, desc, input)
 		}
 		return
@@ -1414,6 +1551,122 @@ func (sp *StreamProcess) handleEcho(ev map[string]any) {
 	if uuid == turn.openingUUID {
 		turn.live = true
 	}
+}
+
+func (sp *StreamProcess) handleToolProgress(ev map[string]any) {
+	if sp.callbacks.OnToolProgress == nil {
+		return
+	}
+	toolUseID := firstNonEmptyString(ev, "tool_use_id", "tool_id")
+	if toolUseID == "" {
+		return
+	}
+	parentID, _ := ev["parent_tool_use_id"].(string)
+	toolName := firstNonEmptyString(ev, "tool_name", "name")
+	taskID, _ := ev["task_id"].(string)
+	desc, _ := ev["description"].(string)
+	text := firstNonEmptyString(ev, "content", "output", "delta", "message", "progress")
+	elapsed, hasElapsed := nonNegInt64(ev["elapsed_time_seconds"])
+	heartbeat, _ := ev["heartbeat"].(bool)
+	sp.callbacks.OnToolProgress(ToolProgressUpdate{
+		ToolUseID:          toolUseID,
+		ParentToolUseID:    parentID,
+		ToolName:           toolName,
+		TaskID:             taskID,
+		Description:        desc,
+		Text:               text,
+		ElapsedTimeSeconds: elapsed,
+		HasElapsed:         hasElapsed,
+		Heartbeat:          heartbeat,
+	})
+}
+
+func (sp *StreamProcess) resolveSubagentTask(cp *claudePipe, parentToolUseID string) (string, agentTaskMeta) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	for taskID, meta := range cp.agentTasks {
+		if meta.toolUseID == parentToolUseID {
+			return taskID, meta
+		}
+	}
+	return parentToolUseID, agentTaskMeta{toolUseID: parentToolUseID}
+}
+
+func (sp *StreamProcess) handleSubagentPartial(cp *claudePipe, parentToolUseID string, inner map[string]any) {
+	if sp.callbacks.OnAgentTask == nil {
+		return
+	}
+	if itype, _ := inner["type"].(string); itype != "content_block_delta" {
+		return
+	}
+	delta, _ := inner["delta"].(map[string]any)
+	dtype, _ := delta["type"].(string)
+	var text string
+	switch dtype {
+	case "text_delta":
+		text, _ = delta["text"].(string)
+	case "thinking_delta":
+		text, _ = delta["thinking"].(string)
+	}
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	taskID, meta := sp.resolveSubagentTask(cp, parentToolUseID)
+	sp.callbacks.OnAgentTask(AgentTaskUpdate{
+		TaskID:      taskID,
+		ToolUseID:   parentToolUseID,
+		Status:      "running",
+		Description: meta.description,
+		AgentType:   meta.agentType,
+		Text:        text,
+	})
+}
+
+func (sp *StreamProcess) handleSubagentAssistant(cp *claudePipe, parentToolUseID string, ev map[string]any) {
+	if sp.callbacks.OnAgentTask == nil {
+		return
+	}
+	msg, _ := ev["message"].(map[string]any)
+	if msg == nil {
+		return
+	}
+	blocks, _ := msg["content"].([]any)
+	var textParts []string
+	var lastTool string
+	for _, rb := range blocks {
+		b, _ := rb.(map[string]any)
+		if b == nil {
+			continue
+		}
+		switch b["type"] {
+		case "text":
+			if s, ok := b["text"].(string); ok && strings.TrimSpace(s) != "" {
+				textParts = append(textParts, s)
+			}
+		case "thinking", "reasoning":
+			s := firstNonEmptyString(b, "thinking", "text")
+			if strings.TrimSpace(s) != "" {
+				textParts = append(textParts, s)
+			}
+		case "tool_use":
+			if name, ok := b["name"].(string); ok && name != "" {
+				lastTool = name
+			}
+		}
+	}
+	if len(textParts) == 0 && lastTool == "" {
+		return
+	}
+	taskID, meta := sp.resolveSubagentTask(cp, parentToolUseID)
+	sp.callbacks.OnAgentTask(AgentTaskUpdate{
+		TaskID:       taskID,
+		ToolUseID:    parentToolUseID,
+		Status:       "running",
+		Description:  meta.description,
+		AgentType:    meta.agentType,
+		LastToolName: lastTool,
+		Text:         strings.Join(textParts, "\n"),
+	})
 }
 
 func (sp *StreamProcess) handlePartial(turn *activeStreamTurn, inner map[string]any) {

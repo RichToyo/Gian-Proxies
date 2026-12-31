@@ -20,7 +20,7 @@
     "asset": {
       "sha256": "7261f6ab27fd23e574c74466c4a34b6f44bd34a61cbd6e1cda36ea1bdd9c72f2",
       "size": 185918852,
-      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.2/codex-0.180.0-darwin-arm64.tar.gz"
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-codex-v0.8.3/codex-0.180.0-darwin-arm64.tar.gz"
     }
   },
   {
@@ -60,7 +60,7 @@
     "asset": {
       "sha256": "85d5cf436c7560239d9a8de92af0ba12fa63ff257ba5ace157ca57c643141eba",
       "size": 67522801,
-      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.2/kimi-2.12.0-darwin-arm64.tar.gz"
+      "url": "https://github.com/RichToyo/Gian-Proxies/releases/download/proxy-kimi-v0.8.3/kimi-2.12.0-darwin-arm64.tar.gz"
     }
   },
   {

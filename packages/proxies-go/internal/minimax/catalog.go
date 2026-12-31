@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	sdk "github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
@@ -30,15 +31,100 @@ type selection struct {
 	}
 }
 
-func project(raw json.RawMessage, c *connection) sdk.CatalogResult {
+func parseAvailableCommands(raw []any) []sdk.SlashCommand {
+	const maxCommands = 256
+	out := make([]sdk.SlashCommand, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, entry := range raw {
+		if len(out) >= maxCommands {
+			break
+		}
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		name = strings.TrimSpace(name)
+		if name == "" || strings.ContainsAny(name, " \t\r\n") {
+			continue
+		}
+		if !strings.HasPrefix(name, "/") {
+			name = "/" + name
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		desc, _ := m["description"].(string)
+		desc = sdk.TruncateUTF8Bytes(sdk.RedactSensitiveText(strings.TrimSpace(desc)), 1024)
+		hint := ""
+		if inp, ok := m["input"].(map[string]any); ok {
+			if h, ok := inp["hint"].(string); ok {
+				hint = strings.TrimSpace(h)
+			}
+		}
+		if hint == "" {
+			if h, ok := m["inputHint"].(string); ok {
+				hint = strings.TrimSpace(h)
+			}
+		}
+		cmd := sdk.SlashCommand{
+			Name:        sdk.TruncateUTF8Bytes(name, 128),
+			Description: desc,
+			Source:      "runtime",
+		}
+		if hint != "" {
+			cmd.ArgHints = []sdk.SlashArgHint{{
+				Kind:        "free",
+				Placeholder: sdk.TruncateUTF8Bytes(sdk.RedactSensitiveText(hint), 256),
+			}}
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+func mergeSlashCommands(c *connection, dynamic []sdk.SlashCommand) []sdk.SlashCommand {
+	cmds := []sdk.SlashCommand{}
+	seen := map[string]bool{}
+	if c != nil && c.extension(btwMethod) {
+		// BTW answers one question against the latest settled parent reply. It
+		// has no independent transcript or durable sidechat.resume reference.
+		cmds = append(cmds, sdk.SlashCommand{Name: "/btw", Description: "Ask a side question about the last settled reply", Source: "builtin", ArgHints: []sdk.SlashArgHint{{Kind: "free"}}})
+		seen["/btw"] = true
+	}
+	for _, cmd := range dynamic {
+		if cmd.Name == "" || seen[cmd.Name] {
+			continue
+		}
+		seen[cmd.Name] = true
+		cmds = append(cmds, cmd)
+	}
+	return cmds
+}
+
+func project(raw json.RawMessage, c *connection, dynamicCommands ...[]sdk.SlashCommand) sdk.CatalogResult {
 	var sel selection
 	_ = json.Unmarshal(raw, &sel)
 	special := &sdk.SpecialCatalogs{}
-	cat := sdk.CatalogResult{Input: []sdk.InputDescriptor{{Type: "text"}}, ConfigOptions: []sdk.ConfigOption{}, SpecialCatalogs: special, SlashCommands: []sdk.SlashCommand{}}
-	if c.extension(btwMethod) {
-		// BTW answers one question against the latest settled parent reply. It
-		// has no independent transcript or durable sidechat.resume reference.
-		cat.SlashCommands = append(cat.SlashCommands, sdk.SlashCommand{Name: "/btw", Description: "Ask a side question about the last settled reply", Source: "builtin", ArgHints: []sdk.SlashArgHint{{Kind: "free"}}})
+	inputs := []sdk.InputDescriptor{{Type: "text"}}
+	if c != nil && c.supportsImage() {
+		inputs = append(inputs, sdk.InputDescriptor{Type: "localImage"})
+	}
+	var dyn []sdk.SlashCommand
+	if len(dynamicCommands) > 0 {
+		dyn = dynamicCommands[0]
+	}
+	actions := []sdk.CatalogActionDescriptor{
+		{ID: "session.fork", Supported: c != nil && c.supportsFork()},
+		{ID: "session.fork.atTurn", Supported: false},
+	}
+	cat := sdk.CatalogResult{
+		Input:           inputs,
+		ConfigOptions:   []sdk.ConfigOption{},
+		SpecialCatalogs: special,
+		Actions:         actions,
+		SlashCommands:   mergeSlashCommands(c, dyn),
 	}
 	if len(sel.Models.AvailableModels) > 0 {
 		model := option{ID: "model", Name: "Model", CurrentValue: sel.Models.CurrentModelID}
@@ -136,7 +222,10 @@ func (p *Proxy) preview(ctx context.Context, model any) (sdk.CatalogResult, erro
 		return empty, sdk.ErrRuntimeError("Invalid catalog session.", false)
 	}
 	defer c.call(ctx, "session/close", object{"sessionId": res.SessionID})
-	s := &session{native: res.SessionID, conn: c, catalog: project(raw, c)}
+	p.mu.Lock()
+	cmds := slices.Clone(p.commands)
+	p.mu.Unlock()
+	s := &session{native: res.SessionID, conn: c, commands: cmds, catalog: project(raw, c, cmds)}
 	if model != nil {
 		if err := p.apply(ctx, s, sdk.ConfigMap{"model": model}); err != nil {
 			return empty, err
@@ -239,10 +328,11 @@ func (p *Proxy) apply(ctx context.Context, s *session, cfg sdk.ConfigMap) error 
 
 func (p *Proxy) refreshLocked(s *session, raw json.RawMessage, id, value string) {
 	old := s.catalog
-	next := project(raw, s.conn)
+	next := project(raw, s.conn, s.commands)
 	if len(next.ConfigOptions) == 0 {
 		next = old
 		next.ConfigOptions = slices.Clone(old.ConfigOptions)
+		next.SlashCommands = mergeSlashCommands(s.conn, s.commands)
 	} else if current(next, "mode") == nil {
 		for _, o := range old.ConfigOptions {
 			if o.ID == "mode" {
@@ -256,7 +346,7 @@ func (p *Proxy) refreshLocked(s *session, raw json.RawMessage, id, value string)
 		}
 	}
 	s.catalog = revision(next)
-	if s == p.session && s.catalog.CatalogRevision != old.CatalogRevision {
+	if p.sessions[s.id] == s && s.catalog.CatalogRevision != old.CatalogRevision {
 		p.publishLocked(s)
 	}
 }

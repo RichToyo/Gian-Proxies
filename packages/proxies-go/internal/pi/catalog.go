@@ -11,29 +11,34 @@ import (
 	sdk "github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
-func configure(ctx context.Context, r *rpc, cfg sdk.ConfigMap) error {
+func configure(ctx context.Context, r *rpc, cfg sdk.ConfigMap) (int64, error) {
+	var contextWindow int64
 	if value := cfg["model"]; value != nil && value != "" {
 		name, _ := value.(string)
 		provider, id, ok := strings.Cut(name, "/")
 		if !ok || provider == "" || id == "" {
-			return sdk.ErrConfigValueInvalid("Expected provider/modelId.")
+			return 0, sdk.ErrConfigValueInvalid("Expected provider/modelId.")
 		}
-		if err := r.call(ctx, "set_model", object{"provider": provider, "modelId": id}, nil); err != nil {
-			return err
+		var updated model
+		if err := r.call(ctx, "set_model", object{"provider": provider, "modelId": id}, &updated); err != nil {
+			return 0, err
+		}
+		if updated.ContextWindow > 0 {
+			contextWindow = updated.ContextWindow
 		}
 	}
 	if value := cfg["thinking"]; value != nil && value != "" {
 		level, ok := value.(string)
 		var supported struct{ Levels []string }
 		if err := r.call(ctx, "get_available_thinking_levels", nil, &supported); err != nil {
-			return err
+			return contextWindow, err
 		}
 		if !ok || !slices.Contains(supported.Levels, level) {
-			return sdk.ErrConfigValueInvalid("Unsupported Pi thinking level.")
+			return contextWindow, sdk.ErrConfigValueInvalid("Unsupported Pi thinking level.")
 		}
-		return r.call(ctx, "set_thinking_level", object{"level": level}, nil)
+		return contextWindow, r.call(ctx, "set_thinking_level", object{"level": level}, nil)
 	}
-	return nil
+	return contextWindow, nil
 }
 
 func readCatalog(ctx context.Context, r *rpc, current state) (sdk.CatalogResult, error) {
@@ -131,8 +136,9 @@ func (p *Proxy) catalog(ctx context.Context, args sdk.CatalogResolveParams, reso
 	}
 	var r *rpc
 	// Model-specific thinking levels come from Pi, never from a hardcoded
-	// mapping. Draft selection must not change an active conversation.
-	if s == nil || resolve && len(args.TurnConfig) > 0 {
+	// mapping. Draft selection must not change an active conversation, and a
+	// session opened without a confirmed model may hold stale pre-login state.
+	if s == nil || !s.hasConfirmedModel() || resolve && len(args.TurnConfig) > 0 {
 		cwd := ""
 		if s != nil {
 			cwd = s.cwd
@@ -143,7 +149,7 @@ func (p *Proxy) catalog(ctx context.Context, args sdk.CatalogResolveParams, reso
 			return nil, err
 		}
 		defer r.close()
-		if err := configure(ctx, r, args.TurnConfig); err != nil {
+		if _, err := configure(ctx, r, args.TurnConfig); err != nil {
 			return nil, err
 		}
 	} else {

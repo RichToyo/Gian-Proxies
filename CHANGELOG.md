@@ -1,5 +1,21 @@
 # Gian Proxies Changelog
 
+## Catalog 97 candidates - 2026-12-31
+
+- Upgrade Antigravity, Claude, Codex, DSH, Grok, Kimi and ZCode to Proxy 0.8.3,
+  and upgrade MiniMax Code and Pi to Proxy 0.1.1, keeping all nine certified
+  managed Runtime targets unchanged (agy 1.6.6, Claude Code 2.1.358, Codex
+  0.180.0, DeepSeek Harness 0.3.0-rc.5 with Bridge 0.1.16, Grok 1.0.122, Kimi
+  Code 2.12.0, MiniMax Code 0.9.4, Pi 1.12.0 and ZCode 0.18.4).
+- Integrate Proxy Parity Batch 2 across all Go proxies: Wave 2 Claude display,
+  multimodal and session-scoped approval alignment plus Pi usage, MCP, rename
+  and diff parity; Wave 3a Antigravity customization/quota/catalog, MiniMax
+  events/diff/catalog and ZCode discovery/audit fixes; Wave 3b Codex, Kimi and
+  Grok parity, steer ordering, diff/subagent and SESSION_BUSY fixes.
+- Select signed Catalog 96 (`catalog-v1.96.0`) as the base Catalog. Hosted
+  qualification, publication and real account acceptance remain separate from
+  these source changes.
+
 ## Catalog 96 candidates - 2026-12-30
 
 - Upgrade Antigravity, Claude, Codex, DSH, Grok, Kimi and ZCode to Proxy 0.8.2.

@@ -32,16 +32,24 @@ type rpc struct {
 }
 
 func launch(binary, cwd string, onEvent func(*rpc, event), onExit func()) (*rpc, error) {
+	return launchWithArgs(binary, cwd, []string{"--mode", "rpc"}, onEvent, onExit)
+}
+
+func launchWithArgs(binary, cwd string, args []string, onEvent func(*rpc, event), onExit func()) (*rpc, error) {
 	env := childEnv()
 	if cwd != "" {
 		env = sdk.EnvSlice(env, map[string]*string{"PWD": &cwd})
 	}
-	return launchWithEnv(binary, cwd, env, onEvent, onExit)
+	return launchWithEnvArgs(binary, cwd, args, env, onEvent, onExit)
 }
 
 func launchWithEnv(binary, cwd string, env []string, onEvent func(*rpc, event), onExit func()) (*rpc, error) {
+	return launchWithEnvArgs(binary, cwd, []string{"--mode", "rpc"}, env, onEvent, onExit)
+}
+
+func launchWithEnvArgs(binary, cwd string, args []string, env []string, onEvent func(*rpc, event), onExit func()) (*rpc, error) {
 	process, err := sdk.StartProcess(sdk.ProcessSpec{
-		Binary: binary, Args: []string{"--mode", "rpc"}, Dir: cwd, Env: env, Stdin: true, Stdout: true,
+		Binary: binary, Args: args, Dir: cwd, Env: env, Stdin: true, Stdout: true,
 	})
 	if err != nil {
 		return nil, sdk.ErrRuntimeUnavailable("Failed to launch Pi RPC.", true)

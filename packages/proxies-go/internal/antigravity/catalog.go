@@ -617,6 +617,83 @@ func ProjectCatalog(
 	}
 }
 
+// ParseAvailableCommands normalizes ACP `available_commands_update` command
+// entries into Gian SlashCommands, redacting sensitive text and deduplicating.
+func ParseAvailableCommands(raw []any) []proxysdk.SlashCommand {
+	const maxCommands = 256
+	out := make([]proxysdk.SlashCommand, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, entry := range raw {
+		if len(out) >= maxCommands {
+			break
+		}
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, _ := m["name"].(string)
+		name = strings.TrimSpace(name)
+		if name == "" || strings.ContainsAny(name, " \t\r\n") {
+			continue
+		}
+		if !strings.HasPrefix(name, "/") {
+			name = "/" + name
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		desc, _ := m["description"].(string)
+		desc = proxysdk.TruncateUTF8Bytes(proxysdk.RedactSensitiveText(strings.TrimSpace(desc)), 1024)
+		hint := ""
+		if inp, ok := m["input"].(map[string]any); ok {
+			if h, ok := inp["hint"].(string); ok {
+				hint = strings.TrimSpace(h)
+			}
+		}
+		if hint == "" {
+			if h, ok := m["inputHint"].(string); ok {
+				hint = strings.TrimSpace(h)
+			}
+		}
+		cmd := proxysdk.SlashCommand{
+			Name:        proxysdk.TruncateUTF8Bytes(name, 128),
+			Description: desc,
+			Source:      "runtime",
+		}
+		if hint != "" {
+			cmd.ArgHints = []proxysdk.SlashArgHint{{
+				Kind:        "free",
+				Placeholder: proxysdk.TruncateUTF8Bytes(proxysdk.RedactSensitiveText(hint), 256),
+			}}
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+// WithSlashCommands returns a copy of cat with cmds attached. When cmds is
+// empty, CatalogRevision is preserved identically; when non-empty, the command
+// list is folded into CatalogRevision deterministically.
+func WithSlashCommands(cat proxysdk.CatalogResult, cmds []proxysdk.SlashCommand) proxysdk.CatalogResult {
+	if len(cmds) == 0 {
+		if cat.SlashCommands == nil {
+			cat.SlashCommands = []proxysdk.SlashCommand{}
+		}
+		return cat
+	}
+	cloned := make([]proxysdk.SlashCommand, len(cmds))
+	copy(cloned, cmds)
+	cat.SlashCommands = cloned
+	revBytes, _ := proxysdk.MarshalCompactJSON(map[string]any{
+		"base":          cat.CatalogRevision,
+		"slashCommands": cloned,
+	})
+	sum := sha256.Sum256(revBytes)
+	cat.CatalogRevision = hex.EncodeToString(sum[:])
+	return cat
+}
+
 // AgyPermissionOptions returns the 3 session-bound agy CLI permission selectors.
 func AgyPermissionOptions() []proxysdk.ConfigOption {
 	return []proxysdk.ConfigOption{

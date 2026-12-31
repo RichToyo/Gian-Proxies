@@ -9,12 +9,16 @@ import (
 	sdk "github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
-type message struct{ Role, StopReason, ErrorMessage string }
+type message struct {
+	Role, StopReason, ErrorMessage string
+	Usage                          *piUsage `json:"usage"`
+}
 type event struct {
 	WillRetry                                       *bool
 	FinalError                                      string
 	Type, ID, ToolCallID, ToolName                  string
 	AssistantMessageEvent                           struct{ Type, Delta string }
+	Usage                                           *piUsage `json:"usage"`
 	Message                                         json.RawMessage
 	Messages                                        []message
 	Args, PartialResult, Result                     json.RawMessage
@@ -25,8 +29,10 @@ type event struct {
 }
 
 type toolCall struct {
-	title string
-	input any
+	title   string
+	rawName string
+	input   any
+	rawArgs json.RawMessage
 }
 
 type turn struct {
@@ -38,11 +44,16 @@ type turn struct {
 	interrupted                    bool
 	tools                          map[string]toolCall
 	dialogs                        map[string]*dialog
+	msgUsage                       piUsageTotals
+	lastContextUsed                int64
 }
 
 func (s *session) event(r *rpc, e event) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r != nil && s.client != nil && r != s.client {
+		return
+	}
 	t := s.active
 	if t == nil {
 		idleEvent(r, e)
@@ -54,8 +65,12 @@ func (s *session) event(r *rpc, e event) {
 		t.stop, t.failure = "", ""
 	case "turn_start", "message_start":
 		t.cancelEnd()
+		t.msgUsage = piUsageTotals{}
 	case "message_update":
 		t.cancelEnd()
+		if e.Usage != nil {
+			s.observeUsage(e.Usage)
+		}
 		delta := e.AssistantMessageEvent
 		kind := ""
 		switch delta.Type {
@@ -77,6 +92,9 @@ func (s *session) event(r *rpc, e event) {
 		var m message
 		if json.Unmarshal(e.Message, &m) == nil {
 			t.observe(m)
+			if m.Role == "assistant" && m.Usage != nil {
+				s.observeUsage(m.Usage)
+			}
 		}
 	case "tool_execution_start", "tool_execution_update", "tool_execution_end":
 		t.cancelEnd()
@@ -114,6 +132,10 @@ func (s *session) event(r *rpc, e event) {
 		}
 		s.notice("Pi is compacting context.")
 	case "compaction_end":
+		if !e.Aborted && len(e.Result) > 0 {
+			t.lastContextUsed = 0
+			s.notify.TurnUsageUpdated(t.scope, sdk.UsageUpdatedData{HasContext: true, Context: nil})
+		}
 		if t.resumeEnd {
 			t.resumeEnd = false
 			s.deferEnd(t)
@@ -180,6 +202,116 @@ func (s *session) endContent() {
 	}
 }
 
+func (s *session) observeUsage(u *piUsage) {
+	t := s.active
+	if t == nil || u == nil {
+		return
+	}
+	rawIn := nonNegValue(u.Input)
+	out := nonNegValue(u.Output)
+	cacheRead := nonNegValue(u.CacheRead)
+	cacheWrite := nonNegValue(u.CacheWrite)
+	reasoning := nonNegValue(u.Reasoning)
+	total := nonNegValue(u.TotalTokens)
+	if u.TotalTokens == nil {
+		total = rawIn + cacheRead + cacheWrite + out
+	}
+
+	var dRawIn, dOut, dCacheRead, dCacheWrite, dReasoning, dTotal int64
+	if rawIn > t.msgUsage.input {
+		dRawIn = rawIn - t.msgUsage.input
+		t.msgUsage.input = rawIn
+	}
+	if out > t.msgUsage.output {
+		dOut = out - t.msgUsage.output
+		t.msgUsage.output = out
+	}
+	if cacheRead > t.msgUsage.cacheRead {
+		dCacheRead = cacheRead - t.msgUsage.cacheRead
+		t.msgUsage.cacheRead = cacheRead
+	}
+	if cacheWrite > t.msgUsage.cacheWrite {
+		dCacheWrite = cacheWrite - t.msgUsage.cacheWrite
+		t.msgUsage.cacheWrite = cacheWrite
+	}
+	if reasoning > t.msgUsage.reasoning {
+		dReasoning = reasoning - t.msgUsage.reasoning
+		t.msgUsage.reasoning = reasoning
+	}
+	dIn := dRawIn + dCacheRead + dCacheWrite
+	if total > t.msgUsage.total {
+		dTotal = total - t.msgUsage.total
+		t.msgUsage.total = total
+	}
+	if dTotal < dIn+dOut {
+		dTotal = dIn + dOut
+	}
+
+	ctxUsed := rawIn + cacheRead + cacheWrite
+	emitContext := ctxUsed > 0 && ctxUsed != t.lastContextUsed
+	emitDelta := dIn > 0 || dOut > 0 || dCacheRead > 0 || dCacheWrite > 0 || dReasoning > 0 || dTotal > 0
+	if !emitContext && !emitDelta {
+		return
+	}
+
+	var data sdk.UsageUpdatedData
+	if emitContext {
+		t.lastContextUsed = ctxUsed
+		data.HasContext = true
+		data.Context = &sdk.ContextUsage{
+			Used:   ctxUsed,
+			Window: positiveWindowPtr(s.contextWindow),
+		}
+	}
+	if emitDelta {
+		conv := &sdk.ConversationUsage{
+			Mode:              "delta",
+			InputTokens:       sdk.Int64Ptr(dIn),
+			OutputTokens:      sdk.Int64Ptr(dOut),
+			CachedInputTokens: sdk.Int64Ptr(dCacheRead),
+			TotalTokens:       sdk.Int64Ptr(dTotal),
+		}
+		if dCacheWrite > 0 {
+			conv.CacheWriteTokens = sdk.Int64Ptr(dCacheWrite)
+		}
+		if dReasoning > 0 {
+			conv.ReasoningTokens = sdk.Int64Ptr(dReasoning)
+		}
+		data.Conversation = conv
+	}
+	s.notify.TurnUsageUpdated(t.scope, data)
+}
+
+func (s *session) refreshSessionStats() {
+	client := s.client
+	if client == nil || s.closeCtx == nil {
+		return
+	}
+	s.statsWg.Add(1)
+	go func() {
+		defer s.statsWg.Done()
+		ctx, cancel := context.WithTimeout(s.closeCtx, 3*time.Second)
+		defer cancel()
+		var stats piSessionStats
+		if err := client.call(ctx, "get_session_stats", nil, &stats); err != nil {
+			return
+		}
+		usageData, ok := buildPiSessionStatsUsage(stats)
+		if !ok {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.info.State == "closed" {
+			return
+		}
+		if usageData.Context != nil && usageData.Context.Window != nil && *usageData.Context.Window > 0 {
+			s.contextWindow = *usageData.Context.Window
+		}
+		s.notify.SessionUsageUpdated(sdk.SessionScope{SessionID: s.info.ID, StreamID: s.info.StreamID}, usageData)
+	}()
+}
+
 func (s *session) tool(e event) {
 	t := s.active
 	if e.ToolCallID == "" {
@@ -187,10 +319,14 @@ func (s *session) tool(e event) {
 	}
 	call := t.tools[e.ToolCallID]
 	if e.ToolName != "" {
+		call.rawName = e.ToolName
 		call.title = sdk.TruncateUTF8Bytes(sdk.RedactSensitiveText(e.ToolName), 4096)
 	}
 	if call.title == "" {
 		call.title = "Pi tool"
+	}
+	if len(e.Args) > 0 {
+		call.rawArgs = append(json.RawMessage(nil), e.Args...)
 	}
 	if input := sdk.ToolPreview(e.Args); input != nil {
 		call.input = input
@@ -207,6 +343,11 @@ func (s *session) tool(e event) {
 		}
 	}
 	s.activity(e.ToolCallID, call, status, output)
+	if e.Type == "tool_execution_end" && !e.IsError {
+		if diffData, ok := buildPiDiffUpdate(e.ToolCallID, call.rawName, call.rawArgs, e.Result); ok {
+			s.notify.DiffUpdated(t.scope, diffData)
+		}
+	}
 }
 
 func (s *session) activity(id string, call toolCall, status string, output any) {
@@ -266,5 +407,8 @@ func (s *session) finish(reason, failure string) {
 		s.notify.TurnFailed(t.scope, sdk.RuntimeErrorData{DomainCode: sdk.DomainRuntimeError, Message: failure})
 	} else {
 		s.notify.TurnCompleted(t.scope, reason)
+		if reason == "completed" {
+			s.refreshSessionStats()
+		}
 	}
 }

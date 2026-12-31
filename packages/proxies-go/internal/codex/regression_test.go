@@ -242,8 +242,8 @@ func (h *codexTestHarness) init() map[string]any {
 }
 
 func TestCodexVersion046(t *testing.T) {
-	if PluginVersion != "0.8.2" {
-		t.Fatalf("expected codex PluginVersion 0.8.2, got %q", PluginVersion)
+	if PluginVersion != "0.8.3" {
+		t.Fatalf("expected codex PluginVersion 0.8.3, got %q", PluginVersion)
 	}
 }
 

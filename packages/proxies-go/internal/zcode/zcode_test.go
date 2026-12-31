@@ -1182,7 +1182,8 @@ func TestDiscoverProbeAndInstallPlan(t *testing.T) {
 		t.Fatalf("expected OPENAI_API_KEY probe to be ready without official login, got %#v err=%v", pOpenAI, err)
 	}
 	customCfg := filepath.Join(tmp, "custom-provider.json")
-	_ = os.WriteFile(customCfg, []byte(`{}`), 0o600)
+	customProviderJSON := `{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"custom-openai","config":{"access":{"type":"api-key","apiKey":"test-custom-key"}}}]}}}`
+	_ = os.WriteFile(customCfg, []byte(customProviderJSON), 0o600)
 	if pCustom, err := Probe(context.Background(), entry, withEnv(map[string]string{"ZCODE_PERSONAL_PROVIDER_CONFIG_FILE": customCfg})); err != nil || pCustom.ReadinessIssue != nil {
 		t.Fatalf("expected ZCODE_PERSONAL_PROVIDER_CONFIG_FILE probe to be ready without official login, got %#v err=%v", pCustom, err)
 	}
@@ -1190,9 +1191,9 @@ func TestDiscoverProbeAndInstallPlan(t *testing.T) {
 		t.Fatalf("expected ZCODE_SKIP_OFFICIAL_LOGIN=1 probe to be ready, got %#v err=%v", pSkip, err)
 	}
 
-	// 4. Add ~/.zcode/v2/provider_config.json -> fully ready!
+	// 4. Add active custom provider in ~/.zcode/v2/provider_config.json -> fully ready!
 	_ = os.MkdirAll(filepath.Join(tmp, ".zcode", "v2"), 0o755)
-	_ = os.WriteFile(filepath.Join(tmp, ".zcode", "v2", "provider_config.json"), []byte(`{}`), 0o644)
+	_ = os.WriteFile(filepath.Join(tmp, ".zcode", "v2", "provider_config.json"), []byte(customProviderJSON), 0o644)
 	p4, err := Probe(context.Background(), entry, getenv)
 	if err != nil || p4.ReadinessIssue != nil || p4.ContentRoots[0].Mode != "directory" {
 		t.Fatalf("expected ready probe, got %#v err=%v", p4, err)

@@ -19,8 +19,8 @@ type interaction struct {
 func (p *Proxy) ask(c *connection, native string, data sdk.InteractionRequestedData, form bool) sdk.InteractionRespondParams {
 	data.InteractionID = sdk.NewUUID()
 	p.mu.Lock()
-	s := p.session
-	if s == nil || s.conn != c || s.native != native || s.turn == nil || s.turn.cancelled || s.turn.btw {
+	s := p.byNative[native]
+	if s == nil || s.conn != c || s.turn == nil || s.turn.cancelled || s.turn.btw {
 		p.mu.Unlock()
 		return sdk.InteractionRespondParams{}
 	}

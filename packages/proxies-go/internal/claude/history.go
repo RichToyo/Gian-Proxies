@@ -101,6 +101,54 @@ func readInheritedTurnIDs(transcriptPath string) ([]string, error) {
 	return ids, nil
 }
 
+func extractUserPromptContent(msg map[string]any) (string, bool) {
+	if msg == nil {
+		return "", false
+	}
+	if content, ok := msg["content"].(string); ok {
+		if isSystemNoise(content) {
+			return "", false
+		}
+		return content, true
+	}
+	blocks, ok := msg["content"].([]any)
+	if !ok || len(blocks) == 0 {
+		return "", false
+	}
+	var parts []string
+	hasAttachment := false
+	for _, rb := range blocks {
+		b, _ := rb.(map[string]any)
+		if b == nil {
+			continue
+		}
+		btype, _ := b["type"].(string)
+		if btype == "tool_result" {
+			return "", false
+		}
+		switch btype {
+		case "text":
+			if s, ok := b["text"].(string); ok && !isSystemNoise(s) {
+				parts = append(parts, s)
+			}
+		case "image":
+			hasAttachment = true
+			parts = append(parts, "[Attached image]")
+		case "document":
+			hasAttachment = true
+			if title, ok := b["title"].(string); ok && strings.TrimSpace(title) != "" {
+				parts = append(parts, fmt.Sprintf("[Attached document: %s]", title))
+			} else {
+				parts = append(parts, "[Attached document]")
+			}
+		}
+	}
+	if len(parts) == 0 && !hasAttachment {
+		return "", false
+	}
+	return strings.Join(parts, "\n\n"), true
+}
+
 // CountReplayableNativeTurns counts replayable user turns currently on disk.
 func CountReplayableNativeTurns(nativeSessionID, cwd string, getenv func(string) string) int {
 	p := sessionTranscriptPath(nativeSessionID, cwd, getenv)
@@ -121,7 +169,7 @@ func CountReplayableNativeTurns(nativeSessionID, cwd string, getenv func(string)
 			continue
 		}
 		msg, _ := rec["message"].(map[string]any)
-		if content, ok := msg["content"].(string); ok && !isSystemNoise(content) {
+		if _, ok := extractUserPromptContent(msg); ok {
 			count++
 		}
 	}
@@ -163,7 +211,7 @@ func ForkNativeSession(sourceNativeID, targetNativeID, cwd, throughSourceTurnID 
 		}
 		if rec["type"] == "user" {
 			msg, _ := rec["message"].(map[string]any)
-			if content, ok := msg["content"].(string); ok && !isSystemNoise(content) {
+			if content, ok := extractUserPromptContent(msg); ok {
 				prompt := NormalizeNativePrompt(content)
 				srcID := ""
 				if replayIdx < len(inherited) {
@@ -306,7 +354,7 @@ func ListNativeSessions(cwd string, getenv func(string) string) []proxysdk.Nativ
 				}
 				if first == "" && rec["type"] == "user" {
 					msg, _ := rec["message"].(map[string]any)
-					if content, ok := msg["content"].(string); ok && !isSystemNoise(content) {
+					if content, ok := extractUserPromptContent(msg); ok {
 						p := collapseSpacesRe.ReplaceAllString(strings.TrimSpace(NormalizeNativePrompt(content)), " ")
 						if len(p) > 120 {
 							p = p[:117] + "..."
@@ -383,6 +431,7 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 	}
 
 	openTools := make(map[string]string)
+	openToolEdits := make(map[string]claudePendingEdit)
 
 	for _, line := range strings.Split(string(raw), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -406,10 +455,7 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 			if msg == nil {
 				continue
 			}
-			if contentStr, ok := msg["content"].(string); ok {
-				if isSystemNoise(contentStr) {
-					continue
-				}
+			if contentStr, ok := extractUserPromptContent(msg); ok {
 				closeTurn(ts)
 				prompt := NormalizeNativePrompt(contentStr)
 				srcID := ""
@@ -428,6 +474,10 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 				continue
 			}
 			if blocks, ok := msg["content"].([]any); ok && currentTurnOpen {
+				toolUseResult := rec["toolUseResult"]
+				if toolUseResult == nil {
+					toolUseResult = rec["tool_use_result"]
+				}
 				for _, rb := range blocks {
 					b, _ := rb.(map[string]any)
 					if b == nil || b["type"] != "tool_result" {
@@ -442,8 +492,11 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 						name = "tool"
 					}
 					delete(openTools, callID)
+					pendingEdit, hasEdit := openToolEdits[callID]
+					delete(openToolEdits, callID)
 					status := "succeeded"
-					if isErr, _ := b["is_error"].(bool); isErr {
+					isErr, _ := b["is_error"].(bool)
+					if isErr {
 						status = "failed"
 					}
 					emit(proxysdk.NotifyActivityUpdated,
@@ -459,6 +512,13 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "output": proxysdk.RedactToolValue(b["content"])}, proxysdk.MaxActivityJSONBytes),
 							},
 						})
+					if !isErr && hasEdit {
+						if diffData, ok := buildClaudeDiffUpdate(callID, pendingEdit.toolName, pendingEdit.input, toolUseResult); ok {
+							emit(proxysdk.NotifyDiffUpdated,
+								stableHistoryID("diff", map[string]any{"sourceTurnId": currentSourceTurnID, "diffId": diffData.DiffID}),
+								currentSourceTurnID, ts, diffData)
+						}
+					}
 				}
 			}
 
@@ -510,6 +570,10 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 						continue
 					}
 					openTools[cid] = name
+					inputMap, _ := b["input"].(map[string]any)
+					if isClaudeFileEditTool(name) && inputMap != nil {
+						openToolEdits[cid] = claudePendingEdit{toolName: name, input: inputMap}
+					}
 					emit(proxysdk.NotifyActivityUpdated,
 						stableHistoryID("activity", map[string]any{"sourceTurnId": currentSourceTurnID, "activityId": cid, "status": "running"}),
 						currentSourceTurnID, ts,
@@ -523,6 +587,11 @@ func ReplayNativeSession(hostSessionID, nativeSessionID, cwd string, getenv func
 								Data: proxysdk.BoundPresentationData("tool", map[string]any{"name": name, "input": proxysdk.RedactToolValue(b["input"])}, proxysdk.MaxActivityJSONBytes),
 							},
 						})
+					if planData, ok := extractClaudePlanUpdate(nativeSessionID, name, inputMap); ok {
+						emit(proxysdk.NotifyPlanUpdated,
+							stableHistoryID("plan", map[string]any{"sourceTurnId": currentSourceTurnID, "toolUseId": cid}),
+							currentSourceTurnID, ts, planData)
+					}
 				}
 			}
 		}

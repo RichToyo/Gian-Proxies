@@ -1,7 +1,9 @@
 package pi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,8 +16,189 @@ import (
 
 const (
 	PluginID      = "works.earendil.pi"
-	PluginVersion = "0.1.0"
+	PluginVersion = "0.1.1"
+	piAuthHint    = "No Pi provider credentials found. Run `pi` to sign in or configure a provider API key, then retry."
 )
+
+type piAuthState int
+
+const (
+	piAuthUnknown piAuthState = iota
+	piAuthSignedOut
+	piAuthSignedIn
+)
+
+var piProviderAuthEnvVars = []string{
+	"PI_API_KEY",
+	"ANTHROPIC_API_KEY",
+	"ANTHROPIC_OAUTH_TOKEN",
+	"OPENAI_API_KEY",
+	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
+	"OPENROUTER_API_KEY",
+	"XAI_API_KEY",
+	"GROQ_API_KEY",
+	"CEREBRAS_API_KEY",
+	"MISTRAL_API_KEY",
+	"DEEPSEEK_API_KEY",
+	"AZURE_OPENAI_API_KEY",
+	"AWS_BEARER_TOKEN_BEDROCK",
+	"ZAI_API_KEY",
+	"MINIMAX_API_KEY",
+	"KIMI_API_KEY",
+	"AI_GATEWAY_API_KEY",
+	"COPILOT_GITHUB_TOKEN",
+}
+
+var piCredentialValueKeys = []string{
+	"key",
+	"apiKey",
+	"api_key",
+	"access",
+	"accessToken",
+	"access_token",
+	"refresh",
+	"refreshToken",
+	"refresh_token",
+	"token",
+}
+
+const maxPiAuthConfigBytes = 256 * 1024
+
+func piConfigHome(getenv func(string) string) string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	userHome := strings.TrimSpace(getenv("HOME"))
+	if dir := strings.TrimSpace(getenv("PI_CODING_AGENT_DIR")); dir != "" {
+		if dir == "~" && userHome != "" {
+			return filepath.Clean(userHome)
+		}
+		if strings.HasPrefix(dir, "~/") && userHome != "" {
+			return filepath.Join(userHome, dir[2:])
+		}
+		return filepath.Clean(dir)
+	}
+	if dir := strings.TrimSpace(getenv(sdk.AgentHomeEnv)); dir != "" && filepath.IsAbs(dir) {
+		return filepath.Clean(dir)
+	}
+	if userHome != "" {
+		return filepath.Join(userHome, ".pi", "agent")
+	}
+	return ""
+}
+
+func hasPiCredentialFields(obj map[string]any) bool {
+	for _, k := range piCredentialValueKeys {
+		if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// detectPiAuthState performs an offline, non-blocking check of Pi provider
+// environment variables and local auth/model config files without exposing any
+// credential values. Unreadable or malformed files resolve to piAuthUnknown
+// rather than falsely reporting signed-out.
+func detectPiAuthState(configHome string, getenv func(string) string) piAuthState {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	for _, key := range piProviderAuthEnvVars {
+		if strings.TrimSpace(getenv(key)) != "" {
+			return piAuthSignedIn
+		}
+	}
+	if strings.TrimSpace(configHome) == "" {
+		return piAuthUnknown
+	}
+
+	authState := inspectPiAuthFile(filepath.Join(configHome, "auth.json"))
+	if authState == piAuthSignedIn {
+		return piAuthSignedIn
+	}
+	modelsState := inspectPiModelsFile(filepath.Join(configHome, "models.json"))
+	if modelsState == piAuthSignedIn {
+		return piAuthSignedIn
+	}
+	if authState == piAuthUnknown || modelsState == piAuthUnknown {
+		return piAuthUnknown
+	}
+	return piAuthSignedOut
+}
+
+func inspectPiAuthFile(path string) piAuthState {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return piAuthSignedOut
+		}
+		return piAuthUnknown
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxPiAuthConfigBytes {
+		return piAuthUnknown
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return piAuthUnknown
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return piAuthSignedOut
+	}
+	var entries map[string]any
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return piAuthUnknown
+	}
+	for _, v := range entries {
+		switch cred := v.(type) {
+		case string:
+			if strings.TrimSpace(cred) != "" {
+				return piAuthSignedIn
+			}
+		case map[string]any:
+			if hasPiCredentialFields(cred) {
+				return piAuthSignedIn
+			}
+		}
+	}
+	return piAuthSignedOut
+}
+
+func inspectPiModelsFile(path string) piAuthState {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return piAuthSignedOut
+		}
+		return piAuthUnknown
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxPiAuthConfigBytes {
+		return piAuthUnknown
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return piAuthUnknown
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return piAuthSignedOut
+	}
+	var cfg struct {
+		Providers map[string]map[string]any `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return piAuthUnknown
+	}
+	for _, prov := range cfg.Providers {
+		if apiKey, ok := prov["apiKey"].(string); ok && strings.TrimSpace(apiKey) != "" {
+			return piAuthSignedIn
+		}
+		if baseURL, ok := prov["baseUrl"].(string); ok && strings.TrimSpace(baseURL) != "" {
+			return piAuthSignedIn
+		}
+	}
+	return piAuthSignedOut
+}
 
 func Discover(context.Context) (sdk.RuntimeDiscoverResult, error) {
 	result := sdk.RuntimeDiscoverResult{Candidates: []sdk.RuntimeCandidate{}, SetupActions: []sdk.RuntimeSetupAction{
@@ -96,12 +279,28 @@ func probe(ctx context.Context, path string, configured bool) (Runtime, error) {
 			return result, err
 		}
 	}
-	home := os.Getenv("PI_CODING_AGENT_DIR")
-	if home == "" {
-		home = filepath.Join(os.Getenv("HOME"), ".pi", "agent")
+	home := piConfigHome(os.Getenv)
+	var configHome *string
+	if home != "" {
+		configHome = &home
 	}
-	result.RuntimeProbeResult = sdk.RuntimeProbeResult{RuntimeID: "pi", DisplayName: "Pi CLI", Path: path, Version: version, ConfigHome: &home,
-		ContentRoots: []sdk.RuntimeContentRoot{{Path: path, Mode: "file"}}}
+	var readiness *sdk.RuntimeReadinessIssue
+	if detectPiAuthState(home, os.Getenv) == piAuthSignedOut {
+		readiness = &sdk.RuntimeReadinessIssue{
+			Code:       string(sdk.DomainRuntimeAuthRequired),
+			Message:    piAuthHint,
+			Repairable: true,
+		}
+	}
+	result.RuntimeProbeResult = sdk.RuntimeProbeResult{
+		RuntimeID:      "pi",
+		DisplayName:    "Pi CLI",
+		Path:           path,
+		Version:        version,
+		ConfigHome:     configHome,
+		ContentRoots:   []sdk.RuntimeContentRoot{{Path: path, Mode: "file"}},
+		ReadinessIssue: readiness,
+	}
 	// A fork's own major version need not describe its underlying Pi core.
 	result.legacyEnd = !modern || (filepath.Base(path) != "pi" && !strings.HasPrefix(version, "1."))
 	return result, nil

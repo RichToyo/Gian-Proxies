@@ -294,8 +294,10 @@ func (p *Proxy) handle(ctx context.Context, req proxysdk.WireRequest) (any, erro
 	switch req.Method {
 	case proxysdk.MethodCatalogList:
 		return p.handleCatalogList(ctx)
-	case proxysdk.MethodCatalogResolve, proxysdk.MethodSessionNativeDelete:
+	case proxysdk.MethodCatalogResolve:
 		return nil, proxysdk.ErrCapabilityNotSupported(fmt.Sprintf("%s is not supported by codex-proxy.", req.Method))
+	case proxysdk.MethodSessionNativeDelete:
+		return p.handleSessionNativeDelete(ctx, req.Params)
 	case proxysdk.MethodSessionCreate:
 		return p.handleSessionCreate(ctx, req.Params)
 	case proxysdk.MethodSessionGet:
@@ -394,10 +396,12 @@ func (p *Proxy) handleInitialize(raw json.RawMessage) (proxysdk.InitializeResult
 	}
 
 	caps := map[string]int{
+		proxysdk.CapInputLocalFile:            1,
 		proxysdk.CapInputLocalImage:           1,
 		proxysdk.CapInputSkill:                1,
 		proxysdk.CapSessionRename:             1,
 		proxysdk.CapSessionNativeList:         1,
+		proxysdk.CapSessionNativeDelete:       1,
 		proxysdk.CapSessionReplay:             1,
 		proxysdk.CapSessionCreateForkBoundary: 1,
 		proxysdk.CapSidechat:                  1,
@@ -1163,6 +1167,30 @@ func (p *Proxy) handleSessionRename(ctx context.Context, raw json.RawMessage) (p
 	if _, err := p.client.Call(ctx, "thread/name/set", map[string]any{"threadId": threadID, "name": name}, defaultRPCTimeout); err != nil {
 		return proxysdk.OKResult{}, mapAppServerErr(err, proxysdk.DomainRuntimeError)
 	}
+	return proxysdk.OKResult{OK: true}, nil
+}
+
+func (p *Proxy) handleSessionNativeDelete(ctx context.Context, raw json.RawMessage) (proxysdk.OKResult, error) {
+	var params proxysdk.SessionNativeDeleteParams
+	if err := json.Unmarshal(raw, &params); err != nil || strings.TrimSpace(params.NativeSessionID) == "" {
+		return proxysdk.OKResult{}, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "nativeSessionId is required."}
+	}
+	nativeID := strings.TrimSpace(params.NativeSessionID)
+
+	p.mu.Lock()
+	if sess, ok := p.byThread[nativeID]; ok && sess != nil && !sess.closed {
+		p.mu.Unlock()
+		return proxysdk.OKResult{}, proxysdk.ErrSessionBusy("Native session is attached; close it before deleting.", false)
+	}
+	p.mu.Unlock()
+
+	if _, err := p.client.Call(ctx, "thread/archive", map[string]any{"threadId": nativeID}, defaultHistoryTimeout); err != nil {
+		return proxysdk.OKResult{}, mapAppServerErr(err, proxysdk.DomainNativeSessionNotFound)
+	}
+	p.mu.Lock()
+	delete(p.detachedThreads, nativeID)
+	delete(p.compactionUsageGuards, nativeID)
+	p.mu.Unlock()
 	return proxysdk.OKResult{OK: true}, nil
 }
 
@@ -3176,7 +3204,7 @@ func (p *Proxy) handleTurnSteer(ctx context.Context, raw json.RawMessage) (proxy
 		"input":          codexInput,
 		"expectedTurnId": expectedTurnID,
 	}, defaultRPCTimeout); err != nil {
-		return proxysdk.AcceptedTurnResult{}, mapAppServerErr(err, proxysdk.DomainRuntimeError)
+		return proxysdk.AcceptedTurnResult{}, mapCodexSteerErr(err)
 	}
 	p.mu.Lock()
 	if isTurnMutableLocked(sess, at) {
@@ -3391,6 +3419,10 @@ func applyCodexTurnPermissionConfig(turnParams map[string]any, cfg proxysdk.Conf
 		turnParams["sandboxPolicy"] = map[string]any{"type": "workspaceWrite"}
 		turnParams["approvalPolicy"] = "on-request"
 		turnParams["approvalsReviewer"] = "auto_review"
+	case "plan", "read-only":
+		turnParams["sandboxPolicy"] = map[string]any{"type": "readOnly"}
+		turnParams["approvalPolicy"] = "on-request"
+		turnParams["approvalsReviewer"] = "user"
 	case "full-access":
 		turnParams["sandboxPolicy"] = map[string]any{"type": "dangerFullAccess"}
 		turnParams["approvalPolicy"] = "never"
@@ -4902,13 +4934,18 @@ func (p *Proxy) sidechatSnapshotLocked(s *codexSession) proxysdk.SideChatSnapsho
 
 func resolveCodexImages(input []map[string]any, cwd string) {
 	for _, item := range input {
-		if item["type"] == "localImage" {
-			path := item["path"].(string)
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(cwd, path)
-			}
-			item["path"] = filepath.Clean(path)
+		itemType, _ := item["type"].(string)
+		if itemType != "localImage" && itemType != "mention" {
+			continue
 		}
+		path, ok := item["path"].(string)
+		if !ok || path == "" {
+			continue
+		}
+		if !filepath.IsAbs(path) && cwd != "" {
+			path = filepath.Join(cwd, path)
+		}
+		item["path"] = filepath.Clean(path)
 	}
 }
 
@@ -4923,18 +4960,30 @@ func mapCodexInput(items []proxysdk.InputItem) ([]map[string]any, error) {
 			out = append(out, map[string]any{"type": "text", "text": it.Text})
 		case "localImage":
 			it.Path = strings.TrimSpace(it.Path)
-			if it.Path == "" {
+			if it.Path == "" || strings.ContainsRune(it.Path, '\x00') {
 				return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "localImage requires path."}
 			}
 			out = append(out, map[string]any{"type": "localImage", "path": it.Path})
 		case "skill":
 			it.Name, it.Path = strings.TrimSpace(it.Name), strings.TrimSpace(it.Path)
-			if it.Name == "" || it.Path == "" {
+			if it.Name == "" || it.Path == "" || strings.ContainsRune(it.Path, '\x00') {
 				return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "skill requires name and path."}
 			}
 			out = append(out, map[string]any{"type": "skill", "name": it.Name, "path": it.Path})
 		case "localFile":
-			return nil, proxysdk.ErrCapabilityNotSupported("Codex proxy does not support localFile input items.")
+			it.Path = strings.TrimSpace(it.Path)
+			if it.Path == "" || strings.ContainsRune(it.Path, '\x00') {
+				return nil, &proxysdk.WireRequestError{Code: proxysdk.CodeInvalidParams, Message: "localFile requires path."}
+			}
+			name := strings.TrimSpace(it.Name)
+			if name == "" {
+				base := filepath.Base(it.Path)
+				if base == "." || base == string(filepath.Separator) || base == "" {
+					base = "file"
+				}
+				name = base
+			}
+			out = append(out, map[string]any{"type": "mention", "name": name, "path": it.Path})
 		default:
 			return nil, proxysdk.ErrCapabilityNotSupported(fmt.Sprintf("Unsupported input type %q.", it.Type))
 		}
@@ -5305,6 +5354,52 @@ func isCodexThreadNotFoundErr(rpcErr *AppServerError) bool {
 		}
 	}
 	return false
+}
+
+func isCodexTurnEndedSteerErr(rpcErr *AppServerError) bool {
+	if rpcErr == nil {
+		return false
+	}
+	lower := strings.ToLower(rpcErr.Message)
+	for _, needle := range []string{
+		"no active turn",
+		"turn not found",
+		"already completed",
+		"already finished",
+		"turn ended",
+		"not running",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func mapCodexSteerErr(err error) error {
+	var domErr *proxysdk.DomainError
+	if errors.As(err, &domErr) {
+		return domErr
+	}
+	var toErr *AppServerTimeoutError
+	if errors.As(err, &toErr) || errors.Is(err, context.DeadlineExceeded) {
+		return proxysdk.ErrRuntimeUnavailable(err.Error(), true)
+	}
+	if errors.Is(err, context.Canceled) {
+		return proxysdk.ErrCancelled(err.Error())
+	}
+	var rpcErr *AppServerError
+	if errors.As(err, &rpcErr) {
+		details := map[string]any{"nativeCode": rpcErr.Code}
+		if isCodexAuthError(rpcErr.Message) {
+			return proxysdk.NewDomainError(proxysdk.DomainRuntimeAuthRequired, rpcErr.Message, false, details)
+		}
+		if isCodexTurnEndedSteerErr(rpcErr) {
+			return proxysdk.NewDomainError(proxysdk.DomainTurnNotFound, rpcErr.Message, false, details)
+		}
+		return proxysdk.NewDomainError(proxysdk.DomainSessionBusy, rpcErr.Message, true, details)
+	}
+	return mapAppServerErr(err, proxysdk.DomainRuntimeError)
 }
 
 func mapAppServerErr(err error, fallback proxysdk.DomainCode) error {

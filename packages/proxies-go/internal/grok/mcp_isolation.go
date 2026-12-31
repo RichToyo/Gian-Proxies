@@ -185,6 +185,10 @@ func ScanDiskConfiguredMCPServers(cwd string, getenv func(string) string) []stri
 	return names
 }
 
+// hostOnlyDisallowedBuiltinTools lists Grok built-in tools removed in strict
+// host_only sessions alongside `--tools __gian_host_only_none__`.
+const hostOnlyDisallowedBuiltinTools = "run_terminal_cmd,run_terminal_command,write_file,write,search_replace,edit_file,delete_file,read_file,list_dir,grep,glob,find_files,web_search,web_fetch,spawn_subagent,kill_command_or_subagent,wait_commands_or_subagents,enter_plan_mode,exit_plan_mode,ask_user_question,Shell,Await,Execute,StrReplace,EditNotebook,Delete,Agent"
+
 // BuildSpawnArgs builds defense-in-depth `--deny` and `--disallowed-tools` flags
 // for `grok agent --no-leader stdio`. When restrictUserMCP is true (Host MCP
 // boundary sessions, host_only sessions, sidechats, and auxiliary clients),
@@ -192,7 +196,25 @@ func ScanDiskConfiguredMCPServers(cwd string, getenv func(string) string) []stri
 // without Host MCP injection omit `--deny MCPTool(*)` so user and project MCP
 // servers configured in Grok remain usable.
 func BuildSpawnArgs(admitted *AdmittedHostMCP, diskNames []string, restrictUserMCP bool) []string {
+	return BuildSpawnArgsWithProfile(admitted, diskNames, restrictUserMCP, false)
+}
+
+// BuildSpawnArgsWithProfile extends BuildSpawnArgs with strict host_only
+// built-in tool removal (`--tools`, `--disallowed-tools`, `--no-subagents`,
+// `--disable-web-search`, `--no-plan`, `--no-memory`) while keeping admitted
+// Host MCP servers usable and preserving standard sessions untouched.
+func BuildSpawnArgsWithProfile(admitted *AdmittedHostMCP, diskNames []string, restrictUserMCP bool, hostOnly bool) []string {
 	var args []string
+	if hostOnly {
+		args = append(args,
+			"--tools", "__gian_host_only_none__",
+			"--disallowed-tools", hostOnlyDisallowedBuiltinTools,
+			"--no-subagents",
+			"--disable-web-search",
+			"--no-plan",
+			"--no-memory",
+		)
+	}
 	if restrictUserMCP {
 		if admitted == nil || len(admitted.Servers) == 0 {
 			args = append(args, "--deny", "MCPTool(*)", "--disallowed-tools", "search_tool,use_tool")
