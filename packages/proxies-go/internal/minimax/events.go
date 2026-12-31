@@ -36,16 +36,20 @@ type toolCall struct {
 	input any
 }
 
-type bufferedChunk struct {
-	kind string
-	text string
+type sessionUpdatePayload struct {
+	SessionUpdate, ToolCallID, Title, Status, CurrentModeID string
+	Content, RawInput, RawOutput, Result                    json.RawMessage
+	Used, Size                                              int64
+	Entries                                                 []struct{ Content, Status string }
+	AvailableCommands                                       []any `json:"availableCommands"`
 }
 
 type turn struct {
 	scope           sdk.TurnScope
 	cancelled, btw  bool
 	steering        bool
-	steerBuf        []bufferedChunk
+	steerUpdates    []sessionUpdatePayload
+	pendingFinish   *acp.CallOutcome
 	pending         map[string]*interaction
 	tools           map[string]toolCall
 	diffs           map[string][]diffItem
@@ -439,6 +443,14 @@ func (p *Proxy) start(ctx context.Context, in sdk.TurnStartParams) (any, error) 
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.sessions[s.id] == s && s.turn == t {
+			if t.steering {
+				// Defer turn completion until the in-flight steer RPC resolves
+				// so accepted steers always flush the pre-steer content item
+				// before replaying buffered post-steer updates and completing.
+				outcome := out
+				t.pendingFinish = &outcome
+				return
+			}
 			p.finishLocked(s, out)
 		}
 	}()
@@ -510,8 +522,10 @@ func (p *Proxy) steer(ctx context.Context, in sdk.TurnSteerParams) (any, error) 
 	p.mu.Lock()
 	if p.sessions[s.id] == s && s.turn == t {
 		t.steering = false
-		buf := t.steerBuf
-		t.steerBuf = nil
+		updates := t.steerUpdates
+		t.steerUpdates = nil
+		pendingFinish := t.pendingFinish
+		t.pendingFinish = nil
 		if accepted && !t.cancelled {
 			// Complete/close the currently open assistant content item so all
 			// post-steer assistant text allocates a fresh content ID and renders
@@ -519,9 +533,12 @@ func (p *Proxy) steer(ctx context.Context, in sdk.TurnSteerParams) (any, error) 
 			p.flushLocked(s, t)
 		}
 		if !t.cancelled {
-			for _, ch := range buf {
-				p.deltaLocked(s, t, ch.kind, ch.text)
+			for _, u := range updates {
+				p.applyTurnUpdateLocked(s, t, u)
 			}
+		}
+		if pendingFinish != nil {
+			p.finishLocked(s, *pendingFinish)
 		}
 	}
 	p.mu.Unlock()
@@ -545,13 +562,7 @@ func (p *Proxy) publishLocked(s *session) {
 }
 
 func (p *Proxy) update(c *connection, n acp.SessionNotification) {
-	var u struct {
-		SessionUpdate, ToolCallID, Title, Status, CurrentModeID string
-		Content, RawInput, RawOutput, Result                    json.RawMessage
-		Used, Size                                              int64
-		Entries                                                 []struct{ Content, Status string }
-		AvailableCommands                                       []any `json:"availableCommands"`
-	}
+	var u sessionUpdatePayload
 	if json.Unmarshal(n.Update, &u) != nil {
 		return
 	}
@@ -589,6 +600,14 @@ func (p *Proxy) update(c *connection, n acp.SessionNotification) {
 	if t == nil || t.cancelled || t.btw {
 		return
 	}
+	if t.steering {
+		t.steerUpdates = append(t.steerUpdates, u)
+		return
+	}
+	p.applyTurnUpdateLocked(s, t, u)
+}
+
+func (p *Proxy) applyTurnUpdateLocked(s *session, t *turn, u sessionUpdatePayload) {
 	switch u.SessionUpdate {
 	case "agent_message_chunk", "agent_thought_chunk":
 		var block struct{ Type, Text string }
@@ -598,10 +617,6 @@ func (p *Proxy) update(c *connection, n acp.SessionNotification) {
 		kind := "text"
 		if u.SessionUpdate == "agent_thought_chunk" {
 			kind = "reasoning"
-		}
-		if t.steering {
-			t.steerBuf = append(t.steerBuf, bufferedChunk{kind: kind, text: block.Text})
-			return
 		}
 		p.deltaLocked(s, t, kind, block.Text)
 	case "tool_call", "tool_call_update":
@@ -723,11 +738,14 @@ func (p *Proxy) flushLocked(s *session, t *turn) {
 func (p *Proxy) finishLocked(s *session, out acp.CallOutcome) {
 	t := s.turn
 	t.steering = false
-	if len(t.steerBuf) > 0 {
-		buf := t.steerBuf
-		t.steerBuf = nil
-		for _, ch := range buf {
-			p.deltaLocked(s, t, ch.kind, ch.text)
+	t.pendingFinish = nil
+	if len(t.steerUpdates) > 0 {
+		updates := t.steerUpdates
+		t.steerUpdates = nil
+		if !t.cancelled {
+			for _, u := range updates {
+				p.applyTurnUpdateLocked(s, t, u)
+			}
 		}
 	}
 	p.cancelPendingLocked(t)

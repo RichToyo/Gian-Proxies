@@ -2,7 +2,7 @@
   "schema": 1,
   "product": "Gian-Proxies",
   "sourceRepository": "RichToyo/Gian-Dev",
-  "sourceCommit": "7525b1b5d140e0131aa63c8a9febb8a9ca6c21e4",
+  "sourceCommit": "9534ad9e034b6be6149ac564e65af06d31f03a5c",
   "workingTree": false,
   "externalPackages": [
     {
@@ -1331,7 +1331,7 @@
     {
       "source": "packages/proxies-go/internal/minimax/events.go",
       "path": "packages/proxies-go/internal/minimax/events.go",
-      "sha256": "7e153a763f2e4a90e80bff60786972b93a818755390966d037bf0a9a248b9dd5"
+      "sha256": "f7477baad9203cdfc824924b58ff7254e2a014d037124a3681f33c4db48a26cb"
     },
     {
       "source": "packages/proxies-go/internal/minimax/interactions.go",
@@ -5918,7 +5918,7 @@
     {
       "path": "packages/proxies-go/internal/minimax/events.go",
       "mode": 420,
-      "sha256": "7e153a763f2e4a90e80bff60786972b93a818755390966d037bf0a9a248b9dd5"
+      "sha256": "f7477baad9203cdfc824924b58ff7254e2a014d037124a3681f33c4db48a26cb"
     },
     {
       "path": "packages/proxies-go/internal/minimax/interactions.go",
