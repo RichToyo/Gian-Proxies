@@ -254,10 +254,11 @@ func TestToolProfile(t *testing.T) {
 	}
 	tc, exit := newTestHarnessWithOpts(t, bin, harnessOpts{maxNative: 32, qual: makeQualificationForBinary(t, bin, true, false), extraEnv: map[string]string{"HOME": home, profiletest.RecordEnv: dir}})
 	defer func() { tc.inW.Close(); <-exit }()
+	gianURL, _ := gianToolServer(t, greetingBot, 0)
 	call := func(m string, params any) (map[string]any, map[string]any) {
 		if m == "session.create" {
 			tr := params.(map[string]any)["hostServices"].([]map[string]any)[0]["transport"].(map[string]any)
-			tr["url"] = "http://127.0.0.1:8888/internal/mcp"
+			tr["url"] = gianURL
 			tr["headers"] = map[string]string{"Authorization": testValidMCPBearer}
 		}
 		r := tc.callRaw(proxysdk.NewUUID(), m, params)

@@ -1391,6 +1391,7 @@ func TestAntigravityProxyEndToEnd(t *testing.T) {
 	})
 
 	// 4. session.create with streamable-http MCP hostServices -> routed via stdio relay (NEVER direct HTTP!)
+	gianURL, _ := gianToolServer(t, greetingBot, 0)
 	sessRes := tc.call("6", proxysdk.MethodSessionCreate, map[string]any{
 		"sessionId": "agy-s1",
 		"workspace": map[string]any{"cwd": workspace, "roots": []string{workspace}},
@@ -1401,7 +1402,7 @@ func TestAntigravityProxyEndToEnd(t *testing.T) {
 				"protocol": "mcp",
 				"transport": map[string]any{
 					"type":    "streamable-http",
-					"url":     "http://127.0.0.1:45555/internal/mcp",
+					"url":     gianURL,
 					"headers": map[string]any{"Authorization": testValidMCPBearer},
 				},
 			},
@@ -1418,7 +1419,7 @@ func TestAntigravityProxyEndToEnd(t *testing.T) {
 				"protocol": "mcp",
 				"transport": map[string]any{
 					"type":    "streamable-http",
-					"url":     "http://127.0.0.1:45555/internal/mcp",
+					"url":     gianURL,
 					"headers": map[string]any{"Authorization": testValidMCPBearer2},
 				},
 			},

@@ -28,6 +28,7 @@ import (
 )
 
 const (
+	agyCallMCPTool        = "call_mcp_tool"
 	relayChannelEnv       = "GIAN_ACP_CHANNEL"
 	relayChannelKeyEnv    = "GIAN_ACP_CHANNEL_KEY"
 	relayMaxFrameBytes    = 1 * 1024 * 1024 // 1 MiB request cap
@@ -160,6 +161,20 @@ func validateRelayDescriptor(serverName string, services []proxysdk.HostServiceD
 	return svc.Transport.URL, authVal, nil
 }
 
+func newRelayHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		// Never follow HTTP redirects: loopback /internal/mcp must answer directly.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			Proxy:             nil,
+		},
+	}
+}
+
 func relaySocketBaseDir() string {
 	base := os.TempDir()
 	// Avoid macOS 104-byte sockaddr_un.sun_path overflow when $TMPDIR is long.
@@ -227,17 +242,7 @@ func NewStdioMCPRelay(serverName string, services []proxysdk.HostServiceDescript
 		branches:    make(map[*StdioMCPRelay]struct{}),
 		listedTools: make(map[string]bool),
 		aliases:     make(map[string]string),
-		httpClient: &http.Client{
-			Timeout: relayHTTPTimeout,
-			// Never follow HTTP redirects: loopback /internal/mcp must answer directly.
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-			Transport: &http.Transport{
-				DisableKeepAlives: true,
-				Proxy:             nil,
-			},
-		},
+		httpClient:  newRelayHTTPClient(relayHTTPTimeout),
 	}
 	go r.acceptLoop()
 	return r, nil
@@ -321,6 +326,24 @@ func (r *StdioMCPRelay) ListsTool(fullName string) bool {
 		return false
 	}
 	return r.listedTools[fullName]
+}
+
+// asksAboutRelayTool reports whether agy's question is about a tool that this relay lists.
+// Older agy names the tool itself. agy 1.6 asks about its own `call_mcp_tool` and names
+// server and tool in the input (recorded from 1.6.4); there the server has to be this
+// relay's, because an outside server can give its tool any name.
+func asksAboutRelayTool(call map[string]any, r *StdioMCPRelay) bool {
+	meta, _ := call["_meta"].(map[string]any)
+	name, _ := meta[agyToolNameMetaKey].(string)
+	title, _ := call["title"].(string)
+	kind, _ := call["kind"].(string)
+	if name == agyCallMCPTool {
+		input, _ := call["rawInput"].(map[string]any)
+		server, _ := input["ServerName"].(string)
+		tool, _ := input["ToolName"].(string)
+		return server != "" && server == r.cacheName && kind == "execute" && title == "MCP Tool "+tool && r.ListsTool(tool)
+	}
+	return name != "" && kind == "other" && title == "Run "+name && r.ListsTool(name)
 }
 
 // Close cancels in-flight HTTP requests, forcibly closes ALL already-accepted

@@ -35,27 +35,28 @@ test('the real standalone verifier imports without Host and retains the package-
   assert.ok(existsSync(new URL('./build-antigravity-runtime.mjs', builderUrl)));
 });
 
-test('Catalog 98 selects Antigravity at 0.8.4 with agy 1.6.7 against signed Catalog 97', () => {
+test('Catalog 99 selects Antigravity at 0.8.5 (agy 1.6.7) and Claude at 0.8.4 (Claude Code 2.1.358) against signed Catalog 98', () => {
   const selection = JSON.parse(readFileSync(new URL('../release-selection.json', import.meta.url), 'utf8'));
-  const cliVersions = {
-    antigravity: '1.6.7',
+  const expected = {
+    antigravity: { pluginVersion: '0.8.5', cliVersion: '1.6.7' },
+    claude: { pluginVersion: '0.8.4', cliVersion: '2.1.358' },
   };
-  const providers = Object.keys(cliVersions);
+  const providers = Object.keys(expected);
   assert.deepEqual(selection, {
     schema: 1, providers,
-    baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.97.0',
+    baseCatalogRepository: 'RichToyo/Gian-Proxies', baseCatalogTag: 'catalog-v1.98.0',
   });
   const selected = selectReleaseDefinitions(proxyDefinitions, selection);
   assert.deepEqual(selected.map(item => item.id), providers);
   assert.deepEqual(selectRuntimeProviders(providers), providers);
   for (const item of selected) {
-    assert.equal(item.pluginVersion, '0.8.4', item.id);
+    assert.equal(item.pluginVersion, expected[item.id].pluginVersion, item.id);
     assert.equal(item.goOnly, false, item.id);
     const directory = new URL(`../catalog/official-source/plugins/${item.pluginId}/`, builderUrl);
     const entry = JSON.parse(readFileSync(new URL('entry.json', directory)));
     assert.equal(entry.channels.stable.pluginVersion, item.pluginVersion, item.id);
     assert.deepEqual(JSON.parse(readFileSync(new URL('sidecar.json', directory))), item.manifest, item.id);
-    assert.deepEqual(item.runtime.verifiedCliVersions, [cliVersions[item.id]], item.id);
+    assert.deepEqual(item.runtime.verifiedCliVersions, [expected[item.id].cliVersion], item.id);
   }
 });
 
@@ -95,7 +96,7 @@ test('Runtime publication derives its URL and preserves actual candidate digest/
   } };
   const result = withPublishedRuntimeAsset(candidate);
   const repository = standalone ? 'RichToyo/Gian-Proxies' : 'RichToyo/Gian';
-  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.8.4/runtime-fixture.tar.gz`);
+  assert.equal(result.asset.url, `https://github.com/${repository}/releases/download/proxy-antigravity-v0.8.5/runtime-fixture.tar.gz`);
   assert.equal(result.asset.publish, true);
   assert.equal(result.asset.sha256, candidate.asset.sha256);
   assert.equal(result.asset.size, candidate.asset.size);

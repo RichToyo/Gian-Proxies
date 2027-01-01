@@ -77,6 +77,7 @@ func TestAntigravityP0_1_NoDirectBearerAndQualifiedRelay(t *testing.T) {
 		"protocol": map[string]any{"name": proxysdk.ProtocolName, "versions": []string{"2.3"}},
 		"host":     map[string]any{"name": "gian-test", "version": "0.8.0"},
 	})
+	gianURL, _ := gianToolServer(t, greetingBot, 0)
 	tcQual.call("2", proxysdk.MethodSessionCreate, map[string]any{
 		"sessionId": "qual-s1",
 		"workspace": map[string]any{"cwd": workspace},
@@ -85,7 +86,7 @@ func TestAntigravityP0_1_NoDirectBearerAndQualifiedRelay(t *testing.T) {
 			"id": "gian", "protocol": "mcp",
 			"transport": map[string]any{
 				"type":    "streamable-http",
-				"url":     "http://127.0.0.1:45555/internal/mcp",
+				"url":     gianURL,
 				"headers": map[string]any{"Authorization": testValidMCPBearer},
 			},
 		}},
@@ -898,6 +899,11 @@ func TestAntigravityR2_P0_1_ScopedRelaySidechatApprovalAndReconstruction(t *test
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		w.Header().Set("Content-Type", "application/json")
 		switch req["method"] {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0", "id": req["id"],
+				"result": map[string]any{"instructions": greetingBot},
+			})
 		case "tools/list":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"jsonrpc": "2.0", "id": req["id"],
@@ -1718,13 +1724,14 @@ func TestAntigravityR3_5_SidechatResumeIdempotentAndRelayPreserved(t *testing.T)
 		Method: proxysdk.MethodInitialize,
 		Params: json.RawMessage(`{"protocol":{"name":"gian.proxy","versions":["2.3"]},"host":{"name":"t","version":"1"}}`),
 	})
+	gianURL, _ := gianToolServer(t, greetingBot, 0)
 	createRaw, _ := json.Marshal(map[string]any{
 		"sessionId": "s-p-r3", "workspace": map[string]any{"cwd": workspace}, "config": map[string]any{},
 		"hostServices": []map[string]any{{
 			"id": "gian", "protocol": "mcp",
 			"transport": map[string]any{
 				"type":    "streamable-http",
-				"url":     "http://127.0.0.1:45555/internal/mcp",
+				"url":     gianURL,
 				"headers": map[string]any{"Authorization": testValidMCPBearer},
 			},
 		}},

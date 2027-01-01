@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "providers": [
-    "antigravity"
+    "antigravity",
+    "claude"
   ],
-  "baseCatalogTag": "catalog-v1.97.0",
+  "baseCatalogTag": "catalog-v1.98.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"
 }

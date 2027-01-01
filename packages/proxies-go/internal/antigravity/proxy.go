@@ -1635,13 +1635,19 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, raw json.RawMessage) (p
 	}
 	p.mu.Unlock()
 
+	// Ask before a takeover: when Gian doesn't answer, the running session stays as it is.
+	neverAsks, err := p.hostWantsNoQuestions(createCtx, params)
+	if err != nil {
+		return proxysdk.SessionResult{}, err
+	}
+
 	if existing != nil && (sameLiveNative || orphanedCredentialRetry) {
 		if err := p.takeOverSession(createCtx, existing); err != nil {
 			return proxysdk.SessionResult{}, err
 		}
 	}
 
-	profile := BuildLaunchProfile(params.Config, len(params.HostServices) > 0)
+	profile := BuildLaunchProfile(params.Config, neverAsks)
 	if params.ToolProfile == proxysdk.HostOnly {
 		profile = BuildLaunchProfile(proxysdk.ConfigMap{"agy_terminal_sandbox": "on", "agy_tool_permission": "request-review", "agy_outside_files": "ask"}, false)
 		profile.HostOnly = true
@@ -5401,18 +5407,13 @@ func (p *Proxy) onPermissionRequest(laneKey string, req ACPPermissionRequest) AC
 	}
 	at := sess.activeTurn
 
-	// Auto-allow policy for Gian MCP stdio relay tools.
-	if sess.gianTools && !sess.isSidechat && sess.relay != nil && req.ToolCall != nil {
-		meta, _ := req.ToolCall["_meta"].(map[string]any)
-		toolName, _ := meta[agyToolNameMetaKey].(string)
-		title, _ := req.ToolCall["title"].(string)
-		kind, _ := req.ToolCall["kind"].(string)
-		if toolName != "" && sess.relay.ListsTool(toolName) && title == "Run "+toolName && kind == "other" {
-			for _, opt := range req.Options {
-				if opt.Kind == "allow_once" {
-					p.mu.Unlock()
-					return ACPPermissionResponse{Outcome: map[string]any{"outcome": "selected", "optionId": opt.OptionID}}
-				}
+	// Auto-allow policy for Gian MCP stdio relay tools. In a Side Chat whose relay asks
+	// the user itself (scopedRelayPolicy), agy's own question would be a second card.
+	if sess.gianTools && sess.relay != nil && (!sess.isSidechat || sess.relay.policy != nil) && asksAboutRelayTool(req.ToolCall, sess.relay) {
+		for _, opt := range req.Options {
+			if opt.Kind == "allow_once" {
+				p.mu.Unlock()
+				return ACPPermissionResponse{Outcome: map[string]any{"outcome": "selected", "optionId": opt.OptionID}}
 			}
 		}
 	}

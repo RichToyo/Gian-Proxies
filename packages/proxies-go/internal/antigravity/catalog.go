@@ -81,10 +81,10 @@ func ValidatePermissionOptions(cfg proxysdk.ConfigMap) error {
 	return nil
 }
 
-// BuildLaunchProfile resolves the agy lane launch profile from session config
-// and hostServices presence (bots with hostServices run with --dangerously-skip-permissions).
-func BuildLaunchProfile(cfg proxysdk.ConfigMap, isBot bool) AgyLaunchProfile {
-	if isBot {
+// BuildLaunchProfile resolves the agy lane launch profile from session config. A bot or
+// one of its Workers (see hostWantsNoQuestions) runs with --dangerously-skip-permissions.
+func BuildLaunchProfile(cfg proxysdk.ConfigMap, neverAsks bool) AgyLaunchProfile {
+	if neverAsks {
 		return AgyLaunchProfile{NeverAsk: true}
 	}
 	settings := map[string]any{}

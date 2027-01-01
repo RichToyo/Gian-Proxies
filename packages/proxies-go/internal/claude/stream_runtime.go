@@ -2,6 +2,8 @@ package claude
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +19,13 @@ import (
 	"github.com/RichToyo/gian-proxies-go/pkg/proxysdk"
 )
 
-const defaultIdleTimeout = 10 * time.Minute
+const (
+	defaultIdleTimeout       = 10 * time.Minute
+	hostOnlySystemPrompt     = "Use only the tools provided by the Host."
+	defaultMCPReadyTimeout   = 5 * time.Second
+	defaultMCPStatusRPCTime  = 1500 * time.Millisecond
+	defaultMCPReadyPollDelay = 20 * time.Millisecond
+)
 
 func idleTimeoutFromEnv(getenv func(string) string) time.Duration {
 	if getenv == nil {
@@ -84,6 +92,7 @@ type MCPServer struct {
 // StreamArgsSpec describes the CLI flags for spawning `claude -p --input-format stream-json`.
 type StreamArgsSpec struct {
 	HostOnly            bool
+	SystemPrompt        string
 	ClaudeSessionID     string
 	Resume              bool
 	Model               string
@@ -94,6 +103,28 @@ type StreamArgsSpec struct {
 	DisplayName         string
 	ForwardSubagentText bool
 	CustomArgs          []string
+}
+
+// streamLaunchFingerprint records the deterministic launch parameters of a
+// supervised Claude CLI subprocess so EnsureRunning can verify reuse eligibility
+// or trigger a clean teardown and rebuild when non-hot-swappable settings differ.
+type streamLaunchFingerprint struct {
+	BinaryPath          string
+	CWD                 string
+	HostOnly            bool
+	SystemPrompt        string
+	ClaudeSessionID     string
+	Resume              bool
+	Bypass              bool
+	PermissionMode      string
+	Model               string
+	Effort              string
+	Directories         []string
+	MCPServers          []MCPServer
+	DisplayName         string
+	ForwardSubagentText bool
+	CustomArgs          []string
+	EnvHash             string
 }
 
 // ParseCustomArgsEnv decodes JSON-encoded per-agent custom CLI arguments from
@@ -129,11 +160,17 @@ func BuildStreamArgs(spec StreamArgsSpec) []string {
 		spec.PermissionMode = "default"
 		spec.Resume = false
 		spec.ForwardSubagentText = false
+		sysPrompt := spec.SystemPrompt
+		if sysPrompt == "" {
+			sysPrompt = hostOnlySystemPrompt
+		}
 		args = append(args,
 			"--tools", "", "--settings", `{"disableAllHooks":true}`,
 			"--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-			"--system-prompt", "Use only the tools provided by the Host.",
+			"--system-prompt", sysPrompt,
 		)
+	} else if spec.SystemPrompt != "" {
+		args = append(args, "--system-prompt", spec.SystemPrompt)
 	}
 	if !spec.HostOnly && spec.ForwardSubagentText {
 		args = append(args, "--forward-subagent-text")
@@ -187,6 +224,7 @@ type StreamCallbacks struct {
 	OnToolResult            func(callID string, output any, isError bool)
 	OnToolResultMeta        func(callID string, output any, isError bool, toolUseResult any)
 	OnAgentTask             func(update AgentTaskUpdate)
+	OnLimitEvent            func(ev map[string]any)
 	OnUnknownEvent          func(ev map[string]any)
 	OnAutoClassifierDenied  func(action, reason string, consecutive, total int)
 	OnAutoCircuitBreaker    func(trigger string, consecutive, total int)
@@ -232,12 +270,15 @@ type claudePipe struct {
 	stopCh           chan struct{}
 	stopOnce         sync.Once
 	stderrWg         sync.WaitGroup
+	loopWg           sync.WaitGroup
 	mcpConfigPath    string
 	removeMCPOnce    sync.Once
 	expectedStop     atomic.Bool
 	pendingInterrupt chan struct{}
 	agentTasks       map[string]agentTaskMeta
 	running          bool
+	prewarmed        bool
+	fingerprint      streamLaunchFingerprint
 }
 
 func (cp *claudePipe) closeWriter() {
@@ -285,6 +326,7 @@ type StreamProcess struct {
 	hostOnly            bool
 	hostServers         []MCPServer
 	forwardSubagentText bool
+	systemPrompt        string
 	binaryPath          string
 	cwd                 string
 	env                 []string
@@ -306,6 +348,8 @@ type StreamProcess struct {
 	backgroundTasks map[string]bool
 	turn            *activeStreamTurn
 	idleTimeout     time.Duration
+	mcpReadyTimeout time.Duration
+	mcpStatusRPC    time.Duration
 	idleTimer       *time.Timer
 	idleGen         uint64
 	stopEpoch       uint64
@@ -346,6 +390,21 @@ func (sp *StreamProcess) SetCustomArgs(args []string) {
 	sp.mu.Unlock()
 }
 
+// SetSystemPrompt overrides the system prompt passed via --system-prompt on newly
+// spawned processes (host_only defaults to hostOnlySystemPrompt when empty).
+func (sp *StreamProcess) SetSystemPrompt(prompt string) {
+	sp.mu.Lock()
+	sp.systemPrompt = prompt
+	sp.mu.Unlock()
+}
+
+// SetCWD overrides the working directory used for subsequent process launches.
+func (sp *StreamProcess) SetCWD(cwd string) {
+	sp.mu.Lock()
+	sp.cwd = cwd
+	sp.mu.Unlock()
+}
+
 // SetIdleTimeout overrides the idle process timeout (0 disables idle stops).
 // Primarily used as a deterministic test seam.
 func (sp *StreamProcess) SetIdleTimeout(d time.Duration) {
@@ -362,6 +421,16 @@ func (sp *StreamProcess) HasRunningProcess() bool {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
 	return sp.pipe != nil
+}
+
+// ProcessPID returns the PID of the currently attached subprocess, or 0 if none.
+func (sp *StreamProcess) ProcessPID() int {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	if sp.pipe == nil || sp.pipe.sp == nil {
+		return 0
+	}
+	return sp.pipe.sp.PID()
 }
 
 // DetectedModel returns the last model reported by `system:init` for this process.
@@ -449,6 +518,23 @@ func (sp *StreamProcess) onIdleTimerFired(cp *claudePipe, gen uint64) {
 	_ = sp.stopPipe(cp)
 }
 
+// Prewarm starts the supervised Claude CLI subprocess ahead of the first turn,
+// completes the stream-json `initialize` handshake and (when MCP servers are
+// configured) waits for MCP `initialize` + `tools/list` readiness without
+// sending any user prompt or consuming any LLM token.
+func (sp *StreamProcess) Prewarm(
+	ctx context.Context,
+	claudeSessionID string,
+	model string,
+	permissionMode string,
+	effort string,
+	directories []string,
+	mcpServers []MCPServer,
+	displayName string,
+) error {
+	return sp.ensureRunningInternal(ctx, claudeSessionID, false, model, permissionMode, effort, directories, mcpServers, displayName, true)
+}
+
 // EnsureRunning starts or reuses the `claude -p` process for the given settings,
 // restarting if launch-only flags changed or applying runtime control updates in place.
 func (sp *StreamProcess) EnsureRunning(
@@ -462,36 +548,153 @@ func (sp *StreamProcess) EnsureRunning(
 	mcpServers []MCPServer,
 	displayName string,
 ) error {
+	return sp.ensureRunningInternal(ctx, claudeSessionID, resume, model, permissionMode, effort, directories, mcpServers, displayName, false)
+}
+
+func (sp *StreamProcess) buildLaunchFingerprintLocked(
+	claudeSessionID string,
+	resume bool,
+	model string,
+	permissionMode string,
+	effort string,
+	directories []string,
+	mcpServers []MCPServer,
+	displayName string,
+	envHash string,
+) streamLaunchFingerprint {
+	sysPrompt := sp.systemPrompt
+	customArgs := slices.Clone(sp.customArgs)
+	forwardSubagent := !sp.hostOnly && sp.forwardSubagentText
+	dirs := slices.Clone(directories)
 	if sp.hostOnly {
 		permissionMode = "default"
-		directories = nil
+		dirs = nil
 		resume = false
+		customArgs = nil
+		forwardSubagent = false
+		if sysPrompt == "" {
+			sysPrompt = hostOnlySystemPrompt
+		}
 	}
 	if permissionMode == "" {
 		permissionMode = "default"
 	}
-	wantBypass := permissionMode == "bypassPermissions"
+	return streamLaunchFingerprint{
+		BinaryPath:          sp.binaryPath,
+		CWD:                 sp.cwd,
+		HostOnly:            sp.hostOnly,
+		SystemPrompt:        sysPrompt,
+		ClaudeSessionID:     claudeSessionID,
+		Resume:              resume,
+		Bypass:              permissionMode == "bypassPermissions",
+		PermissionMode:      permissionMode,
+		Model:               model,
+		Effort:              effort,
+		Directories:         dirs,
+		MCPServers:          cloneMCPServers(mcpServers),
+		DisplayName:         SanitizeDisplayName(displayName),
+		ForwardSubagentText: forwardSubagent,
+		CustomArgs:          customArgs,
+		EnvHash:             envHash,
+	}
+}
 
+func (sp *StreamProcess) canReuseLocked(cp *claudePipe, want streamLaunchFingerprint) bool {
+	if cp == nil {
+		return false
+	}
+	have := cp.fingerprint
+	if have.BinaryPath != want.BinaryPath ||
+		have.CWD != want.CWD ||
+		have.HostOnly != want.HostOnly ||
+		have.SystemPrompt != want.SystemPrompt ||
+		have.ClaudeSessionID != want.ClaudeSessionID ||
+		have.Bypass != want.Bypass ||
+		have.ForwardSubagentText != want.ForwardSubagentText ||
+		have.EnvHash != want.EnvHash ||
+		!slices.Equal(have.CustomArgs, want.CustomArgs) ||
+		!mcpServersEqual(have.MCPServers, want.MCPServers) ||
+		!containsAll(have.Directories, want.Directories) {
+		return false
+	}
+	// Effort cannot be cleared via apply_flag_settings without respawning.
+	if want.Effort == "" && have.Effort != "" {
+		return false
+	}
+	// A resumed process cannot be downgraded to a fresh --session-id launch.
+	if have.Resume && !want.Resume {
+		return false
+	}
+	// Before the first turn runs on a prewarmed subprocess, also require exact
+	// match on resume mode and display name (--name).
+	if cp.prewarmed {
+		if have.Resume != want.Resume || have.DisplayName != want.DisplayName {
+			return false
+		}
+	}
+	return true
+}
+
+func (sp *StreamProcess) ensureRunningInternal(
+	ctx context.Context,
+	claudeSessionID string,
+	resume bool,
+	model string,
+	permissionMode string,
+	effort string,
+	directories []string,
+	mcpServers []MCPServer,
+	displayName string,
+	prewarm bool,
+) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := sp.WaitPendingInterrupt(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
 	sp.mu.Lock()
 	sp.clearIdleTimerLocked()
-	pipe := sp.pipe
 	stopEpoch := sp.stopEpoch
-	canReuse := pipe != nil &&
-		sp.bypass == wantBypass &&
-		!(effort == "" && sp.effort != "") &&
-		containsAll(sp.directories, directories)
-	curModel := sp.model
-	curPerm := sp.permissionMode
-	curEffort := sp.effort
+	baseEnv := slices.Clone(sp.env)
+	getenv := sp.getenv
+	sp.mu.Unlock()
+
+	launchEnv := LaunchEnv(baseEnv, getenv)
+	envHash := hashLaunchEnv(launchEnv)
+
+	sp.mu.Lock()
+	if sp.stopEpoch != stopEpoch {
+		sp.mu.Unlock()
+		return proxysdk.ErrCancelled("Claude Code stopped during startup.")
+	}
+	want := sp.buildLaunchFingerprintLocked(claudeSessionID, resume, model, permissionMode, effort, directories, mcpServers, displayName, envHash)
+	pipe := sp.pipe
+	wasPrewarmed := pipe != nil && pipe.prewarmed
+	dead := false
+	if pipe != nil && pipe.sp != nil {
+		select {
+		case <-pipe.sp.Done():
+			dead = true
+		default:
+		}
+	}
+	canReuse := !dead && sp.canReuseLocked(pipe, want)
+	var curModel, curPerm, curEffort string
+	if pipe != nil {
+		curModel = pipe.fingerprint.Model
+		curPerm = pipe.fingerprint.PermissionMode
+		curEffort = pipe.fingerprint.Effort
+	}
 	bgCount := len(sp.backgroundTasks)
 	sp.mu.Unlock()
 
 	if pipe != nil && !canReuse {
-		if bgCount > 0 {
+		if bgCount > 0 && !dead {
 			sp.emitDebug(fmt.Sprintf("[runtime] Restarting Claude: launch flags changed; %d background task(s) stop with it", bgCount))
 		}
 		_ = sp.stopPipe(pipe)
@@ -499,76 +702,61 @@ func (sp *StreamProcess) EnsureRunning(
 	}
 
 	if pipe != nil {
-		if model != curModel {
-			var modelVal any
-			if model != "" {
-				modelVal = model
-			}
-			if _, err := sp.Control(ctx, map[string]any{"subtype": "set_model", "model": modelVal}, 15*time.Second); err != nil {
+		if err := sp.applyHotSwappableControls(ctx, pipe, want, curModel, curPerm, curEffort); err != nil {
+			if wasPrewarmed && ctx.Err() == nil {
+				sp.emitDebug(fmt.Sprintf("[runtime] Rebuilding prewarmed Claude process after control update error: %v", err))
+				_ = sp.stopPipe(pipe)
+				pipe = nil
+			} else {
 				return err
 			}
-			sp.mu.Lock()
-			sp.model = model
-			sp.mu.Unlock()
-		}
-		if !wantBypass && permissionMode != curPerm {
-			if _, err := sp.Control(ctx, map[string]any{"subtype": "set_permission_mode", "mode": permissionMode}, 15*time.Second); err != nil {
-				return err
+		} else {
+			if prewarm {
+				sp.mu.Lock()
+				if sp.pipe == pipe {
+					sp.armIdleTimerLocked()
+				}
+				sp.mu.Unlock()
 			}
-			sp.mu.Lock()
-			sp.permissionMode = permissionMode
-			sp.mu.Unlock()
+			return nil
 		}
-		if effort != "" && effort != curEffort {
-			if _, err := sp.Control(ctx, map[string]any{
-				"subtype":  "apply_flag_settings",
-				"settings": map[string]any{"effortLevel": effort},
-			}, 15*time.Second); err != nil {
-				return err
-			}
-			sp.mu.Lock()
-			sp.effort = effort
-			sp.mu.Unlock()
-		}
-		return nil
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if sp.hostOnly && sp.callbacks.OnToolReport != nil {
 		sp.callbacks.OnToolReport(nil)
 	}
 	var mcpPath string
-	if len(mcpServers) > 0 {
+	if len(want.MCPServers) > 0 {
 		var err error
-		mcpPath, err = writeTempMCPConfig(mcpServers)
+		mcpPath, err = writeTempMCPConfig(want.MCPServers)
 		if err != nil {
 			return err
 		}
 	}
 
-	sp.mu.Lock()
-	customArgs := slices.Clone(sp.customArgs)
-	forwardSubagent := !sp.hostOnly && sp.forwardSubagentText
-	sp.mu.Unlock()
-
 	args := BuildStreamArgs(StreamArgsSpec{
-		HostOnly:            sp.hostOnly,
-		ClaudeSessionID:     claudeSessionID,
-		Resume:              resume,
-		Model:               model,
-		PermissionMode:      permissionMode,
-		Effort:              effort,
-		Directories:         directories,
+		HostOnly:            want.HostOnly,
+		SystemPrompt:        want.SystemPrompt,
+		ClaudeSessionID:     want.ClaudeSessionID,
+		Resume:              want.Resume,
+		Model:               want.Model,
+		PermissionMode:      want.PermissionMode,
+		Effort:              want.Effort,
+		Directories:         want.Directories,
 		MCPConfigPath:       mcpPath,
-		DisplayName:         displayName,
-		ForwardSubagentText: forwardSubagent,
-		CustomArgs:          customArgs,
+		DisplayName:         want.DisplayName,
+		ForwardSubagentText: want.ForwardSubagentText,
+		CustomArgs:          want.CustomArgs,
 	})
 
 	child, err := proxysdk.StartProcess(proxysdk.ProcessSpec{
-		Binary: sp.binaryPath,
+		Binary: want.BinaryPath,
 		Args:   args,
-		Dir:    sp.cwd,
-		Env:    LaunchEnv(sp.env, sp.getenv),
+		Dir:    want.CWD,
+		Env:    launchEnv,
 		Stdin:  true,
 		Stdout: true,
 		Stderr: true,
@@ -586,11 +774,13 @@ func (sp *StreamProcess) EnsureRunning(
 		stopCh:        make(chan struct{}),
 		mcpConfigPath: mcpPath,
 		agentTasks:    make(map[string]agentTaskMeta),
+		prewarmed:     prewarm,
+		fingerprint:   want,
 	}
 
 	var initialBaseline map[string]map[string]int64
-	if resume {
-		if saved := ReadSavedModelUsage(claudeSessionID, sp.cwd, sp.getenv); saved != nil {
+	if want.Resume {
+		if saved := ReadSavedModelUsage(want.ClaudeSessionID, want.CWD, sp.getenv); saved != nil {
 			initialBaseline = claudeModelUsageTotals(saved)
 		}
 	}
@@ -608,33 +798,212 @@ func (sp *StreamProcess) EnsureRunning(
 	}
 	sp.clearIdleTimerLocked()
 	sp.pipe = cp
-	sp.bypass = wantBypass
-	sp.directories = append([]string(nil), directories...)
-	sp.model = model
-	sp.permissionMode = permissionMode
-	sp.effort = effort
+	sp.bypass = want.Bypass
+	sp.directories = append([]string(nil), want.Directories...)
+	sp.model = want.Model
+	sp.permissionMode = want.PermissionMode
+	sp.effort = want.Effort
 	sp.usageBaseline = initialBaseline
 	sp.backgroundTasks = make(map[string]bool)
 	sp.mu.Unlock()
 
 	cp.stderrWg.Add(1)
+	cp.loopWg.Add(3)
 	go func() {
+		defer cp.loopWg.Done()
 		defer cp.stderrWg.Done()
 		_, _ = io.Copy(io.Discard, child.Stderr)
 	}()
-	go sp.writeLoop(cp)
-	go sp.readLoop(cp)
+	go func() {
+		defer cp.loopWg.Done()
+		sp.writeLoop(cp)
+	}()
+	go func() {
+		defer cp.loopWg.Done()
+		sp.readLoop(cp)
+	}()
 
 	initReq := map[string]any{"subtype": "initialize", "hooks": map[string]any{}}
-	if forwardSubagent {
+	if want.ForwardSubagentText {
 		initReq["forwardSubagentText"] = true
 		initReq["agentProgressSummaries"] = true
 	}
-	if _, err := sp.Control(ctx, initReq, 30*time.Second); err != nil {
+	if _, err := sp.controlOnPipe(ctx, cp, initReq, 30*time.Second); err != nil {
 		_ = sp.stopPipe(cp)
 		return err
 	}
+	if prewarm && len(want.MCPServers) > 0 {
+		if err := sp.waitForMCPReady(ctx, cp, want.MCPServers); err != nil {
+			_ = sp.stopPipe(cp)
+			return err
+		}
+	}
+	if prewarm {
+		sp.mu.Lock()
+		if sp.pipe == cp {
+			sp.armIdleTimerLocked()
+		}
+		sp.mu.Unlock()
+	}
 	return nil
+}
+
+func (sp *StreamProcess) applyHotSwappableControls(
+	ctx context.Context,
+	cp *claudePipe,
+	want streamLaunchFingerprint,
+	curModel string,
+	curPerm string,
+	curEffort string,
+) error {
+	if want.Model != curModel {
+		var modelVal any
+		if want.Model != "" {
+			modelVal = want.Model
+		}
+		if _, err := sp.controlOnPipe(ctx, cp, map[string]any{"subtype": "set_model", "model": modelVal}, 15*time.Second); err != nil {
+			return err
+		}
+		sp.mu.Lock()
+		if sp.pipe == cp {
+			sp.model = want.Model
+			cp.fingerprint.Model = want.Model
+		}
+		sp.mu.Unlock()
+	}
+	if !want.Bypass && want.PermissionMode != curPerm {
+		if _, err := sp.controlOnPipe(ctx, cp, map[string]any{"subtype": "set_permission_mode", "mode": want.PermissionMode}, 15*time.Second); err != nil {
+			return err
+		}
+		sp.mu.Lock()
+		if sp.pipe == cp {
+			sp.permissionMode = want.PermissionMode
+			cp.fingerprint.PermissionMode = want.PermissionMode
+		}
+		sp.mu.Unlock()
+	}
+	if want.Effort != "" && want.Effort != curEffort {
+		if _, err := sp.controlOnPipe(ctx, cp, map[string]any{
+			"subtype":  "apply_flag_settings",
+			"settings": map[string]any{"effortLevel": want.Effort},
+		}, 15*time.Second); err != nil {
+			return err
+		}
+		sp.mu.Lock()
+		if sp.pipe == cp {
+			sp.effort = want.Effort
+			cp.fingerprint.Effort = want.Effort
+		}
+		sp.mu.Unlock()
+	}
+	return nil
+}
+
+func (sp *StreamProcess) waitForMCPReady(ctx context.Context, cp *claudePipe, servers []MCPServer) error {
+	if len(servers) == 0 {
+		return nil
+	}
+	expected := make(map[string]bool, len(servers))
+	for _, s := range servers {
+		if s.Name != "" {
+			expected[s.Name] = true
+		}
+	}
+	if len(expected) == 0 {
+		return nil
+	}
+
+	sp.mu.Lock()
+	totalTimeout := sp.mcpReadyTimeout
+	rpcBudget := sp.mcpStatusRPC
+	sp.mu.Unlock()
+	if totalTimeout <= 0 {
+		totalTimeout = defaultMCPReadyTimeout
+	}
+	if rpcBudget <= 0 {
+		rpcBudget = defaultMCPStatusRPCTime
+	}
+
+	deadline := time.Now().Add(totalTimeout)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		select {
+		case <-cp.sp.Done():
+			return proxysdk.ErrRuntimeUnavailable("Claude Code exited during MCP prewarm.", true)
+		default:
+		}
+		rem := time.Until(deadline)
+		if rem <= 0 {
+			return nil
+		}
+		rpcTimeout := rpcBudget
+		if rem < rpcTimeout {
+			rpcTimeout = rem
+		}
+		resp, err := sp.controlOnPipe(ctx, cp, map[string]any{"subtype": "mcp_status"}, rpcTimeout)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			select {
+			case <-cp.sp.Done():
+				return err
+			default:
+			}
+			sp.mu.Lock()
+			stillCurrent := sp.pipe == cp
+			sp.mu.Unlock()
+			if !stillCurrent {
+				return err
+			}
+			// Older or minimal CLIs may not implement mcp_status; keep the
+			// already-initialized subprocess warm without blocking.
+			return nil
+		}
+		rawServers, ok := resp["mcpServers"].([]any)
+		if !ok {
+			return nil
+		}
+		seen := 0
+		pending := false
+		for _, item := range rawServers {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, _ := m["name"].(string)
+			if !expected[name] {
+				continue
+			}
+			seen++
+			status, _ := m["status"].(string)
+			if status == "" || status == "pending" || status == "connecting" {
+				pending = true
+			}
+		}
+		if seen == len(expected) && !pending {
+			return nil
+		}
+
+		wait := defaultMCPReadyPollDelay
+		if rem := time.Until(deadline); rem <= 0 {
+			return nil
+		} else if rem < wait {
+			wait = rem
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-cp.sp.Done():
+			t.Stop()
+			return proxysdk.ErrRuntimeUnavailable("Claude Code exited during MCP prewarm.", true)
+		case <-t.C:
+		}
+	}
 }
 
 func (sp *StreamProcess) writeLoop(cp *claudePipe) {
@@ -672,6 +1041,7 @@ func (sp *StreamProcess) SendPromptContent(content any) error {
 		sp.mu.Unlock()
 		return proxysdk.ErrRuntimeUnavailable("Claude Code process is not running.", true)
 	}
+	cp.prewarmed = false
 	sp.turn = &activeStreamTurn{
 		openingUUID:        uuid,
 		unconsumed:         map[string]bool{uuid: true},
@@ -832,12 +1202,16 @@ func (sp *StreamProcess) RespondPermissionWithScope(reqID, behavior string, allo
 
 // Control sends an outbound control_request and awaits its matching control_response.
 func (sp *StreamProcess) Control(ctx context.Context, req map[string]any, timeout time.Duration) (map[string]any, error) {
+	return sp.controlOnPipe(ctx, nil, req, timeout)
+}
+
+func (sp *StreamProcess) controlOnPipe(ctx context.Context, target *claudePipe, req map[string]any, timeout time.Duration) (map[string]any, error) {
 	id := fmt.Sprintf("gian-%d", sp.nextControlID.Add(1))
 	pc := &pendingControl{ch: make(chan controlOutcome, 1)}
 
 	sp.mu.Lock()
 	cp := sp.pipe
-	if cp == nil {
+	if cp == nil || (target != nil && cp != target) {
 		sp.mu.Unlock()
 		return nil, proxysdk.ErrRuntimeUnavailable("Claude Code process is not running.", true)
 	}
@@ -905,6 +1279,7 @@ func (sp *StreamProcess) stopPipe(target *claudePipe) error {
 		cp.closeWriter()
 		err := cp.sp.Stop(3 * time.Second)
 		cp.sp.CloseOutput()
+		cp.loopWg.Wait()
 		cp.removeMCPConfig()
 		return err
 	}
@@ -933,7 +1308,11 @@ func (sp *StreamProcess) writeJSON(ctx context.Context, cp *claudePipe, v any) e
 }
 
 func (sp *StreamProcess) readLoop(cp *claudePipe) {
-	go cp.sp.ReapOnExit(time.Second)
+	cp.loopWg.Add(1)
+	go func() {
+		defer cp.loopWg.Done()
+		cp.sp.ReapOnExit(time.Second)
+	}()
 	fr := proxysdk.NewFrameReader(cp.sp.Stdout, proxysdk.MaxNDJSONLineBytes)
 	for {
 		line, err := fr.ReadLine()
@@ -1302,6 +1681,11 @@ func (sp *StreamProcess) handleLine(cp *claudePipe, line string) {
 	case "auto.circuit_breaker":
 		sp.emitAutoCircuitBreaker(ev)
 
+	case "rate_limit_event":
+		if classifyClaudeStreamEvent(ev) == "handled" && sp.callbacks.OnLimitEvent != nil {
+			sp.callbacks.OnLimitEvent(ev)
+		}
+
 	case "assistant":
 		if parentToolUseID, _ := ev["parent_tool_use_id"].(string); parentToolUseID != "" {
 			sp.handleSubagentAssistant(cp, parentToolUseID, ev)
@@ -1394,8 +1778,10 @@ var (
 		"auto_classifier_denied": true,
 		"auto_circuit_breaker":   true,
 	}
-	ignoredStreamEventTypes = map[string]bool{}
-	ignoredSystemSubtypes   = map[string]bool{
+	ignoredStreamEventTypes = map[string]bool{
+		"command_lifecycle": true, // a queued prompt's own bookkeeping
+	}
+	ignoredSystemSubtypes = map[string]bool{
 		"thinking_tokens":          true,
 		"task_updated":             true,
 		"background_tasks_changed": true,
@@ -1416,6 +1802,15 @@ func classifyClaudeStreamEvent(ev map[string]any) string {
 	}
 	if ignoredStreamEventTypes[evType] {
 		return "ignored"
+	}
+	if evType == "rate_limit_event" {
+		switch claudeLimitStatus(ev) {
+		case "":
+			return "unknown"
+		case claudeLimitAllowed:
+			return "ignored"
+		}
+		return "handled"
 	}
 	if evType == "system" {
 		subtype, _ := ev["subtype"].(string)
@@ -2102,6 +2497,34 @@ func containsAll(have, want []string) bool {
 		}
 	}
 	return true
+}
+
+func mcpServersEqual(a, b []MCPServer) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].URL != b[i].URL || len(a[i].Headers) != len(b[i].Headers) {
+			return false
+		}
+		for k, v := range a[i].Headers {
+			if bv, ok := b[i].Headers[k]; !ok || bv != v {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func hashLaunchEnv(env []string) string {
+	sorted := slices.Clone(env)
+	slices.Sort(sorted)
+	h := sha256.New()
+	for _, entry := range sorted {
+		h.Write([]byte(entry))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func writeTempMCPConfig(servers []MCPServer) (string, error) {

@@ -152,6 +152,31 @@ func TestHelperProcess(t *testing.T) {
 						},
 					},
 				})
+			case "mcp_status":
+				var servers []map[string]any
+				if mcpConfigFile != "" {
+					if raw, err := os.ReadFile(mcpConfigFile); err == nil {
+						var cfg struct {
+							MCPServers map[string]any `json:"mcpServers"`
+						}
+						if json.Unmarshal(raw, &cfg) == nil {
+							for name := range cfg.MCPServers {
+								servers = append(servers, map[string]any{
+									"name":   name,
+									"status": "connected",
+								})
+							}
+						}
+					}
+				}
+				writeJSON(map[string]any{
+					"type": "control_response",
+					"response": map[string]any{
+						"subtype":    "success",
+						"request_id": reqID,
+						"response":   map[string]any{"mcpServers": servers},
+					},
+				})
 			case "set_model", "set_permission_mode", "apply_flag_settings":
 				writeJSON(map[string]any{
 					"type": "control_response",

@@ -232,6 +232,14 @@ func TestCC_Stage2B_HelperProcess(t *testing.T) {
 					},
 				})
 
+			case strings.HasPrefix(content, "frames:"): // these frames exactly, then an answer
+				var frames []map[string]any
+				_ = json.Unmarshal([]byte(strings.TrimPrefix(content, "frames:")), &frames)
+				for _, f := range frames {
+					writeJSON(f)
+				}
+				writeJSON(map[string]any{"type": "result", "subtype": "success", "result": "Done."})
+
 			case content == "rich-events-1m":
 				writeJSON(map[string]any{"type": "system", "subtype": "init", "model": "claude-opus-4-6[1m]"})
 				writeJSON(map[string]any{

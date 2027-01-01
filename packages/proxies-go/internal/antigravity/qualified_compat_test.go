@@ -133,6 +133,7 @@ func TestAntigravityProxy_AutoUpdatedAgy1531And160RelayAndStrictMode(t *testing.
 			if caps[proxysdk.CapIntegrationMCPStreamable] != float64(1) {
 				t.Fatalf("agy %s MUST advertise integration.mcp.streamableHttp, got caps=%v", ver, caps)
 			}
+			gianURL, _ := gianToolServer(t, greetingBot, 0)
 			tc.call("2", proxysdk.MethodSessionCreate, map[string]any{
 				"sessionId": "rel-" + ver,
 				"workspace": map[string]any{"cwd": workspace},
@@ -141,7 +142,7 @@ func TestAntigravityProxy_AutoUpdatedAgy1531And160RelayAndStrictMode(t *testing.
 					"id": "gian", "protocol": "mcp",
 					"transport": map[string]any{
 						"type":    "streamable-http",
-						"url":     "http://127.0.0.1:45555/internal/mcp",
+						"url":     gianURL,
 						"headers": map[string]any{"Authorization": testValidMCPBearer},
 					},
 				}},

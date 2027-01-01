@@ -131,6 +131,7 @@ type claudeSession struct {
 	historyWatcher *ClaudeNativeHistoryWatcher
 	replayStream   string
 	replayEvents   []proxysdk.ReplayEvent
+	toldLimits     map[string]time.Time // notices about the plan's limits, until when
 	closed         bool
 	terminalBusy   int
 	terminalDone   chan struct{}
@@ -152,12 +153,14 @@ type Proxy struct {
 	scanner     *CustomizationScanner
 
 	mu              sync.Mutex
+	closed          bool
 	initialized     bool
 	protocolVersion string
 	capsLoaded      bool
 	caps            DiscoveredCapabilities
 	catalog         proxysdk.CatalogResult
 	sessions        map[string]*claudeSession
+	prewarming      map[*StreamProcess]struct{}
 	closedAttaches  map[string]string         // sessionID -> closed streamID
 	interactions    map[string]*claudeSession // interactionID -> session
 	turnFingerpr    map[string]string
@@ -192,6 +195,7 @@ func NewProxy(opts ProxyOptions) (*Proxy, error) {
 		sidechat:       store,
 		scanner:        NewCustomizationScanner(getenv, customscan.DefaultLimits()),
 		sessions:       make(map[string]*claudeSession),
+		prewarming:     make(map[*StreamProcess]struct{}),
 		closedAttaches: make(map[string]string),
 		interactions:   make(map[string]*claudeSession),
 		turnFingerpr:   make(map[string]string),
@@ -214,7 +218,8 @@ func (p *Proxy) Dispatch(ctx context.Context, req proxysdk.WireRequest, respond 
 // Close stops all active Claude CLI subprocesses and native history watchers cleanly.
 func (p *Proxy) Close() error {
 	p.mu.Lock()
-	procs := make([]*StreamProcess, 0, len(p.sessions))
+	p.closed = true
+	procs := make([]*StreamProcess, 0, len(p.sessions)+len(p.prewarming))
 	watchers := make([]*ClaudeNativeHistoryWatcher, 0, len(p.sessions))
 	for _, s := range p.sessions {
 		s.closed = true
@@ -225,7 +230,11 @@ func (p *Proxy) Close() error {
 			watchers = append(watchers, s.historyWatcher)
 		}
 	}
+	for pr := range p.prewarming {
+		procs = append(procs, pr)
+	}
 	p.sessions = make(map[string]*claudeSession)
+	p.prewarming = make(map[*StreamProcess]struct{})
 	p.mu.Unlock()
 
 	for _, w := range watchers {
@@ -702,6 +711,13 @@ func claudeContentFormat(kind string) string {
 	return ""
 }
 
+func shouldPrewarmSession(s *claudeSession, isResume bool) bool {
+	if s == nil || s.isSidechat || isResume {
+		return false
+	}
+	return s.toolProfile == proxysdk.HostOnly
+}
+
 func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireRequest) (proxysdk.SessionResult, error) {
 	var params proxysdk.SessionCreateParams
 	if err := proxysdk.DecodeSessionCreate(req.Params, &params); err != nil {
@@ -763,6 +779,10 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 	}
 
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return proxysdk.SessionResult{}, proxysdk.ErrCancelled("Claude proxy is closed.")
+	}
 	if existing, ok := p.sessions[params.SessionID]; ok {
 		if existing.isSidechat {
 			p.mu.Unlock()
@@ -797,11 +817,55 @@ func (p *Proxy) handleSessionCreate(ctx context.Context, req proxysdk.WireReques
 		updatedAt:         now,
 	}
 	sess.proc = p.newStreamProcessFor(sess)
+	sess.proc.SetForwardSubagentText(caps.SupportsForwardSubagentText)
+	if !shouldPrewarmSession(sess, isResume) {
+		delete(p.closedAttaches, sess.id)
+		p.sessions[sess.id] = sess
+		if sess.toolProfile != proxysdk.HostOnly {
+			p.attachNativeReplayLocked(sess, isResume && history == "replay")
+		}
+		snap := p.serializeSessionLocked(sess)
+		p.mu.Unlock()
+		return proxysdk.SessionResult{Session: snap}, nil
+	}
+	if p.prewarming == nil {
+		p.prewarming = make(map[*StreamProcess]struct{})
+	}
+	p.prewarming[sess.proc] = struct{}{}
+	p.mu.Unlock()
+
+	prewarmErr := sess.proc.Prewarm(ctx, sess.nativeSessionID, "", "default", "", nil, sess.mcpServers, sess.displayName)
+
+	p.mu.Lock()
+	delete(p.prewarming, sess.proc)
+	if prewarmErr != nil {
+		p.mu.Unlock()
+		_ = sess.proc.Stop()
+		return proxysdk.SessionResult{}, prewarmErr
+	}
+	if p.closed {
+		p.mu.Unlock()
+		_ = sess.proc.Stop()
+		return proxysdk.SessionResult{}, proxysdk.ErrCancelled("Claude proxy closed during session prewarm.")
+	}
+	if existing, ok := p.sessions[params.SessionID]; ok {
+		if existing.isSidechat {
+			p.mu.Unlock()
+			_ = sess.proc.Stop()
+			return proxysdk.SessionResult{}, proxysdk.ErrSessionNotFound("Session not found.")
+		}
+		if existing.createFingerprint != fp {
+			p.mu.Unlock()
+			_ = sess.proc.Stop()
+			return proxysdk.SessionResult{}, proxysdk.ErrConflict(fmt.Sprintf("Session %s was reused with different parameters.", params.SessionID))
+		}
+		snap := p.serializeSessionLocked(existing)
+		p.mu.Unlock()
+		_ = sess.proc.Stop()
+		return proxysdk.SessionResult{Session: snap}, nil
+	}
 	delete(p.closedAttaches, sess.id)
 	p.sessions[sess.id] = sess
-	if sess.toolProfile != proxysdk.HostOnly {
-		p.attachNativeReplayLocked(sess, isResume && history == "replay")
-	}
 	snap := p.serializeSessionLocked(sess)
 	p.mu.Unlock()
 	return proxysdk.SessionResult{Session: snap}, nil
@@ -2202,6 +2266,9 @@ func (p *Proxy) newStreamProcessFor(s *claudeSession) *StreamProcess {
 		},
 		OnAgentTask: func(update AgentTaskUpdate) {
 			p.onAgentTask(s, update)
+		},
+		OnLimitEvent: func(ev map[string]any) {
+			p.onLimitEvent(s, ev)
 		},
 		OnUnknownEvent: func(ev map[string]any) {
 			p.onUnknownClaudeEvent(s, ev)
