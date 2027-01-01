@@ -12,6 +12,11 @@
  * that reach the owner; Finished/Closed job posts and Status › Background
  * items do not (Host `pa_channel_entries.attention = 'none'`), so they never
  * reach this count either.
+ *
+ * Since v0.8.7 the messages in the IM count as well: what is addressed to the
+ * owner and not read (`conversationBadge`). The Host says that number for each
+ * conversation, the sidebar shows it on the row, the IM's place on the rail
+ * shows the sum, and the Dock adds it to the number above.
  */
 
 export interface BadgeSession {
@@ -29,6 +34,26 @@ export interface BadgeBot {
   pausedAt: number | null;
   activity?: string;
   openAsks: number;
+}
+
+/** Which of a conversation's messages may notify the owner. */
+export const NOTIFICATION_LEVELS = ['all', 'mentions', 'none'] as const;
+export type NotificationLevel = typeof NOTIFICATION_LEVELS[number];
+export const isNotificationLevel = (value: unknown): value is NotificationLevel =>
+  typeof value === 'string' && (NOTIFICATION_LEVELS as readonly string[]).includes(value);
+
+/** Unread messages of one conversation, each in one of the three only. */
+export interface BadgeConversation {
+  /** In a direct message: all that somebody else wrote. */
+  direct: number;
+  /** Elsewhere: those that mention the owner. */
+  mentions: number;
+  /** Elsewhere: the other replies in threads the owner takes part in. */
+  replies: number;
+  /** What the owner chose for this conversation; null when nothing. */
+  level: NotificationLevel | null;
+  /** A channel mirrored from Slack while the owner has those switched off. */
+  slackOff?: boolean;
 }
 
 export interface MessagesCounts {
@@ -68,14 +93,15 @@ export function botAsks(bot: BadgeBot): boolean {
   return !bot.pausedAt && bot.activity !== 'paused' && bot.openAsks > 0;
 }
 
-/** The ids the Needs you filter lists: pending conversations, then bots
- *  with an open question whose own conversation is not pending already. */
+/** The ids of what needs the owner: pending conversations, then bots that ask
+ *  or whose own conversation stopped at an approval. A bot's conversation has
+ *  the type "manager" on some Hosts; it counts through its bot, once. */
 export function needsYouIds(sessions: readonly BadgeSession[], bots: readonly BadgeBot[]): Set<string> {
   const ids = new Set(sessions.filter(isNeedsYou).map(session => session.id));
   const byId = new Map(sessions.map(session => [session.id, session]));
   for (const bot of bots) {
     const chat = bot.sessionId ? byId.get(bot.sessionId) : undefined;
-    if (chat && isListed(chat) && botAsks(bot)) ids.add(chat.id);
+    if (chat && chat.archived === 0 && (botAsks(bot) || (!isQuietSession(chat) && chat.status === 'pending'))) ids.add(chat.id);
   }
   return ids;
 }
@@ -96,7 +122,15 @@ export function messagesBadge(counts: MessagesCounts): number {
   return counts.needsYou + counts.unread;
 }
 
+/** What a conversation adds: nothing when it is muted, or mirrored from Slack
+ *  while those are off and nothing else was chosen for it. A plain message in
+ *  a channel never counts, also not at the level "All messages". */
+export function conversationBadge(conversation: BadgeConversation): number {
+  if (conversation.level === 'none' || (conversation.slackOff && conversation.level === null)) return 0;
+  return [conversation.direct, conversation.mentions, conversation.replies].reduce((sum, n) => sum + Math.max(0, n), 0);
+}
+
 /** The Dock badge count for one Host snapshot. */
-export function messagesBadgeCount(sessions: readonly BadgeSession[], bots: readonly BadgeBot[]): number {
-  return messagesBadge(messagesCounts(sessions, bots));
+export function messagesBadgeCount(sessions: readonly BadgeSession[], bots: readonly BadgeBot[], conversations: readonly BadgeConversation[] = []): number {
+  return conversations.reduce((sum, conversation) => sum + conversationBadge(conversation), messagesBadge(messagesCounts(sessions, bots)));
 }

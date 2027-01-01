@@ -63,6 +63,13 @@
       "platform": "darwin-arm64",
       "sha256": "af5cb9c6a6a336a42dbaa3333a123dafc7f2bfc2403c030a88a95295007057fc",
       "qualifiedOn": "2026-12-30"
+    },
+    {
+      "archiveVersion": "1.6.7",
+      "acpVersion": "1.6.7",
+      "platform": "darwin-arm64",
+      "sha256": "dc6d00ab3927a299eb2acaab8495966a5546b2b03301f11f4ef174e44ce16aa5",
+      "qualifiedOn": "2027-01-01"
     }
   ],
   "subscriptionOnly": {

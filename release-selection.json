@@ -1,16 +1,8 @@
 {
   "schema": 1,
   "providers": [
-    "antigravity",
-    "claude",
-    "codex",
-    "dsh",
-    "grok",
-    "kimi",
-    "minimax",
-    "pi",
-    "zcode"
+    "antigravity"
   ],
-  "baseCatalogTag": "catalog-v1.96.0",
+  "baseCatalogTag": "catalog-v1.97.0",
   "baseCatalogRepository": "RichToyo/Gian-Proxies"
 }

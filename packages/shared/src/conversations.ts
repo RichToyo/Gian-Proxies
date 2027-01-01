@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { composerFields, channelQuestionSchema, questionResponseSchema, reactionSchema, threadReplyRequestSchema } from './bot-channel.js';
 import { channelDispatchStateSchema, channelMemberStatusSchema, remoteMemberOriginSchema } from './im.js';
+import { NOTIFICATION_LEVELS } from './messages-badge.js';
 
 const id = z.string().min(1).max(128);
 const label = z.string().min(1).max(512);
@@ -54,7 +55,12 @@ export const conversationThreadSchema = z.strictObject({ ...page, root: conversa
 }).refine(p => p.items.every(row => row.rootId === p.root.id));
 export const conversationDirectorySchema = z.strictObject({ nextCursor: cursor.nullable(), items: z.array(
   z.strictObject({ ...position, title: label, kind: z.enum(['dm', 'group']), members: z.array(actor),
-    busy: z.boolean(), unread: count, needsYou: count, canSendOffline: z.boolean().optional() }),
+    busy: z.boolean(), unread: count, needsYou: count, canSendOffline: z.boolean().optional(),
+    // Since v0.8.7, for a page that asks (`?notifications=1`): the unread messages addressed to the
+    // owner, how many of them are in threads only, the level the owner chose here, and the one that
+    // the settings amount to.
+    badge: count.optional(), threadBadge: count.optional(),
+    notificationLevel: z.enum(NOTIFICATION_LEVELS).nullable().optional(), notificationDefault: z.enum(NOTIFICATION_LEVELS).optional() }),
 ).max(100) });
 export const conversationEventSchema = z.strictObject({ ...position,
   reason: z.enum(['messages', 'attention', 'membership', 'revoked', 'tasks', 'hints']), rootId: id.optional() });

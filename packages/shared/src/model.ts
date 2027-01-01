@@ -904,8 +904,19 @@ export interface NotificationPreferences {
   approval_needed: boolean;
   /** kind `error` (including scheduled-run failure/unknown). */
   errors: boolean;
+  // Messages in the IM (v0.8.7). An older Host has none of these four and
+  // refuses them, so the page only sends back what the Host said.
+  /** Direct messages. */
+  direct_messages?: boolean;
+  /** Mentions of the owner, and replies in threads the owner takes part in. */
+  mentions?: boolean;
+  /** Every other message in a channel. */
+  channel_messages?: boolean;
+  /** Channels mirrored from Slack notify and count as the others do. */
+  slack_channels?: boolean;
 }
 
+/** What every Host has. Those for messages come from a Host that has them. */
 export const DEFAULT_NOTIFICATION_PREFERENCES: Readonly<NotificationPreferences> = {
   enabled: true,
   session_done: true,

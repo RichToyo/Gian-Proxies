@@ -22,6 +22,7 @@ import type {
   AttentionInboxRef,
   AttentionLookupMessage,
   AttentionMessage,
+  MessageAttentionMessage,
 } from './attention.js';
 
 /** Kept for `import type { AttentionMessage } from '@gian/shared/web'`. */
@@ -364,6 +365,7 @@ export type ServerToClientMessage =
   | StateSyncMessage
   | EventMessage
   | AttentionMessage
+  | ImAttentionMessage
   | AttentionControlMessage
   | AttentionBadgeMessage
   | SessionUpdatedMessage
@@ -496,6 +498,12 @@ export interface ImMessageFailedMessage {
 export interface ImConversationMessage {
   type: 'im:conversation';
   conversation: unknown;
+}
+
+/** A message that notifies, for a page that shows its notifications itself. The type is
+ *  its own because a page from before v0.8.7 can't read this kind of `attention`. */
+export interface ImAttentionMessage extends Omit<MessageAttentionMessage, 'type'> {
+  type: 'im:attention';
 }
 
 /** Company IM member update broadcast by host-go. */

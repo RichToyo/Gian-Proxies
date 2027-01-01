@@ -160,11 +160,44 @@ export interface ScheduleConfirmationAttentionMessage extends AttentionMessageFi
   inbox_ref: AttentionInboxRef;
 }
 
-export type AttentionMessage = SessionAttentionMessage | ScheduleConfirmationAttentionMessage;
+export const MESSAGE_ATTENTION_EVENTS = ['direct_message', 'mention', 'thread_reply', 'channel_message'] as const;
+export type MessageAttentionEvent = typeof MESSAGE_ATTENTION_EVENTS[number];
+
+/**
+ * A message in the IM that the owner is told about (v0.8.7). Unlike the other
+ * arms it carries words of the message: plain, short and without secrets, as
+ * the Host made them. There is no session, turn or provider behind it, so a
+ * client from before v0.8.7 drops it.
+ *
+ * `inbox_ref` is a place in the conversation: `id` names the conversation, or
+ * one of its threads (`messageRefId`), and `generation` is the message's
+ * number in it. `attention:control` with the same id takes away every
+ * notification up to its generation, and with `terminal` those of the
+ * conversation's threads, too.
+ */
+export interface MessageAttentionMessage {
+  type: 'attention';
+  id: string;
+  kind: 'message';
+  event: MessageAttentionEvent;
+  timestamp: number;
+  /** Who wrote it, and where. */
+  title: string;
+  body: string;
+  /** The conversation's name: the title once several messages are joined. */
+  conversation: string;
+  target: AttentionChannelEntryTarget;
+  inbox_ref: AttentionInboxRef;
+}
+
+export type AttentionMessage = SessionAttentionMessage | ScheduleConfirmationAttentionMessage | MessageAttentionMessage;
 
 const ATTENTION_KEYS = new Set([
   'type', 'id', 'session_id', 'turn', 'kind', 'timestamp', 'title', 'body',
   'provider', 'schedule', 'event', 'session_name', 'target', 'inbox_ref',
+]);
+const MESSAGE_KEYS = new Set([
+  'type', 'id', 'kind', 'event', 'timestamp', 'title', 'body', 'conversation', 'target', 'inbox_ref',
 ]);
 const CONTROL_MESSAGE_KEYS = new Set(['type', 'items']);
 const CONTROL_ITEM_KEYS = new Set(['id', 'generation', 'revision', 'read', 'terminal']);
@@ -294,7 +327,31 @@ function scheduleConfirmationAttentionValid(value: Record<string, unknown>): boo
   return true;
 }
 
+const MESSAGE_REF = 'im:';
+/** The id of a conversation's place in `inbox_ref`, or of a thread's. */
+export const messageRefId = (channelId: string, rootId: string | null): string =>
+  `${MESSAGE_REF}${channelId}${rootId === null ? '' : `/${rootId}`}`;
+export const isMessageRefId = (id: string): boolean => id.startsWith(MESSAGE_REF);
+/** Whether `id` is the conversation `of`, or a thread of it. */
+export const messageRefCovers = (of: string, id: string): boolean => id === of || id.startsWith(`${of}/`);
+
+export function isMessageAttentionMessage(value: unknown): value is MessageAttentionMessage {
+  return isRecord(value)
+    && exactKeys(value, MESSAGE_KEYS)
+    && value.type === 'attention'
+    && value.kind === 'message'
+    && isBoundedString(value.id, 1, 512)
+    && typeof value.event === 'string' && (MESSAGE_ATTENTION_EVENTS as readonly string[]).includes(value.event)
+    && typeof value.timestamp === 'number' && Number.isFinite(value.timestamp)
+    && isBoundedString(value.title, 1, 256)
+    && isBoundedString(value.body, 1, 512)
+    && isBoundedString(value.conversation, 1, 256)
+    && isRecord(value.target) && value.target.type === 'channel_entry' && isAttentionNavigationTarget(value.target)
+    && isAttentionInboxRef(value.inbox_ref) && isMessageRefId(value.inbox_ref.id);
+}
+
 export function isAttentionMessage(value: unknown): value is AttentionMessage {
+  if (isMessageAttentionMessage(value)) return true;
   if (!isRecord(value) || !exactKeys(value, ATTENTION_KEYS)) return false;
   if (value.type !== 'attention') return false;
   if (!isBoundedString(value.id, 1, 512)) return false;
@@ -329,7 +386,7 @@ export function isAttentionMessage(value: unknown): value is AttentionMessage {
 export function isScheduleConfirmationAttentionMessage(
   message: AttentionMessage,
 ): message is ScheduleConfirmationAttentionMessage {
-  return !('turn' in message) && message.target?.type === 'schedule_confirmation';
+  return message.target?.type === 'schedule_confirmation' && !('turn' in message);
 }
 
 export function isAttentionControlMessage(value: unknown): value is AttentionControlMessage {
@@ -380,10 +437,13 @@ export const DEFAULT_ATTENTION_BURST_WINDOW_MS = 6_000;
  * Coalescing key for rapid sequential completion notifications.
  * Urgent/actionable alerts (`approval`, `question`, `error`, schedule
  * confirmations) and inbox-tracked notifications return `null` so they are
- * never coalesced or silenced. Legacy messages without `target` also return
+ * never coalesced or silenced. Messages in the IM have a reference, too, and
+ * are joined: it is a place that later ones move on. Legacy messages without `target` also return
  * `null` to preserve their per-message contract.
  */
 export function attentionBurstKey(message: AttentionMessage): string | null {
+  // Messages of one conversation, or of one thread, whoever wrote them.
+  if (message.kind === 'message') return `message\0${message.inbox_ref.id}`;
   if (message.kind !== 'turn-completed') return null;
   if (message.inbox_ref) return null;
   if (!('target' in message) || !message.target) return null;
